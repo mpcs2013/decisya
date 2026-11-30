@@ -344,6 +344,11 @@ def label_workflow_problems(text: str) -> list[str]:
     perms = re.search(r"(?m)^permissions:[ ]*\n((?:  .*\n?)*)", code)
     if not perms or perms.group(1).rstrip("\n") != "  contents: read":
         p.append(f"M-1: {LABEL_WORKFLOW}'s top-level permissions must be exactly contents: read")
+    # #363 G6 F-1: a custom shell (`shell: true {0}`) would make the label step pass on any label set
+    shells = re.findall(r"(?m)^\s*shell\s*:.*$", code)
+    if not re.search(r"(?m)^defaults:\n  run:\n    shell: bash\n", code) or len(shells) != 1:
+        p.append(f"M-1: {LABEL_WORKFLOW} must set exactly one shell, the top-level `defaults: run: shell: bash` "
+                 f"(found {shells})")
     for banned, why in ((r"(?m)^\s*concurrency\s*:", "a concurrency block (a cancelled run could block the merge)"),
                         (r"(?m)^\s*env\s*:", "an env block"), (r"\$\{\{", "expression syntax"),
                         (r"\bcontinue-on-error\b", "continue-on-error"), (r"\|\|", "an `||` (it could hide a failure)")):
@@ -352,9 +357,13 @@ def label_workflow_problems(text: str) -> list[str]:
     if set(wf["jobs"]) != {LABEL_JOB}:
         p.append(f"M-1: {LABEL_WORKFLOW} must have exactly one job, {LABEL_JOB}, not {sorted(wf['jobs'])}")
     else:
-        extra = set(wf["jobs"][LABEL_JOB]) - LABEL_JOB_KEYS
-        if extra:
-            p.append(f"M-1: {LABEL_JOB} has keys {sorted(extra)}; only {sorted(LABEL_JOB_KEYS)} are allowed")
+        job = wf["jobs"][LABEL_JOB]
+        if set(job) != LABEL_JOB_KEYS:
+            p.append(f"M-1: {LABEL_JOB} has keys {sorted(job)}; exactly {sorted(LABEL_JOB_KEYS)} are required")
+        # #363 G6 F-1: a self-hosted label would run fork code on a persistent runner; the timeout is required
+        for key, value in (("runs-on", "ubuntu-latest"), ("timeout-minutes", "5")):
+            if job.get(key) != value:
+                p.append(f"M-1: {LABEL_JOB}'s {key} must be exactly {value} (found {job.get(key)!r})")
     steps = text.split("\n    steps:\n", 1)
     found = [ln.rstrip() for ln in steps[1].splitlines() if ln.strip() and not _comment(ln)] if len(steps) == 2 else []
     if found != LABEL_STEPS:
@@ -609,6 +618,14 @@ class LabelTriggerTests(RedHelpers, unittest.TestCase):
             "job name": ("    runs-on: ubuntu-latest\n", "    name: delivery-labels\n    runs-on: ubuntu-latest\n"),
             "job continue-on-error": ("    runs-on: ubuntu-latest\n", "    continue-on-error: true\n    runs-on: ubuntu-latest\n"),
             "push skip": ("    runs-on: ubuntu-latest\n", "    if: github.event_name != 'push'\n    runs-on: ubuntu-latest\n"),
+            # #363 G6 F-1
+            "custom shell": ("    shell: bash\n", "    shell: true {0}\n"),
+            "no defaults": ("defaults:\n  run:\n    shell: bash\n", ""),
+            "step shell": (step, step + "        shell: sh\n"),
+            "self-hosted": ("    runs-on: ubuntu-latest\n", "    runs-on: self-hosted\n"),
+            "runner list": ("    runs-on: ubuntu-latest\n", "    runs-on: [self-hosted, linux]\n"),
+            "no timeout": ("    timeout-minutes: 5\n", ""),
+            "other timeout": ("    timeout-minutes: 5\n", "    timeout-minutes: 360\n"),
         }
         for label, (old, new) in cases.items():
             with self.subTest(case=label):
