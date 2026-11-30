@@ -91,8 +91,10 @@ class CommitlintExemptionTests(unittest.TestCase):
         self.assertTrue(any(re.match(r"^        continue-on-error:\s*true\b", ln) for ln in lint))
         self.assertFalse(any("continue-on-error" in ln for ln in verdict), "the verdict step must fail the job")
 
-    def test_build_test_has_no_job_level_if(self):
-        self.assertFalse(any(re.match(r"^    if:", ln) for ln in self.job), "the required check must always report")
+    def test_build_test_has_only_the_push_skip(self):
+        """#363 D2 (G3 M-3): the only job-level if is the exact push skip, true on every pull request."""
+        self.assertEqual([ln for ln in self.job if re.match(r"^    if\b", ln)], ["    if: github.event_name != 'push'"],
+                         "the required check must always report on a pull request")
 
 
 class DependabotLabelTests(unittest.TestCase):
@@ -137,11 +139,13 @@ class DependabotIgnoreTests(unittest.TestCase):
                 self.assertEqual(sorted(ignore_rules(text)), sorted(self.EXPECTED.get(key, [])))
 
 
-def groups(entry: str) -> dict[str, list[str]]:
-    """Group name -> patterns, for the inline `name: { patterns: [...] }` form under `groups:`.
+def groups(entry: str) -> dict[str, tuple[list[str], tuple[str, ...]]]:
+    """Group name -> (patterns, update-types), in file order, for the inline form under `groups:`:
+    `name: { patterns: [...] }` or, since #363 D3, `name: { patterns: [...], update-types: [...] }`
+    (update-types is () when absent). A trailing `# comment` is allowed.
 
-    Fails closed (#247 G6 L-1): any other form (block style, an extra key, an inline `groups: {...}`)
-    or a repeated name raises instead of being skipped.
+    Fails closed (#247 G6 L-1, #363 G3 M-5): any other form (block style, any other key such as
+    `applies-to`, an inline `groups: {...}`) or a repeated name raises instead of being skipped.
     """
     block = re.search(r"(?m)^    groups:[ ]*\n((?:(?!    \S).*\n?)*)", entry)
     if block is None:
@@ -149,45 +153,86 @@ def groups(entry: str) -> dict[str, list[str]]:
         return {}
     lines = [ln for ln in block.group(1).splitlines() if ln.strip() and not ln.strip().startswith("#")]
     found = {}
-    for m in re.finditer(r"(?m)^      ([\w-]+):\s*\{\s*patterns:\s*\[([^\]]*)\]\s*\}\s*$", block.group(1)):
+    for m in re.finditer(r"(?m)^      ([\w-]+):\s*\{\s*patterns:\s*\[([^\]]*)\]\s*"
+                         r"(?:,\s*update-types:\s*\[([^\]]*)\]\s*)?\}\s*(?:#.*)?$", block.group(1)):
         assert m.group(1) not in found, f"group {m.group(1)} defined twice"
-        found[m.group(1)] = [p.strip().strip("'\"") for p in m.group(2).split(",")]
+        types = tuple(t.strip().strip("'\"") for t in m.group(3).split(",")) if m.group(3) is not None else ()
+        found[m.group(1)] = ([p.strip().strip("'\"") for p in m.group(2).split(",")], types)
     assert len(lines) == len(found), f"a group this test cannot read: {lines}"
     return found
 
 
+CATCH_ALL = (["*"], ("minor", "patch"))  # #363 D3 (Option R): routine minor and patch updates as one PR
+
+
 class DependabotGroupTests(unittest.TestCase):
-    """#247: under the up-to-date rule, updates that must move together come as one PR."""
+    """#247: under the up-to-date rule, updates that must move together come as one PR. #363 D3 (Option R,
+    G3 M-5): a minor/patch catch-all comes last in three entries, so the named groups keep their own PRs."""
     EXPECTED = {
-        ("nuget", "/"): {"aspire": ["Aspire.*"], "opentelemetry": ["OpenTelemetry.*"],
-                         "efcore": ["Microsoft.EntityFrameworkCore.*", "Npgsql.*"]},
+        ("nuget", "/"): {"aspire": (["Aspire.*"], ()), "opentelemetry": (["OpenTelemetry.*"], ()),
+                         "efcore": (["Microsoft.EntityFrameworkCore.*", "Npgsql.*"], ()),
+                         "nuget-minor-patch": CATCH_ALL},
         # React 19 refuses mismatched react and react-dom versions (#201 and #203 each failed alone).
-        ("npm", "/src/Decisya.Web"): {"react": ["react", "react-dom"]},
+        ("npm", "/src/Decisya.Web"): {"react": (["react", "react-dom"], ()), "npm-minor-patch": CATCH_ALL},
         # init and analyze move together (#209 and #210 each failed alone).
-        ("github-actions", "/"): {"codeql": ["github/codeql-action/*"]},
+        ("github-actions", "/"): {"codeql": (["github/codeql-action/*"], ()), "actions-minor-patch": CATCH_ALL},
     }
 
-    def test_groups_are_exact_and_scoped(self):
+    def test_groups_are_exact_scoped_and_ordered(self):
         found = entries(DEPENDABOT.read_text(encoding="utf-8"))
         for key in self.EXPECTED:
             self.assertIn(key, found, f"dependabot.yml entry {key} not found")
         for key, text in found.items():
             with self.subTest(entry=key):
-                self.assertEqual(groups(text), self.EXPECTED.get(key, {}))
+                # list of items: the order matters, the catch-all must come after the named groups
+                self.assertEqual(list(groups(text).items()), list(self.EXPECTED.get(key, {}).items()))
 
     def test_groups_parse(self):
         entry = ('    groups:\n      react: { patterns: ["react", "react-dom"] }\n'
+                 '      rest: { patterns: ["*"], update-types: ["minor", "patch"] }   # last\n'
                  '    commit-message: { prefix: "chore" }\n')
-        self.assertEqual(groups(entry), {"react": ["react", "react-dom"]})
+        self.assertEqual(groups(entry), {"react": (["react", "react-dom"], ()), "rest": CATCH_ALL})
         self.assertEqual(groups("    schedule: { interval: weekly }\n"), {})
 
     def test_unreadable_groups_fail(self):
         for bad in ('    groups:\n      all:\n        patterns: ["*"]\n',
-                    '    groups:\n      all: { patterns: ["*"], update-types: ["minor"] }\n',
+                    '    groups:\n      all: { patterns: ["*"], applies-to: security-updates }\n',
+                    '    groups:\n      all: { patterns: ["*"], update-types: ["minor"], applies-to: version-updates }\n',
+                    '    groups:\n      all: { patterns: ["*"], update-types: "minor" }\n',
                     '    groups: { all: { patterns: ["*"] } }\n',
                     '    groups:\n      a: { patterns: ["x"] }\n      a: { patterns: ["*"] }\n'):
             with self.subTest(entry=bad), self.assertRaises(AssertionError):
                 groups(bad)
+
+
+class DependabotScheduleTests(unittest.TestCase):
+    """#363 D3 (Option R, G3 M-5): the interval of every entry, and the 7-day cooldown on each. Security updates
+    are a repository setting and are not affected by these intervals."""
+    EXPECTED = {
+        ("github-actions", "/"): "weekly",
+        ("nuget", "/"): "weekly",
+        ("pre-commit", "/"): "monthly",
+        ("npm", "/src/Decisya.Web"): "weekly",
+        ("docker", "/.devcontainer"): "monthly",
+        ("docker", "/.devcontainer/egress"): "monthly",
+        # holds the Postgres and Redis digests the ADR-0022 drift deadlines depend on
+        ("docker", "/.devcontainer/engine"): "weekly",
+        # ADR-0021: the Caddy builder and its Go modules stay weekly
+        ("docker", "/deploy/caddy/image"): "weekly",
+        ("gomod", "/deploy/caddy/image"): "weekly",
+        ("docker", "/.github/image-scan"): "weekly",
+        ("docker", "/.github/zap"): "weekly",
+        ("docker", "/.github/release"): "weekly",
+    }
+
+    def test_every_entry_has_its_interval_and_the_cooldown(self):
+        found = entries(DEPENDABOT.read_text(encoding="utf-8"))
+        self.assertEqual(set(found), set(self.EXPECTED), "a new or removed entry needs its interval pinned here")
+        for key, text in found.items():
+            with self.subTest(entry=key):
+                self.assertEqual(re.findall(r"(?m)^    schedule:.*$", text),
+                                 [f"    schedule: {{ interval: {self.EXPECTED[key]} }}"])
+                self.assertEqual(re.findall(r"(?m)^    cooldown:.*$", text), ["    cooldown: { default-days: 7 }"])
 
 
 class ZapEntryTests(unittest.TestCase):

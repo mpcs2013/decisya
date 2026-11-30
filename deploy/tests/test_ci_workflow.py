@@ -1,8 +1,11 @@
 """The `deploy-guards` job cannot be skipped, and does what the design says (issue #120, G3 T120-05, G4-120-03).
 
 GitHub counts a skipped required job as passed, and a required check that never starts blocks every
-pull request. So the job has no `paths:` filter on the workflow, no `needs`, no job-level or step-level
-`if:`, no `continue-on-error`, and it fails (not skips) when Docker is missing. These tests read
+pull request. So the job has no `paths:` filter on the workflow, no `needs`, no step-level `if:`, no
+`continue-on-error`, and it fails (not skips) when Docker is missing. The one job-level `if:` allowed is exactly
+`if: github.event_name != 'push'` (#363 D2, G3 M-3): a constant true on every pull_request, schedule and
+dispatch run, so a push to main (which only repeats the pull request's tested tree) skips seven jobs and no
+pull request check is ever skipped by it. These tests read
 .github/workflows/ci.yml as text (stdlib only, no YAML parser) and fail closed when they cannot find
 what they look for.
 """
@@ -14,6 +17,17 @@ from pathlib import Path
 
 CI = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 PINNED = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}\s+#\s*v\d+(\.\d+)*\S*$")
+
+
+# The one job-level condition CI may carry on the seven jobs below (#363 D2, G3 M-3): a deny-list of one event.
+PUSH_SKIP_LINE = "    if: github.event_name != 'push'"
+PUSH_SKIPPED = ("build-test", "realm-guard", "claude-config", "apphost-tests", "e2e", "zap", "deploy-guards")
+PUSH_RUNS = ("changes", "codeql", "image-scan")
+
+
+def is_push_skip(line: str) -> bool:
+    """True only for the exact job-level line: no other form, case, expression wrapper or combination."""
+    return line == PUSH_SKIP_LINE
 
 
 def workflow_text() -> str:
@@ -50,8 +64,12 @@ class DeployGuardsJobTests(unittest.TestCase):
         self.assertNotRegex("\n".join(code_lines(triggers)), r"paths(-ignore)?\s*:")
 
     def test_the_job_is_never_skipped(self):
+        # #363 D2 (G3 M-3): the one job-level `if:` allowed is the push skip, exactly once. It is a constant true on
+        # pull_request, schedule and workflow_dispatch, so the job is never skipped on a PR. No step-level `if:`.
+        job_level = [l for l in self.code if re.match(r"^\s*(-\s+)?if\s*:", l)]
+        self.assertEqual(job_level, [PUSH_SKIP_LINE], "exactly the push skip, nothing else, as the only if: key")
         for line in self.code:
-            self.assertFalse(re.match(r"^\s*(-\s+)?if\s*:", line), "an if: key: %s" % line.strip())
+            self.assertFalse(re.match(r"^\s*(-\s+)?if\s*:", line) and line != PUSH_SKIP_LINE, "an if: key: %s" % line.strip())
             self.assertFalse(re.match(r"^\s{4}needs\s*:", line), "a needs: key: %s" % line.strip())
             self.assertNotIn("continue-on-error", line)
             self.assertNotIn("|| true", line)
@@ -105,6 +123,52 @@ class DeployGuardsJobTests(unittest.TestCase):
         self.assertTrue(build and restore[0] < build[0], "the restore comes before the first build")
         self.assertIn("dotnet restore src/Decisya.AppHost/Decisya.AppHost.csproj --locked-mode", steps[restore[0]])
         self.assertIn("dotnet build src/Decisya.AppHost/Decisya.AppHost.csproj --configuration Release -warnaserror --no-restore", steps[build[0]])
+
+
+class PushSkipTests(unittest.TestCase):
+    """The push skip (#363 D2, G3 M-3): exactly one job-level line, on exactly seven jobs, and nowhere else."""
+
+    def job_level_ifs(self, name):
+        return [l for l in code_lines(job_block(workflow_text(), name)) if re.match(r"^    if\s*:", l)]
+
+    def test_exactly_the_seven_jobs_carry_the_push_skip(self):
+        for name in PUSH_SKIPPED:
+            with self.subTest(job=name):
+                self.assertEqual(self.job_level_ifs(name), [PUSH_SKIP_LINE])
+        for name in ("deploy-guards", "realm-guard", "claude-config"):
+            with self.subTest(job=name, rule="no step-level if added"):
+                steps = re.split(r"(?m)^      - ", job_block(workflow_text(), name))[1:]
+                step_ifs = [l for s in steps for l in s.splitlines() if re.match(r"^        if\s*:", l)]
+                if name == "claude-config":
+                    # Only the long-standing PR-only "Pipeline gates" step (#363 D1 removed "Delivery labels").
+                    self.assertEqual(step_ifs, ["        if: github.event_name == 'pull_request'"])
+                else:
+                    self.assertEqual(step_ifs, [])
+                self.assertNotRegex(job_block(workflow_text(), name), r"(?m)^    needs\s*:")
+
+    def test_the_jobs_that_run_on_push_never_carry_it(self):
+        for name in PUSH_RUNS:
+            with self.subTest(job=name):
+                self.assertNotIn(PUSH_SKIP_LINE, job_block(workflow_text(), name).splitlines())
+        self.assertEqual(sum(1 for l in workflow_text().splitlines() if l == PUSH_SKIP_LINE), len(PUSH_SKIPPED))
+
+    def test_the_push_trigger_is_main_only(self):
+        # The basis of D2 (T-07): a wider push filter would put skipped check runs on a pull request head.
+        self.assertRegex(workflow_text(), r"(?m)^  push:\n    branches: \[main\]\n")
+
+    def test_red_cases_the_exact_form_only(self):
+        self.assertTrue(is_push_skip("    if: github.event_name != 'push'"))
+        for bad in ("    if: github.event_name != 'pull_request'",
+                    "    if: github.event_name == 'push'",
+                    "    if: github.event_name != 'Push'",
+                    "    if: ${{ github.event_name != 'push' }}",
+                    "    if: github.event_name != 'push' && needs.changes.outputs.dotnet == 'true'",
+                    "    if: github.event_name != 'push' || true",
+                    "    if: always()",
+                    "      if: github.event_name != 'push'",
+                    "    if:  github.event_name != 'push'"):
+            with self.subTest(line=bad):
+                self.assertFalse(is_push_skip(bad))
 
 
 CREDENTIAL = "NuGetPackageSourceCredentials_ostium"

@@ -75,7 +75,9 @@ class JobShapeTests(unittest.TestCase):
                 text = job_lines(job)
                 self.assertIn("    needs: changes", text)
                 self.assertIn(f"    timeout-minutes: {minutes}", text)
-                self.assertFalse(any(re.match(r"^    if:", ln) for ln in text), "a job-level if skips a required check")
+                # #363 D2 (G3 M-3): only the exact push skip, true on every pull request, schedule and dispatch run
+                self.assertEqual([ln for ln in text if re.match(r"^    if\b", ln)], ["    if: github.event_name != 'push'"],
+                                 "a job-level if other than the push skip skips a required check")
                 perms = text.index("    permissions:")
                 self.assertEqual(text[perms + 1], "      contents: read")
                 self.assertEqual(text[perms + 2], "      packages: read")
