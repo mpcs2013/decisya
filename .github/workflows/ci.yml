@@ -1,10 +1,9 @@
 name: CI
 
-# pull_request lists the three default types plus labeled and unlabeled, so the delivery label check
-# (claude-config, #279) re-runs when a label changes. The defaults stay, so no required check waits.
+# pull_request uses the three default types (opened, synchronize, reopened). A label change starts no run of
+# this workflow: the delivery label check lives in pr-labels.yml (#363, #279).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
   # Weekly full run (ADR-0015): catches CVEs and advisories published since the last push.
@@ -29,15 +28,14 @@ defaults:
   run:
     shell: bash
 
-# A newer push to the same PR or branch cancels the run still in progress. The event is part of the
-# group so a scheduled run and a push run on main never cancel each other.
-# A labeled/unlabeled run gets a group of its own (its run id), so it neither cancels nor is cancelled by
-# another run on the same commit. GitHub takes required checks from the newest run on a commit, so a
-# cancelled label-event run blocked the merge (#279, PR #280). A newer push still cancels the run of the
-# older commit.
+# A newer push to the same PR cancels the run still in progress. The event is part of the group so a
+# scheduled run and a push run on main never cancel each other. Only pull_request runs are cancelled: a push
+# run on main is never cancelled, because a newer run's lanes see only its own before..after range and would
+# lose the older run's CodeQL and image scan (#363 D2). Label events start no run of this workflow (#363 D1),
+# so the label-event group of #279 is gone.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which lanes need to run. Docs-only and tooling-only changes skip build, tests and CodeQL;
@@ -106,9 +104,19 @@ jobs:
           echo "fullstack=$fullstack" >> "$GITHUB_OUTPUT"
           # lanes: end
 
+  # Push skip (#363 D2). Seven jobs carry exactly `if: github.event_name != 'push'`: build-test, realm-guard,
+  # claude-config, apphost-tests, e2e, zap and deploy-guards. It is a constant true on pull_request, schedule and
+  # workflow_dispatch, so no check that a pull request needs can be skipped by it, and a full run stays full on
+  # the schedule and on dispatch. `changes`, `codeql` and `image-scan` run on push and never carry it.
+  # What D2 depends on, all pinned by tests: `push` triggers only on `branches: [main]`; the main ruleset
+  # requires a pull request for every change to main, with strict required checks, non_fast_forward and no
+  # bypass actors, so the merged tree was already tested by the pull request's own run. A push run's skipped
+  # (counted as passed) check runs then land only on new main commits, never on a pull request head. If any
+  # of these is relaxed (a wider push filter, no PR rule, strict off, a bypass actor), D2 is void: revisit it.
   build-test:
     runs-on: ubuntu-latest
     needs: changes
+    if: github.event_name != 'push'
     # packages: read lets the restore step read the private Ostium feed (#164, G3 M-5). A job-level block
     # replaces the workflow one, so contents: read is repeated.
     permissions:
@@ -261,8 +269,10 @@ jobs:
 
   realm-guard:
     # Always-run so SPA-only PRs (the Web filter) and any future trigger drift still run the guard
-    # (T77-06). Runs on every event this workflow handles; does not depend on the changes job.
-    # This job must stay unconditional: no `needs`, no `if` (G6-77-05).
+    # (T77-06). Runs on every pull request, schedule and dispatch run; does not depend on the changes job.
+    # This job must stay unconditional on pull requests: no `needs`, and no `if` other than the push skip below
+    # (G6-77-05, relaxed for push only by #363 D2; see the comment above build-test).
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -277,9 +287,11 @@ jobs:
       - run: dotnet test --project tests/Decisya.Identity.Tests --filter-class "Decisya.Identity.Tests.RealmGuardTests"
 
   claude-config:
-    # Lints .claude/ and CLAUDE.md on every run (seconds, no build); on every pull_request also
-    # checks the pipeline gates recorded in docs/ai/pipeline/<n>.md, except for Dependabot PRs,
-    # which carry no manifest (T80-08, G4-80-13).
+    # Lints .claude/ and CLAUDE.md on every pull request, schedule and dispatch run (seconds, no build); on every
+    # pull_request also checks the pipeline gates recorded in docs/ai/pipeline/<n>.md, except for Dependabot PRs,
+    # which carry no manifest (T80-08, G4-80-13). Skipped on push by #363 D2 (see the comment above build-test).
+    # The delivery label check is not here: it is the `delivery-labels` job in pr-labels.yml (#363 D1).
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -296,10 +308,6 @@ jobs:
         run: python3 .claude/scripts/prereqs.py interpreter
       - name: Test hooks and pipeline scripts
         run: python3 -B -m unittest discover -s .claude/tests -p "test_*.py"
-      # labels.py (Norma 0.4.0) fails on non-PR events, hence the if.
-      - name: Delivery labels
-        if: github.event_name == 'pull_request'
-        run: python3 -B .claude/scripts/labels.py check --event "$GITHUB_EVENT_PATH"
       - name: Pipeline gates
         if: github.event_name == 'pull_request'
         env:
@@ -417,12 +425,14 @@ jobs:
         run: python3 .github/scripts/image_scan.py
 
   # The three full-stack jobs (issue #123, ADR-0020). All three are required checks, so each one follows the
-  # `image-scan` always-report pattern: needs `changes` only, no job-level `if`, and every step after the
+  # `image-scan` always-report pattern: needs `changes` only, no job-level `if` except the push skip (#363 D2,
+  # see the comment above build-test), and every step after the
   # checkout gated on the `fullstack` lane, so a PR outside the lane still reports success. No deployment
   # environment, no secret, no cache: the dev password is generated per run inside .github/scripts/fullstack.py
   # (masked first, passed to child processes only). Uploads read only $RUNNER_TEMP/upload/<job>/, which the
   # harness fills after its scan, and are skipped for fork PRs (S-123-05).
   apphost-tests:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     needs: changes
     timeout-minutes: 25
@@ -456,6 +466,7 @@ jobs:
         run: python3 .github/scripts/fullstack.py apphost-tests
 
   e2e:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     needs: changes
     timeout-minutes: 30
@@ -514,6 +525,7 @@ jobs:
           retention-days: 7
 
   zap:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     needs: changes
     timeout-minutes: 25
@@ -566,12 +578,14 @@ jobs:
           retention-days: 7
 
   # Required check `deploy-guards` (issue #120, G3 G4-120-03, T120-05). Marco adds it to the ruleset's
-  # required checks after this merges. It must always run and must never be skipped, because GitHub
-  # counts a skipped required job as passed: no `paths:` filter on the workflow, no `needs`, and no
-  # job-level or step-level `if:`. It does not use the `changes` lanes either, which ignore docs/ and
-  # *.md, exactly where a home-network address gets pasted. deploy/tests/test_ci_workflow.py asserts
+  # required checks after this merges. It must always run on a pull request and must never be skipped
+  # there, because GitHub counts a skipped required job as passed: no `paths:` filter on the workflow, no
+  # `needs`, no step-level `if:`, and no job-level `if:` except the push skip (#363 D2, see the comment above
+  # build-test), which is true on every pull request. It does not use the `changes` lanes either, which ignore
+  # docs/ and *.md, exactly where a home-network address gets pasted. deploy/tests/test_ci_workflow.py asserts
   # all of this. DECISYA_DEPLOY_REQUIRE_DOCKER makes a missing Docker a failure instead of a skip.
   deploy-guards:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
