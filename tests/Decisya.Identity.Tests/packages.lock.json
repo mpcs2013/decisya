@@ -36,6 +36,15 @@
           "Mono.Cecil": "0.11.6"
         }
       },
+      "Ostium.Keycloak.Testing": {
+        "type": "Direct",
+        "requested": "[0.6.3, )",
+        "resolved": "0.6.3",
+        "contentHash": "/thjOiAAG8B5SNL2EOwdVNy3vm+5c8QUD420b7mpNzJLa++maP2YbVj/IORhmMXc4kh9hnWFYekCQevsEa/pPg==",
+        "dependencies": {
+          "Testcontainers.Keycloak": "4.15.0"
+        }
+      },
       "Testcontainers.Keycloak": {
         "type": "Direct",
         "requested": "[4.16.0, )",
