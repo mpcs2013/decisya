@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using Testcontainers.Keycloak;
 
 namespace Decisya.Identity.Tests;
 
@@ -15,30 +14,21 @@ namespace Decisya.Identity.Tests;
 [Trait("Category", "Integration")]
 public sealed class TenantSelfEditTests : IAsyncDisposable
 {
-    private KeycloakContainer? _container;
+    private readonly KeycloakRealmFixture _keycloak = new();
 
-    public async ValueTask DisposeAsync()
-    {
-        if (_container is not null)
-        {
-            await _container.DisposeAsync();
-        }
-    }
+    public async ValueTask DisposeAsync() => await _keycloak.DisposeAsync();
 
     [Fact]
     public async Task Dev_alice_cannot_change_her_own_tenant_id_through_the_account_console()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        var clientSecret = KeycloakRealmFixture.GenerateHex(32);
-        var devUserPassword = KeycloakRealmFixture.GenerateHex(20);
-        var adminPassword = KeycloakRealmFixture.GenerateHex(24);
+        await _keycloak.EnsureStartedAsync(cancellationToken);
+        var clientSecret = _keycloak.ClientSecret;
+        var devUserPassword = _keycloak.DevUserPassword;
+        var baseAddress = _keycloak.BaseAddress;
 
-        _container = KeycloakRealmFixture.BuildContainer(clientSecret, devUserPassword, adminPassword);
-        await _container.StartAsync(cancellationToken);
-        var baseAddress = _container.GetBaseAddress();
-
-        var adminToken = await KeycloakRealmFixture.GetAdminAccessTokenAsync(baseAddress, "admin", adminPassword, cancellationToken);
+        var adminToken = await _keycloak.GetAdminAccessTokenAsync(cancellationToken);
         using var adminClient = new HttpClient { BaseAddress = new Uri(baseAddress) };
         adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
 

@@ -32,52 +32,16 @@ public class DevRealmAcrValuesTests : IClassFixture<DevRealmAcrValuesTests.OwnKe
         _fixture = fixture;
     }
 
-    public sealed class OwnKeycloak : IAsyncLifetime
+    /// <summary>
+    /// This class's own instance of Decisya's Keycloak declaration (the same options as
+    /// <see cref="KeycloakRealmFixture"/>), started lazily by <c>EnsureStartedAsync</c> and
+    /// disposed by xUnit with the class fixture.
+    /// </summary>
+    public sealed class OwnKeycloak() : Ostium.Keycloak.Testing.KeycloakFixture(KeycloakRealmFixture.CreateOptions())
     {
-        private readonly SemaphoreSlim _startLock = new(1, 1);
-        private Testcontainers.Keycloak.KeycloakContainer? _container;
+        public string ClientSecret => GetValue(KeycloakRealmFixture.ClientSecretVariable);
 
-        public string ClientSecret { get; private set; } = string.Empty;
-
-        public string DevUserPassword { get; private set; } = string.Empty;
-
-        public string BaseAddress =>
-            _container?.GetBaseAddress() ?? throw new InvalidOperationException("Call EnsureStartedAsync first.");
-
-        public ValueTask InitializeAsync() => ValueTask.CompletedTask;
-
-        public async Task EnsureStartedAsync(CancellationToken cancellationToken)
-        {
-            await _startLock.WaitAsync(cancellationToken);
-            try
-            {
-                if (_container is not null)
-                {
-                    return;
-                }
-
-                ClientSecret = KeycloakRealmFixture.GenerateHex(32);
-                DevUserPassword = KeycloakRealmFixture.GenerateHex(20);
-                var container = KeycloakRealmFixture.BuildContainer(
-                    ClientSecret, DevUserPassword, KeycloakRealmFixture.GenerateHex(24));
-                await container.StartAsync(cancellationToken);
-                _container = container;
-            }
-            finally
-            {
-                _startLock.Release();
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            if (_container is not null)
-            {
-                await _container.DisposeAsync();
-            }
-
-            _startLock.Dispose();
-        }
+        public string DevUserPassword => GetValue(KeycloakRealmFixture.DevUserPasswordVariable);
     }
 
     /// <summary>The page's own error text (feedback or input error), never the whole page or any credential.</summary>

@@ -60,7 +60,8 @@ internal static class ApiTestFactory
         Action<IServiceCollection>? configureServices = null,
         IEnumerable<KeyValuePair<string, string?>>? extraConfiguration = null,
         string? testEndpointsCanary = null,
-        Action<ILoggingBuilder>? configureLogging = null) =>
+        Action<ILoggingBuilder>? configureLogging = null,
+        IConfigurationManager<OpenIdConnectConfiguration>? frameworkKeySource = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment(environmentName);
@@ -141,11 +142,28 @@ internal static class ApiTestFactory
 
             builder.ConfigureTestServices(services =>
             {
-                var manager = configurationManager ?? BuildDefaultConfigurationManager(issuer);
+                if (frameworkKeySource is not null)
+                {
+                    // #374 (G3 M-2): the one seam that keeps Ostium's key-source wrapper in the path. Ostium.Authentication.Jwt
+                    // 0.6.x README ("The Bearer scheme is locked"): a ConfigurationManager<OpenIdConnectConfiguration> set in
+                    // Configure (not PostConfigure) is wrapped by the block so a key-source failure is named
+                    // key_source_unavailable. Only for a manager of exactly that type, such as the one the outage rows use.
+                    services.Configure<JwtBearerOptions>(
+                        JwtBearerDefaults.AuthenticationScheme,
+                        options => options.ConfigurationManager = frameworkKeySource);
+                }
+                else
+                {
+                    // KNOWN GAP (#374, supplier): a PostConfigure that sets a StaticConfigurationManager (Jwt.Testing's only
+                    // documented key seam) runs after the block's setup, so Ostium's wrapper is NOT in this host's path
+                    // (Jwt README, "What the block fixes", Limits). Jwt.Testing documents no seam that keeps the wrapper
+                    // with static keys; reported to G3 and the supplier, not worked around.
+                    var manager = configurationManager ?? BuildDefaultConfigurationManager(issuer);
 
-                services.PostConfigure<JwtBearerOptions>(
-                    JwtBearerDefaults.AuthenticationScheme,
-                    options => options.ConfigurationManager = manager);
+                    services.PostConfigure<JwtBearerOptions>(
+                        JwtBearerDefaults.AuthenticationScheme,
+                        options => options.ConfigurationManager = manager);
+                }
 
                 if (testEndpointsCanary is not null)
                 {

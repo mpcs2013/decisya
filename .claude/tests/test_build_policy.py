@@ -68,11 +68,12 @@ class BuildPolicyTests(unittest.TestCase):
         self.assertNotIn("packageSourceCredentials", text, "no credential ever lives in the repository")
         self.assertRegex(text, r"<auditSources>\s*<clear />\s*<add key=\"nuget.org\"")
 
-    def test_ostium_pins_are_exactly_0_5_1(self):
+    def test_ostium_pins_are_exactly_0_6_3(self):
+        """#374 (ADR-0019 block 2): every Ostium package on one release; Keycloak.Testing is test-only."""
         text = (ROOT / "Directory.Packages.props").read_text(encoding="utf-8")
         pins = dict(re.findall(r'<PackageVersion Include="(Ostium\.[^"]+)" Version="([^"]+)" />', text))
-        self.assertEqual(pins, {"Ostium.Authentication.Jwt": "0.5.1", "Ostium.Authentication.Jwt.Testing": "0.5.1",
-                                "Ostium.Backchannel": "0.5.1"})
+        self.assertEqual(pins, {"Ostium.Authentication.Jwt": "0.6.3", "Ostium.Authentication.Jwt.Testing": "0.6.3",
+                                "Ostium.Backchannel": "0.6.3", "Ostium.Keycloak.Testing": "0.6.3"})
         self.assertNotIn("0.1.0", text, "0.1.0 never existed on the feed (O-006)")
 
     def test_pinned_signer_line_is_byte_exact(self):

@@ -232,19 +232,36 @@ public class ContainerImageParityTests
     }
 
     /// <summary>
-    /// G4-17-18 (T-10): the Testcontainers fixture must reach the pinned image only through
-    /// <see cref="KeycloakRealmFixture.BuildContainer"/>'s ordinary image pull, never a bind
-    /// mount or the Docker socket, so it stays safe to run from the ADR-0010 sandbox sidecar
-    /// (agent-sandbox-docker-sidecar.md, #41 T-41-16). Reads the fixture's own source, so it
-    /// never needs Docker.
+    /// G4-17-18 (T-10), retargeted for #374 (T374-05, T374-15): every place in the repository's tests
+    /// that declares or builds a Keycloak container (the three declarations over Ostium's fixture,
+    /// and the one direct container in <see cref="PlaceholderSubstitutionRegressionTests"/>) must
+    /// reach the pinned image only through an ordinary image pull: no bind mount, no mounted
+    /// volume, no Docker socket, no reuse and no fixed container name, so it stays safe to run from
+    /// the ADR-0010 sandbox sidecar (agent-sandbox-docker-sidecar.md, #41 T-41-16) and never
+    /// collides with another project on a shared engine. Reads the declarations' own source, so it
+    /// never needs Docker. The package's own contract (README: "the realm file is copied into the
+    /// container; no bind mount and no Docker socket") covers the code that builds the container;
+    /// the fixture exposes no container to inspect, so this scan plus the options check in
+    /// <see cref="KeycloakFixtureDeclarationTests"/> is the available form.
     /// </summary>
-    [Fact]
-    public void The_Keycloak_fixture_uses_no_bind_mount_and_never_mentions_the_Docker_socket()
+    [Theory]
+    [InlineData("tests/Decisya.Identity.Tests/KeycloakRealmFixture.cs")]
+    [InlineData("tests/Decisya.Identity.Tests/PlaceholderSubstitutionRegressionTests.cs")]
+    [InlineData("tests/Decisya.Identity.Tests/DevRealmAcrValuesTests.cs")]
+    [InlineData("tests/Decisya.Api.Tests/Authentication/KeycloakApiFixture.cs")]
+    [InlineData("tests/Decisya.Bff.Tests/KeycloakBffFixture.cs")]
+    public void The_Keycloak_declarations_use_no_bind_mount_no_reuse_no_fixed_name_and_never_mention_the_Docker_socket(
+        string repoRelativePath)
     {
-        var content = File.ReadAllText(
-            RepoPaths.Find(Path.Combine("tests", "Decisya.Identity.Tests", "KeycloakRealmFixture.cs")));
+        var content = File.ReadAllText(RepoPaths.Find(Path.Combine(repoRelativePath.Split('/'))));
 
         content.Should().NotContain("WithBindMount");
+        content.Should().NotContain("WithVolumeMount");
         content.Should().NotContain("docker.sock");
+        content.Should().NotContain("WithReuse");
+        content.Should().NotContain("WithName(");
+        content.Should().NotContain("WithContainerName(");
+        Regex.IsMatch(content, @"UseDataVolume\s*=\s*true").Should().BeFalse(
+            "no declaration keeps Keycloak's data directory in a volume; RealmReimportTests restarts the same container");
     }
 }
