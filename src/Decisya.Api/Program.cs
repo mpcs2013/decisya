@@ -34,9 +34,15 @@ builder.AddServiceDefaults();
 builder.Services.AddExceptionHandler<ConcurrencyConflictExceptionHandler>();
 builder.Services.AddProblemDetails();
 
+// #374 (G3 M-6): the Wolverine log floor goes in before Ostium's 0.6.x block. The block adds its level-None
+// rules for JwtBearer and IdentityModel per provider name only for the providers present when it runs, and
+// the floor names Console and OpenTelemetry. AddDecisyaMessaging registers it again as a no-op.
+builder.AddDecisyaMessagingLogFloor();
+
 builder.AddDecisyaApiAuthentication();
 
 // #231 (ADR-0024): Wolverine as an in-process mediator with the envelope-tenant pipeline; after authentication, once, no handler lists yet.
+// The log floor it registers is already in place from above (TryAddEnumerable keeps the earlier position).
 builder.AddDecisyaMessaging();
 
 builder.Services.AddTenancyModule(builder.Configuration.GetConnectionString("tenancy")!);

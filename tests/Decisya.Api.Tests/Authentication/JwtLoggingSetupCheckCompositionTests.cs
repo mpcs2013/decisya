@@ -95,22 +95,25 @@ public sealed class JwtLoggingSetupCheckCompositionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_provider_specific_Trace_rule_is_reported_once_as_filtered_category_enabled()
+    public async Task A_provider_specific_Trace_rule_added_after_the_block_is_reported_once_as_filtered_category_enabled()
     {
         var provider = new CapturingLoggerProvider();
+        // A Configure-time rule is covered by the block (no warning); a rule added after the block is what the check exists for (#374, Marco 2026-12-03).
+        // configureServices runs inside ConfigureTestServices, after Program's registrations, so this PostConfigure runs after the block's.
         await using var factory = ApiTestFactory.Create(
             _issuer,
             environmentName: "Production",
-            configureLogging: logging =>
-            {
-                logging.AddProvider(provider);
-                logging.AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
-            });
+            configureServices: services => services.PostConfigure<LoggerFilterOptions>(options =>
+                options.Rules.Add(new LoggerFilterRule(typeof(CapturingLoggerProvider).FullName, null, LogLevel.Trace, null))),
+            configureLogging: logging => logging.AddProvider(provider));
 
         using var client = factory.CreateClient();
 
+        var rules = factory.Services.GetRequiredService<IOptionsMonitor<LoggerFilterOptions>>().CurrentValue.Rules
+            .Select(rule => $"{rule.ProviderName ?? "*"}|{rule.CategoryName ?? "*"}|{(rule.LogLevel?.ToString() ?? "*")}");
         var records = CheckRecords(provider);
-        records.Should().ContainSingle();
+        records.Should().ContainSingle(
+            "a provider-specific Trace rule added after the block must be reported. Rules (provider|category|level): [" + string.Join("; ", rules) + "]");
         records[0].Level.Should().Be(LogLevel.Warning);
         records[0].StateText.Should().Contain("Check=filtered_category_enabled");
     }

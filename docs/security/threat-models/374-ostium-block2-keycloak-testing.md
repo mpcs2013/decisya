@@ -221,3 +221,81 @@ Five MUSTs, all **fix-now**.
 ## Proportion note
 
 T374-10, T374-12, T374-14, T374-16 and T374-17 are recorded for completeness. The MUSTs come from T374-01 to T374-09, T374-11, T374-13 and T374-15. The threat-model skill asks for the artifact path to be recorded under G3 in the manifest. This gate was told not to edit the manifest, so the orchestrator records it.
+
+## Addendum 2026-12-03: logging check and the Wolverine log floor order
+
+- **Why this returns to G3.** M-2 says that a start-up check Decisya's configuration does not already meet returns the issue to G3. G4 step 4 found one: `JwtLoggingSetupCheckCompositionTests.The_production_composition_raises_no_logging_setup_check_warning` fails on the production composition with one Warning, `Check=filtered_category_enabled`.
+- **Change assessed (not yet made).** This is Marco's decision (A), 2026-12-03. `WolverineLogFloor` is registered **before** `AddDecisyaApiAuthentication` (`Program.cs:37`) instead of inside `AddDecisyaMessaging` (`Program.cs:40`), for example by a separate `AddDecisyaMessagingLogFloor()`. It stays an `IPostConfigureOptions<LoggerFilterOptions>`, so Ostium's block then sees the `Console` and `OpenTelemetry` provider names and adds per-provider level-None rules for them.
+- **Inputs (read as data).**
+  - Manifest `docs/ai/pipeline/374.md`: G4 step 4, the M-2 finding and decision (A).
+  - `src/Decisya.Api/Program.cs` and `src/Decisya.Api/Messaging/DecisyaMessagingExtensions.cs` (the floor, lines 138-176).
+  - `tests/Decisya.Api.Tests/Authentication/JwtLoggingSetupCheckCompositionTests.cs`, `tests/Decisya.Api.Tests/Messaging/MessagingRuntimeTests.cs:259-290` and `tests/Decisya.Api.Tests/Messaging/MessagingHost.cs`.
+  - The `Ostium.Authentication.Jwt` 0.6.3 README, sections "Logging" and "Logging setup check at start-up".
+  - #231's S-05 in `231-wolverine-tenant-safety.md`.
+  - A search of `src/Decisya.Api` and `src/Decisya.ServiceDefaults` for `LoggerFilterOptions`, `AddFilter`, `SetMinimumLevel` and `ClearProviders`. The only `IPostConfigureOptions<LoggerFilterOptions>` in Decisya's code is the floor. `ServiceDefaults` only calls `ClearProviders`.
+- Reviewer: security-reviewer agent, 2026-12-03. No `.env` file or user-secrets were read. Working tree: only the manifest is modified.
+
+### Assessment
+
+1. **Configuration cannot lower the floor after the move.** `Logging:LogLevel:*` and `Logging:<Provider>:LogLevel:*` become rules through `IConfigureOptions<LoggerFilterOptions>`, and so do `AddFilter` and `SetMinimumLevel`. The options factory runs every `Configure` before any `PostConfigure`, on a reload too. So the floor's first loop still sees, and raises, every configured `Wolverine*` or `JasperFx*` rule below Warning. Its second loop still adds the Warning rules for null, `Console` and `OpenTelemetry`. #231 S-05/T-14 is about configuration, and that holds.
+2. **The floor is no longer the last `PostConfigure` (new exposure, Low).** Today two kinds of registration come before the floor and run before it: Ostium's block, and everything `AddWolverine` registers (`DecisyaMessagingExtensions.cs:61`, before `:64`). After the move, both run after the floor.
+   - Ostium's block adds level-None rules for two `Microsoft.*` prefixes only. Rule selection matches by category, so those rules cannot change a `Wolverine*` or `JasperFx*` logger.
+   - Whether WolverineFx 6.39.1 or JasperFx registers a `PostConfigure` on `LoggerFilterOptions` is **not known**. This review did not read package code. If either does, that code would now run after the floor, and the floor's first loop would not see the rules it adds.
+   - The module registrations (`Program.cs:42-48`) already ran after the floor. Their exposure does not change.
+   - Today nothing **prevents** a later `PostConfigure` from lowering the floor, and nothing **detects** it on the production composition: `The_Warning_floor_holds…` runs on `MessagingHost`, not on `Program`. M-6 and M-7 close this as a detection control.
+3. **The token-log filter gets stronger.** The block gains per-provider None rules for `Console` and `OpenTelemetry`, so the T164/T302 logging rows hold with a stricter rule set. The check sees no rule that lets a filtered category through. `In_the_production_composition_no_provider_receives_JwtBearer_or_IdentityModel_records` already passes and stays a control.
+4. **A new ordering dependency that a later change could break.** Two changes would return the warning:
+   - moving the floor back after `AddDecisyaApiAuthentication`, for example while tidying `Program.cs`;
+   - adding any provider-named `PostConfigure` after Ostium's block.
+
+   Neither reopens the token categories: provider-specific rules for other categories do not match them, as the passing test shows. But the start-up warning would come back on every production start, and a warning that fires every time trains operators to ignore it. A real `filtered_category_enabled` from a diagnosis rule left in production would then go unnoticed. Without a test, nothing catches this (M-6).
+5. **The easy workarounds weaken the control.** Each of these would also turn the red test green, and each hides a real future warning, which removes the detection control for token content in logs (Medium if done):
+   - filtering the `Ostium.Authentication.Jwt` category above Warning;
+   - removing `JwtLoggingSetupCheck` from the hosted services;
+   - asserting the warning away in the composition test.
+
+   M-8 forbids them.
+6. **`MessagingHost` does not use `Program`.** It calls `AddDecisyaApiAuthentication` and then `AddDecisyaMessaging` (`MessagingHost.cs:76-90`). If the floor leaves `AddDecisyaMessaging`, the #231 floor test silently loses the floor and fails. If someone fixes that by editing the test's assertions, the control is weakened. M-7 keeps the floor reachable and the assertions unchanged.
+
+| Id | Element / flow | STRIDE | Threat | Severity | Mitigation | ASVS 5.0 | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T374-18 | `LoggerFilterOptions` post-configure order: floor before the block and before `AddWolverine` | I, T | A `PostConfigure` registered after the floor (Wolverine/JasperFx internals not checked here, or a future module) adds or lowers a `Wolverine*`/`JasperFx*` rule that the floor no longer sees. Envelope detail then reaches the sinks (#231 T-14) | Low | M-6 (the ordered post-configure list is pinned on the production composition); M-7 (the floor is proven on the production composition) | V16 (logging), V13 | M-6, M-7 |
+| T374-19 | Order regression: the floor moved back, or a provider-named `PostConfigure` after the block | R | `filtered_category_enabled` returns on every production start. Operators get used to it, and a real diagnosis rule left in production goes unnoticed. This is a detection loss; no token record reaches a sink | Low | M-6 (the composition test is the regression guard) | V16 | M-6 |
+| T374-20 | Hiding the warning instead of meeting the check | I, R | The category filtered, the check removed, or the test assertion changed. The red test turns green and a real token-category re-enable later warns nobody | Medium (if done) | M-8 | V16, V13 | M-8 |
+
+### Verdict
+
+**PASS-WITH-NOTES, unchanged.** The verdict line at the top stays. Decision (A) does not weaken #231's floor against configuration, and it makes the token filter stricter. The new ordering dependency and the unverified Wolverine/JasperFx post-configure exposure become detection controls through the three MUSTs below, all **fix-now**. No High or Medium flaw was found in unchanged code.
+
+### MUSTs for G4 (fix-now)
+
+- **M-6. Pin the order and the resulting rule set on the production composition (T374-18, T374-19).**
+  - **Warning test.** `JwtLoggingSetupCheckCompositionTests.The_production_composition_raises_no_logging_setup_check_warning` turns green with its assertion unchanged (no check record at all). It stays on `ApiTestFactory`, that is the real `Program`, in Production.
+  - **Order test.** A test on the same composition resolves `IEnumerable<IPostConfigureOptions<LoggerFilterOptions>>` in registration order. It asserts that the list is exactly the pinned list:
+    - the floor comes before Ostium's block;
+    - every other entry is named and justified in the test;
+    - an added entry fails the test.
+
+    G4 records the list, including any entry that WolverineFx or JasperFx contributes. If such an entry exists and comes after the floor, G4 shows that it does not touch the `Wolverine*` or `JasperFx*` categories, or stops and reports to G3.
+  - **Rule set.** The same test asserts that the effective rule set holds a level-None rule for `Microsoft.AspNetCore.Authentication.JwtBearer` and for `Microsoft.IdentityModel`:
+    - with no provider;
+    - for `Console`;
+    - for `OpenTelemetry`.
+  - **Comments.** The comment at `Program.cs:39-40` and the new method's XML doc say the floor must stay before `AddDecisyaApiAuthentication`, and why. The floor's summary changes from "after every other configuration" to "after every `Configure`, before Ostium's block", so the text no longer claims more than the code does.
+- **M-7. The floor's guarantee is unchanged and proven where the order changed (T374-18).**
+  - **Floor body.** The body of `WolverineLogFloor` is unchanged: `Providers`, `Categories`, the raise loop, the add loop, and still an `IPostConfigureOptions<LoggerFilterOptions>`.
+  - **#231 test.** `MessagingRuntimeTests.The_Warning_floor_holds_for_the_Wolverine_and_JasperFx_categories_whatever_the_configuration_says` keeps its configuration and assertions, and passes.
+  - **No silent loss.** A host that calls only `AddDecisyaMessaging` must not lose the floor without anyone noticing. Either:
+    - `AddDecisyaMessaging` still ensures the floor idempotently (`TryAddEnumerable`, so the earlier registration wins and nothing is duplicated); or
+    - `MessagingHost` mirrors `Program`'s new order, with the change limited to the call order.
+  - **Same proof on `Program`.** The same lowering configuration as `MessagingRuntimeTests.cs:266-272` is applied to the `ApiTestFactory` Production host. The same five categories log nothing at Information or Debug and still log at Warning. The `Decisya.Control` check confirms the configuration took effect. This is what proves #231 S-05 on the composition whose order changed.
+  - **Token test.** `In_the_production_composition_no_provider_receives_JwtBearer_or_IdentityModel_records` passes unchanged.
+- **M-8. Meet the check; do not switch it off (T374-20; this repeats M-2's "no start-up check switched off" for this case).**
+  - None of the following is in the diff:
+    - a filter on the `Ostium.Authentication.Jwt` category;
+    - a removal or replacement of `JwtLoggingSetupCheck` or of `ILoggerFactory`;
+    - a change to `A_provider_specific_Trace_rule_is_reported_once_as_filtered_category_enabled`.
+  - `WolverineSurfaceTests` still pins `JwtLoggingSetupCheck` among the hosted services.
+  - **Allowed `src/` diff for this change:** `Program.cs` (registration order and its comment) and `DecisyaMessagingExtensions.cs` (registration entry point and doc). No change to `appsettings*.json`, the AppHost or Compose.
+
+**Backlog (#243):** none. G6 checks M-6 to M-8 against the diff.
