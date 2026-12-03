@@ -56,13 +56,21 @@ internal static class ApiTestFactory
     internal static WebApplicationFactory<Program> Create(
         TestTokenIssuer issuer,
         string environmentName = "Development",
-        IConfigurationManager<OpenIdConnectConfiguration>? configurationManager = null,
+        Ostium.Authentication.Jwt.Testing.StaticConfigurationManager<OpenIdConnectConfiguration>? configurationManager = null,
         Action<IServiceCollection>? configureServices = null,
         IEnumerable<KeyValuePair<string, string?>>? extraConfiguration = null,
         string? testEndpointsCanary = null,
         Action<ILoggingBuilder>? configureLogging = null,
-        IConfigurationManager<OpenIdConnectConfiguration>? frameworkKeySource = null) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        IConfigurationManager<OpenIdConnectConfiguration>? frameworkKeySource = null)
+    {
+        if (configurationManager is not null && frameworkKeySource is not null)
+        {
+            throw new ArgumentException(
+                "configurationManager and frameworkKeySource are mutually exclusive; pass only one.",
+                nameof(configurationManager));
+        }
+
+        return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment(environmentName);
 
@@ -174,6 +182,7 @@ internal static class ApiTestFactory
                 configureServices?.Invoke(services);
             });
         });
+    }
 
     private static Ostium.Authentication.Jwt.Testing.StaticConfigurationManager<OpenIdConnectConfiguration> BuildDefaultConfigurationManager(TestTokenIssuer issuer)
     {
