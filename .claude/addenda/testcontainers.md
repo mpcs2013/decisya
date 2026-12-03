@@ -13,6 +13,7 @@ Read with the dotnet pack's `testcontainers` skill (the "tests" addendum it name
 
 ## Fixtures and secrets
 - Start containers and resolve secrets lazily in the first Integration test that needs them (`KeycloakRealmFixture.EnsureStartedAsync`), never in an assembly fixture's `InitializeAsync`.
+- Keycloak test containers come from `Ostium.Keycloak.Testing` (#374, ADR-0019 block 2; test projects only). Decisya's three fixtures are declarations over its `KeycloakFixture`: the pinned image, `deploy/keycloak/decisya-realm.json`, the realm name and the two `DECISYA_*` placeholders with Decisya's rules. No data volume. A defect in the fixture is fixed in Ostium and bumped, never patched here. `ProductionKeycloakStack` stays Decisya's.
 - Secrets for test containers: generated per run (`openssl rand -hex` in CI, a fixture-generated value on the host), validated, never printed; in CI a missing value fails the test.
 - Canary values that must never appear in output are built at run time (`Canaries`).
 

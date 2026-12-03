@@ -23,7 +23,7 @@ public class TokenRejectionEventTests : IDisposable
     private const string Category = "Ostium.Authentication.Jwt";
 
     private static readonly string[] ClosedReasons =
-        ["expired", "bad_signature", "bad_issuer", "bad_audience", "bad_algorithm", "malformed", "bad_type", "other"];
+        ["expired", "bad_signature", "bad_issuer", "bad_audience", "bad_algorithm", "malformed", "bad_type", "key_source_unavailable", "other"];
 
     private readonly TestTokenIssuer _issuer = DecisyaTestTokens.Create();
 

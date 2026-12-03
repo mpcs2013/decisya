@@ -1,5 +1,6 @@
 using Decisya.Api.Authentication;
 using Decisya.SharedKernel.Tenancy;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Wolverine;
 
@@ -136,12 +137,31 @@ public static class DecisyaMessagingExtensions
     }
 
     /// <summary>
+    /// Registers the Wolverine and JasperFx log floor on its own, so <c>Program</c> can put it before
+    /// <c>AddDecisyaApiAuthentication</c>: Ostium.Authentication.Jwt's block adds its level-None rules
+    /// per provider name only for the providers named when it runs, and the floor names
+    /// <c>Console</c> and <c>OpenTelemetry</c> (#374, G3 M-6). <see cref="AddDecisyaMessaging"/> calls the
+    /// same registration, which is idempotent, so a host that only calls it still gets the floor once.
+    /// </summary>
+    /// <param name="builder">The host builder.</param>
+    public static WebApplicationBuilder AddDecisyaMessagingLogFloor(this WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        FloorWolverineLogging(builder.Services);
+
+        return builder;
+    }
+
+    /// <summary>
     /// Wolverine's Information and Debug logs describe envelopes. The floor is Warning for the
     /// <c>Wolverine</c> and <c>JasperFx</c> categories, for every provider, and it is applied after
-    /// every other configuration, so a <c>Logging:LogLevel</c> setting cannot lower it (G3 S-05, T-14).
+    /// every Configure; registered before Ostium's block (#374) so the block sees the Console and
+    /// OpenTelemetry provider names. A <c>Logging:LogLevel</c> setting cannot lower it (G3 S-05, T-14).
     /// </summary>
     private static void FloorWolverineLogging(IServiceCollection services) =>
-        services.AddSingleton<IPostConfigureOptions<LoggerFilterOptions>, WolverineLogFloor>();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IPostConfigureOptions<LoggerFilterOptions>, WolverineLogFloor>());
 
     private sealed class WolverineLogFloor : IPostConfigureOptions<LoggerFilterOptions>
     {

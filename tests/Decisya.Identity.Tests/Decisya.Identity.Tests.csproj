@@ -22,6 +22,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Testcontainers.Keycloak" />
+    <!-- #374 (ADR-0019 block 2): Ostium's Keycloak test fixture replaces Decisya's own. Test-only. -->
+    <PackageReference Include="Ostium.Keycloak.Testing" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
   </ItemGroup>
 
