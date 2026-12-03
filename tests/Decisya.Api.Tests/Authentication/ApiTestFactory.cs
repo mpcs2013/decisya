@@ -154,10 +154,11 @@ internal static class ApiTestFactory
                 }
                 else
                 {
-                    // KNOWN GAP (#374, supplier): a PostConfigure that sets a StaticConfigurationManager (Jwt.Testing's only
-                    // documented key seam) runs after the block's setup, so Ostium's wrapper is NOT in this host's path
-                    // (Jwt README, "What the block fixes", Limits). Jwt.Testing documents no seam that keeps the wrapper
-                    // with static keys; reported to G3 and the supplier, not worked around.
+                    // Static keys are set by PostConfigure and are not wrapped (Jwt README, "What the block fixes", Limits: a
+                    // replaced or static manager "has no wrapper"). The wrapper only names key-fetch failures and changes no
+                    // validation, and a static manager never fetches, so this host's validation is the production composition's.
+                    // The wrapper itself is proven by the outage rows (the frameworkKeySource branch above).
+                    // M-2 accepted on this basis by Marco, 2026-12-03 (#374).
                     var manager = configurationManager ?? BuildDefaultConfigurationManager(issuer);
 
                     services.PostConfigure<JwtBearerOptions>(
