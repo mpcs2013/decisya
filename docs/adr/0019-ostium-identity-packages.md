@@ -55,7 +55,7 @@ Chosen option: **1**, because it leaves one copy of each mechanism, and the evid
 3. **Switch order.** One Decisya issue per block, in this order:
    1. token validation, #164: `Ostium.Authentication.Jwt` and `Ostium.Backchannel` 0.1.1, with `Ostium.Authentication.Jwt.Testing` for tests *(2026-10-18: #164 ships 0.2.0 instead; amendment A1)*;
    2. the Keycloak test fixture;
-   3. the realm guard invariants;
+   3. the realm guard invariants *(2026-12-05, #375: block 3 builds on block 2 (#374) and started before #374 merged (Marco, 2026-12-05). Every Ostium package Decisya uses moves to 0.7.0, which Ostium released on 2026-12-05 (exchange O-053), and the test-only `Ostium.Keycloak.Realm` 0.7.0 is added. `RealmGuard.cs`, a frozen path under decision 2, is replaced by Ostium's guard engine configured for Decisya; `realm-guard-cases.json` stays as Decisya's case table (Marco, #375 G4 D-3 (a)). The AppHost keeps its own dev-password start-up check, `RealmSecretRules`, with no Ostium package; a parity test runs one case table through it and Ostium's rule (Marco, #375 G3 D-1 (a)). The running realm check and its checker account move to #337's realm step (Marco, #375 G4 D-4). This decision is unchanged.)*;
    4. the BFF.
 
    Each switch passes the full identity suite against the packages (Integration with Keycloak, the realm guards, the architecture tests), with no behaviour change. Tests of generic behaviour move to Ostium with the code. Decisya keeps the tests for its own content (tenancy, seed users). The first switch changes CI, so it lands after #142.
