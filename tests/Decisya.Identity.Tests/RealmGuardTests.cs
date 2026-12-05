@@ -228,6 +228,45 @@ public class RealmGuardTests
         DecisyaRealmGuard.Create().Offends(path, "mount ./deploy/keycloak/" + Needle).Should().Be(offends);
     }
 
+    /// <summary>
+    /// #375 G6 L-2: behaviour of the replaced guard that no case-table row pinned, now Ostium's code. Every
+    /// expected verdict was read from the replaced guard itself (the <c>774db8a</c> build) on 2026-12-05 and
+    /// equals Ostium's engine, except the byte-order-mark row: Ostium ignores a leading byte-order mark before the
+    /// frontmatter opener (B2, stricter), so a needle in that frontmatter now offends (the replaced guard
+    /// exempted it). <c>realm-guard-cases.json</c> is unchanged.
+    /// </summary>
+    [Theory]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('--import-realm')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('data/import')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('WithRealmImport')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('start-dev')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('docker')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('podman')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('testcontainers')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'", false)]
+    [InlineData("src/Decisya.AppHost/AppHost.cs", "uses decisya-realm.json", false)]
+    [InlineData("SRC/Decisya.AppHost/AppHost.cs", "uses decisya-realm.json", true)]
+    [InlineData("src/decisya.apphost/apphost.cs", "uses decisya-realm.json", true)]
+    [InlineData("decisya.slnx", "uses decisya-realm.json", false)]
+    [InlineData("Decisya.slnx", "uses decisya-realm.json", true)]
+    [InlineData("LICENSE", "uses decisya-realm.json", false)]
+    [InlineData("license", "uses decisya-realm.json", true)]
+    [InlineData("x/LICENSE", "uses decisya-realm.json", true)]
+    [InlineData(".github/dependabot.yml", "uses decisya-realm.json", false)]
+    [InlineData(".github/Dependabot.yml", "uses decisya-realm.json", true)]
+    [InlineData("deploy/compose/stackguards.py", "IMPORT = '/opt/keycloak/data/import'", false)]
+    [InlineData("deploy/compose/StackGuards.py", "IMPORT = '/opt/keycloak/data/import'", true)]
+    [InlineData("x/deploy/compose/stackguards.py", "IMPORT = '/opt/keycloak/data/import'", true)]
+    [InlineData("stackguards.py", "IMPORT = '/opt/keycloak/data/import'", true)]
+    [InlineData(".claude/agents/x.md", "---\nname: decisya-realm.json\n---\nprose", true)]
+    [InlineData(".claude/agents/x.md", "﻿---\nname: decisya-realm.json\n---\nprose", true)]
+    [InlineData(".claude/agents/x.md", "---\nname: x\n---\nprose names decisya-realm.json", false)]
+    public void The_guard_keeps_the_replaced_guards_verdicts_on_markers_exact_paths_and_frontmatter(
+        string path, string content, bool offends)
+    {
+        DecisyaRealmGuard.Create().Offends(path, content).Should().Be(offends);
+    }
+
     private static bool IsExemptedByAnyOtherRule(
         List<GuardExemption> rules, int excludedRuleIndex, RealmGuardCase row)
     {

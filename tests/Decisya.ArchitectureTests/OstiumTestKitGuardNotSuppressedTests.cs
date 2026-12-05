@@ -15,7 +15,8 @@ public class OstiumTestKitGuardNotSuppressedTests
 {
     private const string GuardCode = "OSTIUM0100";
 
-    private static readonly string[] SuppressingNames = ["NoWarn", "WarningsNotAsErrors", "MSBuildWarningsAsMessages"];
+    private static readonly string[] SuppressingNames =
+        ["NoWarn", "WarningsNotAsErrors", "MSBuildWarningsAsMessages", "MSBuildWarningsNotAsErrors"];
     private static readonly string[] PackageItems = ["PackageReference", "PackageVersion", "GlobalPackageReference"];
     private static readonly string[] AssetFilters = ["ExcludeAssets", "IncludeAssets"];
     private static readonly string[] SkippedFolders = ["artifacts", "bin", "obj", "node_modules", ".git"];
@@ -43,8 +44,19 @@ public class OstiumTestKitGuardNotSuppressedTests
 
         files.Should().NotBeEmpty("the repository holds project and props files");
 
+        // #375 G6 L-1: MSBuild reads Directory.Build.rsp (and other response files) on its own, so a -nowarn or
+        // -warnnotaserror there would silence the guard without any project file changing.
+        var responseFiles = Directory.EnumerateFiles(root, "*.rsp")
+            .Concat(ScannedTopLevelFolders
+                .Select(folder => Path.Combine(root, folder))
+                .Where(Directory.Exists)
+                .SelectMany(folder => FilesWithExtension(folder, ".rsp")))
+            .ToList();
+
         var findings = files
             .SelectMany(file => Scan(File.ReadAllText(file), Path.GetRelativePath(root, file)))
+            .Concat(responseFiles.SelectMany(file =>
+                ScanResponseFile(File.ReadAllText(file), Path.GetRelativePath(root, file))))
             .ToList();
 
         findings.Should().BeEmpty("OSTIUM0100 must reach -warnaserror unchanged (#375 M-2)");
@@ -60,7 +72,13 @@ public class OstiumTestKitGuardNotSuppressedTests
                 <NoWarn>$(NoWarn);CS1591;OSTIUM0100</NoWarn>
                 <WarningsNotAsErrors>ostium0100</WarningsNotAsErrors>
                 <MSBuildWarningsAsMessages>OSTIUM0100</MSBuildWarningsAsMessages>
+                <MSBuildWarningsNotAsErrors>OSTIUM0100</MSBuildWarningsNotAsErrors>
               </PropertyGroup>
+              <ItemDefinitionGroup>
+                <PackageReference>
+                  <ExcludeAssets>buildTransitive</ExcludeAssets>
+                </PackageReference>
+              </ItemDefinitionGroup>
               <ItemGroup>
                 <PackageReference Include="Ostium.Keycloak.Testing" ExcludeAssets="build;buildTransitive" />
                 <PackageReference Include="Ostium.Keycloak.Realm">
@@ -73,13 +91,32 @@ public class OstiumTestKitGuardNotSuppressedTests
 
         var findings = Scan(source, "control.csproj");
 
-        findings.Should().HaveCount(7);
+        findings.Should().HaveCount(9);
         findings.Should().Contain(f => f.Contains("OstiumTestKitReason", StringComparison.Ordinal));
         findings.Should().Contain(f => f.Contains("NoWarn", StringComparison.Ordinal));
-        findings.Should().Contain(f => f.Contains("WarningsNotAsErrors", StringComparison.Ordinal));
+        findings.Should().Contain(f => f.Contains(": WarningsNotAsErrors", StringComparison.Ordinal));
         findings.Should().Contain(f => f.Contains("MSBuildWarningsAsMessages", StringComparison.Ordinal));
-        findings.Count(f => f.Contains("ExcludeAssets", StringComparison.Ordinal)).Should().Be(1);
+        findings.Should().Contain(f => f.Contains("MSBuildWarningsNotAsErrors", StringComparison.Ordinal));
+        findings.Should().Contain(f => f.Contains("default ExcludeAssets", StringComparison.Ordinal));
+        findings.Count(f => f.Contains("ExcludeAssets on", StringComparison.Ordinal)).Should().Be(1);
         findings.Count(f => f.Contains("IncludeAssets", StringComparison.Ordinal)).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("-nowarn:OSTIUM0100")]
+    [InlineData("/warnnotaserror:CS1591;ostium0100")]
+    [InlineData("-warnAsMessage:OSTIUM0100")]
+    [InlineData("-p:OstiumTestKitReason=because")]
+    [InlineData("-property:NoWarn=OSTIUM0100")]
+    public void Negative_control_a_response_file_that_silences_the_guard_is_reported(string line)
+    {
+        ScanResponseFile("-m\n" + line + "\n", "Directory.Build.rsp").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Negative_control_a_response_file_without_the_guard_is_not_reported()
+    {
+        ScanResponseFile("-m\n-nowarn:CS1591\n-p:Configuration=Release\n", "Directory.Build.rsp").Should().BeEmpty();
     }
 
     [Fact]
@@ -136,6 +173,21 @@ public class OstiumTestKitGuardNotSuppressedTests
                 }
             }
 
+            // #375 G6 L-1: a default asset filter on every PackageReference (ItemDefinitionGroup, no Include) would
+            // also strip the kits' buildTransitive guard.
+            if (PackageItems.Contains(name, StringComparer.Ordinal)
+                && string.Equals(element.Parent?.Name.LocalName, "ItemDefinitionGroup", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var filter in AssetFilters)
+                {
+                    if (element.Attributes().Any(a => string.Equals(a.Name.LocalName, filter, StringComparison.OrdinalIgnoreCase))
+                        || element.Elements().Any(c => string.Equals(c.Name.LocalName, filter, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        findings.Add($"{path}: default {filter} for every {name} (ItemDefinitionGroup)");
+                    }
+                }
+            }
+
             if (PackageItems.Contains(name, StringComparer.Ordinal) && IsOstiumItem(element))
             {
                 var id = element.Attribute("Include")?.Value ?? element.Attribute("Update")?.Value;
@@ -154,6 +206,43 @@ public class OstiumTestKitGuardNotSuppressedTests
         }
 
         return findings;
+    }
+
+    /// <summary>A response file (one MSBuild switch per line) that names the guard's code or its opt-out property.</summary>
+    private static List<string> ScanResponseFile(string text, string path)
+    {
+        var findings = new List<string>();
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.Contains(GuardCode, StringComparison.OrdinalIgnoreCase)
+                || line.Contains("OstiumTestKitReason", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add($"{path}: a response-file switch names {GuardCode} or OstiumTestKitReason");
+            }
+        }
+
+        return findings;
+    }
+
+    private static IEnumerable<string> FilesWithExtension(string directory, string extension)
+    {
+        foreach (var file in Directory.EnumerateFiles(directory, "*" + extension))
+        {
+            yield return file;
+        }
+
+        foreach (var child in Directory.EnumerateDirectories(directory))
+        {
+            if (SkippedFolders.Contains(Path.GetFileName(child), StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var file in FilesWithExtension(child, extension))
+            {
+                yield return file;
+            }
+        }
     }
 
     private static bool IsOstiumItem(XElement element)
