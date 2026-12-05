@@ -78,7 +78,8 @@
       "deploy/compose/(stackctl|stackguards)\\.py",
       "deploy/tests/test_stackctl\\.py",
       "tests/Decisya\\.Identity\\.Tests/(RealmGuard|RealmGuardTests)\\.cs",
-      "tests/Decisya\\.Identity\\.Tests/realm-guard-cases\\.json"
+      "tests/Decisya\\.Identity\\.Tests/realm-guard-cases\\.json",
+      "tests/Decisya\\.Identity\\.Tests/OstiumRealm/.+\\.cs"
     ],
     "docs_line_from": 76,
     "dependency_bot_branches": [
