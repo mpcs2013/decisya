@@ -24,6 +24,8 @@
     <PackageReference Include="Testcontainers.Keycloak" />
     <!-- #374 (ADR-0019 block 2): Ostium's Keycloak test fixture replaces Decisya's own. Test-only. -->
     <PackageReference Include="Ostium.Keycloak.Testing" />
+    <!-- #375 (ADR-0019 block 3): Ostium's realm rules replace Decisya's own realm guard. Test-only. -->
+    <PackageReference Include="Ostium.Keycloak.Realm" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
   </ItemGroup>
 
