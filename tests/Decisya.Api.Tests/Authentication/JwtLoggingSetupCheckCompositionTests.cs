@@ -118,6 +118,29 @@ public sealed class JwtLoggingSetupCheckCompositionTests : IDisposable
         records[0].StateText.Should().Contain("Check=filtered_category_enabled");
     }
 
+    [Fact]
+    public async Task D025_finding_1_a_provider_rule_for_an_unrelated_category_added_after_the_composition_raises_no_check_warning()
+    {
+        var provider = new CapturingLoggerProvider();
+        // Same mechanism as the positive control above (a PostConfigure after the block), but the rule names a category
+        // that cannot match a filtered prefix, so Ostium.Authentication.Jwt 0.7.0 must not warn (D-025 finding 1).
+        await using var factory = ApiTestFactory.Create(
+            _issuer,
+            environmentName: "Production",
+            configureServices: services => services.PostConfigure<LoggerFilterOptions>(options =>
+                options.Rules.Add(new LoggerFilterRule("Console", "Decisya.Unrelated", LogLevel.Trace, null))),
+            configureLogging: logging => logging.AddProvider(provider));
+
+        using var client = factory.CreateClient();
+
+        var rules = factory.Services.GetRequiredService<IOptionsMonitor<LoggerFilterOptions>>().CurrentValue.Rules
+            .Select(rule => $"{rule.ProviderName ?? "*"}|{rule.CategoryName ?? "*"}|{(rule.LogLevel?.ToString() ?? "*")}")
+            .ToList();
+        rules.Should().Contain("Console|Decisya.Unrelated|Trace", "the control rule must be in the rule set, or the assertion below proves nothing");
+        CheckRecords(provider).Should().BeEmpty(
+            "an unrelated provider rule does not warn (D-025 finding 1). Rules (provider|category|level): [" + string.Join("; ", rules) + "]");
+    }
+
     private static List<CapturedLogRecord> CheckRecords(CapturingLoggerProvider provider) =>
         [.. provider.Records.Where(record =>
             string.Equals(record.Category, OstiumCategory, StringComparison.Ordinal)
