@@ -6,6 +6,7 @@ import { validateBalance, validateCreate, type FieldErrors, type FieldName } fro
 import {
   CURRENCY_PLACEHOLDER,
   HINT_BALANCE,
+  HINT_CURRENCY,
   HINT_DATE,
   LABEL_BALANCE,
   LABEL_CURRENCY,
@@ -70,10 +71,17 @@ export function CreateAccountForm(props: CreateAccountFormProps): ReactElement {
     balance: `${baseId}-balance-error`,
     date: `${baseId}-date-error`,
   };
-  const hintIds = { balance: `${baseId}-balance-hint`, date: `${baseId}-date-hint` };
+  const hintIds = {
+    currency: `${baseId}-currency-hint`,
+    balance: `${baseId}-balance-hint`,
+    date: `${baseId}-date-hint`,
+  };
 
   function describedBy(field: FieldName): string | undefined {
     const parts: string[] = [];
+    if (field === 'currency') {
+      parts.push(hintIds.currency);
+    }
     if (field === 'balance') {
       parts.push(hintIds.balance);
     }
@@ -168,6 +176,9 @@ export function CreateAccountForm(props: CreateAccountFormProps): ReactElement {
 
       <div className="field">
         <label htmlFor={ids.currency}>{LABEL_CURRENCY}</label>
+        <p className="hint" id={hintIds.currency}>
+          {HINT_CURRENCY}
+        </p>
         <select
           id={ids.currency}
           ref={currencyRef}

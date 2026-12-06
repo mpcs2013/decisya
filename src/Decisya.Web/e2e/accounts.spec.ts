@@ -13,6 +13,9 @@ import {
   FIELD_DATE_NEEDED,
   FIELD_NAME_EMPTY,
   FIELD_NAME_TOO_LONG,
+  HINT_BALANCE,
+  HINT_CURRENCY,
+  HINT_DATE,
   LIMIT_REACHED_SENTENCE,
   LIST_FAILED,
   LIST_FORBIDDEN,
@@ -37,12 +40,14 @@ import {
   pathReport,
   type JourneyFact,
 } from './accounts-journey';
+import { ACCOUNTS_STATES } from './audited-pages';
 import { expect, test } from './fixtures';
 import { isAllowed, readAllowlist } from './legal-data';
 import {
   account,
   everyday,
   openAccounts,
+  reachAccountsState,
   stubCapabilities,
   stubLedger,
   stubRole,
@@ -1003,5 +1008,174 @@ test.describe('nothing stays in the page after it enters the back-forward cache 
     await me;
     await expect(heading(page, 'Cached Canary')).toBeVisible();
     expect(stub.listCount).toBeGreaterThan(listsBefore);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The five criteria the traceability listed as untested (Marco, 2026-12-06). Each describe name
+// carries its criterion number. Stubbed answers only; outside the real-stack journey slice.
+// ---------------------------------------------------------------------------------------------
+
+test.describe('criterion 1: the h1 takes focus after a push navigation to Accounts', () => {
+  test('clicking the Accounts link in the Primary navigation focuses the level-1 heading', async ({ page, baseURL }) => {
+    await stubCapabilities(page);
+    await stubLedger(page, { accounts: [everyday()], limit: 5 });
+    await stubRole(page, 'owner');
+    await signIn(page, requireBase(baseURL), 'dev-alice'); // ends on / (a Pop navigation)
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Accounts' }).click();
+    const h1 = page.getByRole('heading', { level: 1, name: 'Accounts', exact: true });
+    await expect(h1).toBeVisible();
+    await expect(h1).toBeFocused();
+  });
+});
+
+test.describe('criterion 2: no outcome is announced twice', () => {
+  const LIVE = '[role="alert"], [role="status"], [aria-live]:not([aria-live="off"])';
+
+  test('a create and a rename announce nothing; the limit refusal is announced once, also after the reload', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true; // the browser logs the 409 as a console error
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday()], limit: 2 });
+    await page.evaluate((selector) => {
+      const log: string[] = [];
+      (window as unknown as { __announced: string[] }).__announced = log;
+      const regionOf = (node: Node): Element | null => {
+        const element = node instanceof Element ? node : node.parentElement;
+        if (element === null) {
+          return null;
+        }
+        return element.closest(selector) ?? (node instanceof Element ? node.querySelector(selector) : null);
+      };
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          const touched: Node[] = record.type === 'characterData' ? [record.target] : Array.from(record.addedNodes);
+          for (const node of touched) {
+            const text = regionOf(node)?.textContent?.trim() ?? '';
+            if (text !== '') {
+              log.push(text);
+            }
+          }
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    }, LIVE);
+    const announced = (): Promise<string[]> =>
+      page.evaluate(() => (window as unknown as { __announced: string[] }).__announced.slice());
+
+    // A create: focus moves to the new heading, nothing is announced.
+    await fillCreate(page, { name: 'Second', currency: 'EUR' });
+    const created = await submitCreate(page);
+    expect(created.status).toBe(201);
+    await expect(heading(page, 'Second')).toBeFocused();
+    await expect(page.locator('.limit-use')).toHaveText(usageText(2, 2));
+    expect(await announced()).toEqual([]);
+
+    // A rename: focus returns to the control, nothing is announced.
+    await page.getByRole('button', { name: 'Rename Everyday', exact: true }).click();
+    const field = page.getByLabel('New name for Everyday', { exact: true });
+    await expect(field).toBeFocused();
+    await field.fill('Household');
+    await page.getByRole('button', { name: SUBMIT_RENAME, exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Rename Household', exact: true })).toBeFocused();
+    expect(await announced()).toEqual([]);
+
+    // The 409: announced exactly once, and still once after the list reloads.
+    stub.postOutcome = () => problem(409, { code: 'ledger.account_limit_reached', limit: 2 });
+    const listsBefore = stub.listCount;
+    await fillCreate(page, { name: 'Third', currency: 'EUR' });
+    await submitButton(page).click();
+    await expect(page.getByRole('alert').filter({ hasText: limitRefusedText(2) })).toHaveCount(1);
+    await expect.poll(() => stub.listCount).toBeGreaterThan(listsBefore);
+    await expect(page.locator('.limit-use')).toHaveText(usageText(2, 2));
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect.poll(announced).toEqual([limitRefusedText(2)]);
+    expect(await announced()).toEqual([limitRefusedText(2)]);
+  });
+});
+
+test.describe('criterion 3: the heading levels never skip', () => {
+  const EXPECTED: Record<(typeof ACCOUNTS_STATES)[number], readonly number[]> = {
+    'accounts-empty-owner': [1, 2, 2],
+    'accounts-form-errors': [1, 2, 2],
+    'accounts-two-owner': [1, 2, 3, 3, 2],
+    'accounts-rename-open': [1, 2, 3, 3, 2],
+    'accounts-limit-refused': [1, 2, 3, 3, 2],
+    'accounts-two-member': [1, 2, 3, 3],
+    'accounts-list-failed': [1, 2],
+  };
+
+  for (const state of ACCOUNTS_STATES) {
+    test(`${state}: levels are 1 first, rise by at most one, and match the page`, async ({ page, baseURL, monitor }) => {
+      monitor.allowConsoleErrors = state === 'accounts-limit-refused' || state === 'accounts-list-failed';
+      await reachAccountsState(page, requireBase(baseURL), state);
+      const levels = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')).map((element) => {
+          const explicit = Number(element.getAttribute('aria-level'));
+          if (Number.isInteger(explicit) && explicit >= 1) {
+            return explicit;
+          }
+          const tag = /^H([1-6])$/.exec(element.tagName);
+          return tag?.[1] !== undefined ? Number(tag[1]) : 2; // role="heading" defaults to level 2
+        }),
+      );
+      expect(levels[0], 'the first heading is the h1').toBe(1);
+      levels.forEach((level, index) => {
+        if (index > 0) {
+          expect(level, `heading ${String(index)} does not skip a level`).toBeLessThanOrEqual((levels[index - 1] ?? 0) + 1);
+        }
+      });
+      expect(levels).toEqual(EXPECTED[state]);
+    });
+  }
+});
+
+test.describe('criterion 4: the format hints are visible before any error', () => {
+  test('the currency, balance and date fields are described by their visible hints', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { limit: 5 });
+    await expect(page.locator('.field-error')).toHaveCount(0);
+    const rows = [
+      [currencyField(page), HINT_CURRENCY],
+      [balanceField(page), HINT_BALANCE],
+      [dateField(page), HINT_DATE],
+    ] as const;
+    for (const [field, hint] of rows) {
+      await expect(field).toHaveAccessibleDescription(hint);
+      await expect(page.getByText(hint, { exact: true })).toBeVisible();
+    }
+  });
+});
+
+test.describe('criterion 5: no amount is added across currencies', () => {
+  test('each account shows its own amount in its own currency and no combined value appears', async ({ page, baseURL }) => {
+    const accounts = [
+      account({
+        id: '00000000-0000-4000-8000-0000000000b1',
+        name: 'Main EUR',
+        balance: { amountMinor: 125000, currency: 'EUR' },
+      }),
+      account({
+        id: '00000000-0000-4000-8000-0000000000b2',
+        name: 'Spare EUR',
+        balance: { amountMinor: 31040, currency: 'EUR' },
+      }),
+      account({
+        id: '00000000-0000-4000-8000-0000000000b3',
+        name: 'Trip JPY',
+        currency: 'JPY',
+        openingBalance: { amountMinor: 5000, currency: 'JPY' },
+        balance: { amountMinor: 5000, currency: 'JPY' },
+      }),
+    ];
+    await openStubbed(page, baseURL, { accounts, limit: 3, role: 'member' });
+    await expect(page.locator('.limit-use')).toHaveText(usageText(3, 3));
+    await expect(itemOf(page, 'Main EUR')).toContainText('1,250.00 EUR');
+    await expect(itemOf(page, 'Spare EUR')).toContainText('310.40 EUR');
+    await expect(itemOf(page, 'Trip JPY')).toContainText('5,000 JPY');
+    await expect(page.getByText(MEMBER_STATEMENT)).toBeVisible();
+    const text = await page.getByRole('main').innerText();
+    const amounts = text.match(/-?\d[\d,]*(?:\.\d+)? [A-Z]{3}\b/g) ?? [];
+    expect([...amounts].sort()).toEqual(['1,250.00 EUR', '310.40 EUR', '5,000 JPY']);
+    expect(text).not.toContain('1,560.40');
+    expect(text).not.toContain('1560.40');
+    expect(text).not.toMatch(/\b(total|sum|subtotal|combined|overall|net worth)\b/i);
   });
 });

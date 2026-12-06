@@ -40,6 +40,8 @@ export const LABEL_CURRENCY = 'Currency';
 export const LABEL_BALANCE = 'Opening balance';
 export const LABEL_DATE = 'Opening date';
 export const CURRENCY_PLACEHOLDER = 'Choose a currency';
+export const HINT_CURRENCY =
+  'Required. Pick the currency by its three-letter code, for example EUR.';
 export const HINT_BALANCE =
   'Optional. Use digits and a full stop for decimals, for example 1250.00 or -45.50.';
 export const HINT_DATE =
