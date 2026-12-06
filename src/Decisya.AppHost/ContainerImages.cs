@@ -137,7 +137,8 @@ internal static class ContainerImages
     // v1.72.0, vcs.revision d104c3c = the releases repo's v0.166.0 tag. The index digest was read
     // two ways on 2026-12-06 (Docker Hub tags API `digest` and the registry's
     // Docker-Content-Digest, plus the RepoDigest after `docker pull`), all 5dfb4029.... The tag
-    // was pushed 2026-11-25, past the 7-day cooldown, no waiver.
+    // was pushed 2026-11-25, past the 7-day cooldown (ended 2026-12-02), no waiver. linux/amd64
+    // manifest: sha256:eb2ba41336360f803f17538beaa916d3797f068a65a65f7efadaa0650be038b3.
     // Earlier pin (#142): 0.163.1, f0e23036...
     public const string OtelCollectorRegistry = "docker.io";
     public const string OtelCollectorImage = "otel/opentelemetry-collector";
