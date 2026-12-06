@@ -43,7 +43,7 @@ export const CURRENCY_PLACEHOLDER = 'Choose a currency';
 export const HINT_CURRENCY =
   'Required. Pick the currency by its three-letter code, for example EUR.';
 export const HINT_BALANCE =
-  'Optional. Use digits and a full stop for decimals, for example 1250.00 or -45.50.';
+  'Optional. If you enter one, also enter the opening date. Use digits and a full stop for decimals, for example 1250.00 or -45.50.';
 export const HINT_DATE =
   'Required with an opening balance. Format YYYY-MM-DD, for example 2026-12-01.';
 export const SUBMIT_CREATE = 'Add account';
