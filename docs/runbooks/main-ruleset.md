@@ -1,6 +1,6 @@
 # Branch ruleset (main)
 
-- Owner: devops · Last verified: 2026-09-27 (updated 2026-10-03 for #28; the commands added for #28 are marked **(unverified)**, because agents cannot run `gh api` or `gh run`)
+- Owner: devops · Last verified: 2026-09-27 (updated 2026-10-03 for #28 and 2026-11-30 for #363; the commands added for #28 and #363 are marked **(unverified)**, because agents cannot run `gh api` or `gh run`)
 - When to use: applying, changing or verifying the GitHub ruleset that protects `main` (id `23835975`), after `.github/rulesets/main.json` changes, at each phase exit, or when a required check is renamed, added or removed.
 - Threat model: `docs/security/threat-models/main-ruleset.md`.
 
@@ -24,7 +24,7 @@ Four read-only checks (G4-80-11); none of them may use an Administration-scoped 
 
 | # | Check | Visual Studio 2026 / GitHub web UI | CLI | Expected |
 | --- | --- | --- | --- | --- |
-| 1 | Required checks | *Settings → Rules → Rulesets → main*, read the "Require status checks to pass" rule | `gh api repos/mpcs2013/decisya/rules/branches/main` | Lists `deletion`, `non_fast_forward`, `pull_request` and `required_status_checks`, and `required_status_checks` lists at least the floor set `build-test`, `claude-config`, `codeql`, `image-scan`, `realm-guard` (plus `changes`: six contexts total once #80 and #28 are applied) |
+| 1 | Required checks | *Settings → Rules → Rulesets → main*, read the "Require status checks to pass" rule | `gh api repos/mpcs2013/decisya/rules/branches/main` | Lists `deletion`, `non_fast_forward`, `pull_request` and `required_status_checks`, and `required_status_checks` lists at least the floor set `build-test`, `claude-config`, `codeql`, `image-scan`, `realm-guard` and `delivery-labels`. Since #363 the file holds eleven contexts (`changes`, `build-test`, `codeql`, `claude-config`, `realm-guard`, `image-scan`, `deploy-guards`, `apphost-tests`, `e2e`, `zap`, `delivery-labels`), each with `integration_id` 15368, and `strict_required_status_checks_policy: true` |
 | 2 | Enforcement and bypass | Same page, header shows "Active" and the "Bypass" list | `gh api repos/mpcs2013/decisya/rulesets/23835975` | `enforcement: "active"`, `bypass_actors: []` |
 | 3 | A failing check blocks merge | Open a throwaway PR from a scratch branch that makes one required check fail (for example a syntax error caught by `build-test`), look at the merge box | `gh pr create` from the same scratch branch, then `gh pr view --json mergeStateStatus,statusCheckRollup` | The PR page (and `mergeStateStatus`) shows "Merging is blocked"; close the PR without merging and delete the branch afterwards |
 | 4 | Default workflow token permissions | *Settings → Actions → General → Workflow permissions*, read the selected option | `gh api repos/mpcs2013/decisya/actions/permissions/workflow` | "Read repository contents and packages permissions" is selected; `default_workflow_permissions: "read"`. This is what a workflow file with no top-level `permissions:` key would inherit (G6-80-03); `ci.yml` declares its own narrower `permissions:` today regardless |
@@ -38,7 +38,7 @@ The file cannot see live state by itself (T80-07): these four checks are the man
 A required context that stops reporting (renamed job, deleted job) is "Expected" forever and blocks every merge, including the fix — this fails closed, but do it in this order to avoid a self-inflicted lockout:
 
 1. Add the new job/context to `ci.yml` and merge it — at this point both the old and the new context exist, and only the old one is required.
-2. Once the new context has reported success on `main` at least once, update `.github/rulesets/main.json` to require the new context, and apply it (Apply, above).
+2. Once the new context has reported success at least once (on a pull request, or on a `workflow_dispatch` run of `main`: since #363 a push to `main` skips seven jobs, and `delivery-labels` never runs on `main`), update `.github/rulesets/main.json` to require the new context, and apply it (Apply, above).
 3. Update `.github/rulesets/main.json` again to drop the old context, and apply that file too — from `origin/main` or a reviewed PR head (Apply, above) — **before** merging the PR below. Removing a floor-set context (`build-test`, `claude-config`, `codeql`, `image-scan`, `realm-guard`) also needs a change to the drift test's floor set, which makes the PR review-required (G4-80-02, G4-80-09).
 4. Only once the live ruleset no longer requires the old context, merge the PR that removes the old job from `ci.yml`.
 
@@ -90,6 +90,34 @@ Step 2 matters because on a PR that does not touch the scan inputs the step is s
 
 After step 5, also check Dependabot (S-07): *Insights → Dependency graph → Dependabot*. Every entry must show a recent "last checked" time and no configuration error. The `cooldown` keys arrived with #28, and a key Dependabot rejects stops all updates for that ecosystem.
 
+## Adding `delivery-labels` as a required check (issue #363, one time, before the #363 PR merges)
+
+`delivery-labels` is the job of the new `.github/workflows/pr-labels.yml` (the delivery label check, moved out of `claude-config`, so a label change starts one seconds-long job and no run of `ci.yml`). It is a required context from the #363 PR on, and it reports only on pull requests: it has no `push`, `schedule` or `workflow_dispatch` trigger, so it never runs on `main`. `ci.yml` also changed in #363: a push to `main` runs only `changes`, `codeql` and `image-scan`, and seven jobs (`build-test`, `realm-guard`, `claude-config`, `apphost-tests`, `e2e`, `zap`, `deploy-guards`) skip it with the one job-level line `if: github.event_name != 'push'`. That line is a constant true on every pull request, on the schedule and on dispatch, so none of those skips a check.
+
+**The order differs from the sections above, on purpose: apply the ruleset before the merge.** Merging first and applying afterwards leaves a window in which pull requests are mergeable with no label check in the required set (T-12). Applying first leaves no unguarded window: until #363 merges, other open pull requests wait for a `delivery-labels` that their merge commit cannot report, which fails closed, and `strict` would make them update after #363 anyway. Agents never run steps 3 to 7 (`agent.gh-destructive`).
+
+| # | Step | Visual Studio 2026 / GitHub web UI (Firefox) | CLI (`gh`, Marco's own login) |
+| --- | --- | --- | --- |
+| 1 | After the #363 PR has passed review: `delivery-labels` reported on it, and label events started no run of `ci.yml` | PR → *Checks*: "PR labels / delivery-labels" is green. *Actions → CI*: one run per push, none for a label change. VS 2026: *View → Pull Requests* for the PR, then the browser for *Checks* | `gh pr checks <pr>` **(unverified)** |
+| 2 | Read the ruleset diff: only the `delivery-labels` entry is added | PR → *Files changed* → `.github/rulesets/main.json` | `git fetch origin`, then `git diff origin/main origin/issue/363-ci-cut-actions-usage -- .github/rulesets/main.json` |
+| 3 | Apply from the reviewed PR head (never from an agent's working copy) | *Settings → Rules → Rulesets → main*: edit or import with that file's contents, *Save changes* | `git show origin/issue/363-ci-cut-actions-usage:.github/rulesets/main.json > <scratch file outside the repo>`, then `gh api -X PUT repos/mpcs2013/decisya/rulesets/23835975 --input <that scratch file>` **(unverified)** |
+| 4 | Verify (Verify checks 1 to 4, above) and record the output on the PR. Read `enforcement: "active"`, `bypass_actors: []`, `strict_required_status_checks_policy: true`, and the eleven contexts | Same page: header "Active", empty "Bypass" list, "Require status checks to pass" lists the eleven contexts with strict on | `gh api repos/mpcs2013/decisya/rulesets/23835975`, then `gh api repos/mpcs2013/decisya/rules/branches/main` **(unverified)** |
+| 5 | **Prove the block on the #363 PR itself. This is a merge precondition: record the result as a comment on the PR before merging.** Remove the label `phase:1`, wait for the new `delivery-labels` run to finish red, and read the merge state: it must be blocked. Add the label back, wait for the run to finish green, and read it again: it must be clean | PR → *Labels* (right column): untick `phase:1`; the merge box shows "Merging is blocked" and `delivery-labels` red. Tick it again: green, merge box open | `gh pr edit <pr> --remove-label "phase:1"`, then `gh pr view <pr> --json mergeStateStatus` → `BLOCKED`; `gh pr edit <pr> --add-label "phase:1"`, then `gh pr view <pr> --json mergeStateStatus` → `CLEAN` **(unverified)** |
+| 6 | Merge #363 promptly: other pull requests are waiting after step 3 | Merge box | `gh pr merge <pr>` with your usual method |
+| 7 | Check the push run, then update the other pull requests | *Actions → CI*: the merge run shows `changes`, `codeql` and `image-scan`, and the other seven jobs skipped. *Update branch* on human PRs; comment `@dependabot rebase` on Dependabot PRs | `gh run list --workflow CI --branch main --event push --limit 1`, then `gh run view <run-id> --json jobs --jq '.jobs[] \| {name, conclusion}'` **(unverified)**; `gh pr comment <number> --body "@dependabot rebase"` |
+| 8 | Next Monday: the scheduled run ran every job (`codeql` skipped, as before, because the schedule payload carries no repository visibility) | *Actions → CI*, the run with the "schedule" label | `gh run list --workflow CI --event schedule --limit 1` **(unverified)** |
+
+A `delivery-labels` result that is stale or cancelled is refreshed by toggling a label or by pushing a commit, **never by re-running an older run**: a re-run replays the old event payload, and GitHub takes a required check from the newest run on a commit.
+
+What the push skip depends on, all pinned by tests: the `push` trigger of `ci.yml` is `branches: [main]` only; the ruleset requires a pull request for every change to `main`, with `strict_required_status_checks_policy: true`, `non_fast_forward` and `bypass_actors: []`. If any of these is relaxed, the push skip no longer rests on a tested merge tree: revisit it (and the seven jobs) in the same change.
+
+### Rollback
+
+| Rolling back | Order | Notes |
+| --- | --- | --- |
+| The label workflow (D1: `pr-labels.yml` and `ci.yml`'s label step) | **First** apply a `main.json` without `delivery-labels` (same Apply steps as above). **Then** merge the revert PR. Merge nothing else in between | The revert PR has no `pr-labels.yml`, so it would never report `delivery-labels` and would wait for ever if the ruleset still required it. Between the two steps `delivery-labels` is no longer required and the label step is not back in `claude-config`, so no other PR may merge |
+| The push skip alone (D2) | A revert of the `ci.yml` job-level lines only. **No ruleset change** | The required contexts are unchanged by D2 |
+
 ## `codeql` is skip-safe, and green does not mean "no alerts"
 
 `codeql` is required but skips (reports success) on a private repository, on any PR that touches neither .NET nor SPA code (`needs.changes` outputs both `false`), and on `schedule` runs (the schedule payload carries no `repository.visibility`). This is intentional and documented in the drift test's skip-safe map, not a bug.
@@ -120,7 +148,13 @@ Use only when a required check is wrong in a way that cannot be fixed forward in
 2. Merge the fix (or the PR that needed to go through).
 3. Set `enforcement` back to `active` the same way, using `main.json` from `origin/main` (which always has `enforcement: "active"`) so the live state matches the file again.
 4. Re-run Verify (above) and record the four outputs.
-5. Record the whole break-glass episode — start time, reason, who, end time, verify output — in the GitHub issue.
+5. Run `ci.yml` once on `main` with `workflow_dispatch`, and read the result before you close the record. A push to `main` runs only `changes`, `codeql` and `image-scan` (#363), so a commit that reached `main` outside a pull request got no secret scan, realm guard or home-network address scan. The dispatched run is the full run and covers them (the weekly schedule would take up to a week).
+
+   | Visual Studio 2026 / GitHub web UI (Firefox) | CLI |
+   | --- | --- |
+   | *Actions → CI → Run workflow* (branch `main`), then open the run and read every job | `gh workflow run CI --ref main`, then `gh run watch`, then `gh run view <run-id> --json jobs --jq '.jobs[] \| {name, conclusion}'` **(unverified)** |
+
+6. Record the whole break-glass episode — start time, reason, who, end time, verify output, the dispatched run's URL and result — in the GitHub issue.
 
 **Preferred route: a temporary bypass for pull requests only.** It is narrower than disabling, because deletion and force-push protection stay enforced. It is live-only: `main.json` always keeps `bypass_actors: []`, and the drift test enforces that.
 - A personal-account repository cannot name a single user as a bypass actor. Add the **Repository admin** role, which only Marco holds.
@@ -132,7 +166,7 @@ Only Marco performs a break-glass change; an agent never sets `enforcement` or `
 
 ## Read every workflow hunk before merging
 
-The ruleset proves a check named `build-test`, `realm-guard`, `claude-config`, `codeql` or `image-scan` passed — it cannot tell "the check ran `main`'s definition of that job" apart from "the PR edited the job and its own edited version passed" (T80-05: every Actions workflow reports under the same GitHub App, so `integration_id` pinning does not separate a same-repo edit from the real job). Before merging any PR that touches `.github/workflows/**` or `.github/rulesets/**`:
+The ruleset proves a check named `build-test`, `realm-guard`, `claude-config`, `codeql`, `image-scan` or `delivery-labels` passed — it cannot tell "the check ran `main`'s definition of that job" apart from "the PR edited the job and its own edited version passed" (T80-05: every Actions workflow reports under the same GitHub App, so `integration_id` pinning does not separate a same-repo edit from the real job). Before merging any PR that touches `.github/workflows/**` or `.github/rulesets/**`:
 
 | Visual Studio 2026 | CLI |
 | --- | --- |

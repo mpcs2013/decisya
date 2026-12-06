@@ -1,0 +1,30 @@
+name: PR labels
+
+# The delivery label check (labels.py, Norma 0.4.0) in a workflow of its own (#363, #279;
+# docs/architecture/363-ci-cut-actions-usage.md D1). A label change starts only this seconds-long job, not all of
+# ci.yml. The job name is the required check name `delivery-labels`. Keep this file exactly as pinned by
+# .claude/tests/test_ruleset.py: no `if`, no `needs`, no `env`, no expression syntax, no token beyond contents: read.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# Every run step gets `bash --noprofile --norc -eo pipefail {0}`, as in ci.yml.
+defaults:
+  run:
+    shell: bash
+
+# No concurrency block, on purpose (#279, PR #280; #363 D1): GitHub takes a required check from the newest run
+# on a commit, so a cancelled run could block the merge. No run of this workflow is ever cancelled.
+jobs:
+  delivery-labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delivery labels
+        run: python3 -B .claude/scripts/labels.py check --event "$GITHUB_EVENT_PATH"
