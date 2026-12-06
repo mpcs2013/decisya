@@ -80,6 +80,10 @@
           {
             "context": "zap",
             "integration_id": 15368
+          },
+          {
+            "context": "delivery-labels",
+            "integration_id": 15368
           }
         ]
       }
