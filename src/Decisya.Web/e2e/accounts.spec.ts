@@ -999,6 +999,14 @@ test.describe('nothing stays in the page after it enters the back-forward cache 
     expect(snapshot).not.toContain('Cached Canary');
     expect(snapshot).not.toContain('1,250.00');
     expect(snapshot).not.toContain('alice@decisya.test');
+    // The whole document, not only the visible text: attributes, input values, hidden subtrees and the head.
+    const markup = await page.evaluate(() => document.documentElement.outerHTML);
+    for (const content of [snapshot, markup]) {
+      expect(content).not.toContain('Cached Canary');
+      expect(content).not.toContain('1,250.00');
+      expect(content).not.toContain('alice@decisya.test');
+    }
+    await expect(page.locator('.account')).toHaveCount(0);
 
     const listsBefore = stub.listCount;
     const me = page.waitForRequest((request) => new URL(request.url()).pathname === '/bff/me');
