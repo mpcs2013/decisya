@@ -14,7 +14,7 @@
 #
 # renovate/dependabot: mcr.microsoft.com/dotnet/sdk, pinned by digest; tracked by the docker
 # ecosystem entry for /.devcontainer in .github/dependabot.yml (G4-15).
-FROM mcr.microsoft.com/dotnet/sdk@sha256:212fe4cb74627d5adf9817a4088906ae3edff1bd853bb27565d4b46731efe61e
+FROM mcr.microsoft.com/dotnet/sdk@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112
 
 ARG NODE_VERSION=26.10.0
 # Recorded from https://nodejs.org/dist/v26.10.0/SHASUMS256.txt at pin time (2026-09-23). This
