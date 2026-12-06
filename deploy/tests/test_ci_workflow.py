@@ -256,7 +256,7 @@ class RestoreHardeningTests(unittest.TestCase):
                     step = "\n".join(lines[start:end])
                     self.assertNotRegex(step, r"(?m)^(      - |        )uses:")
                     self.assertRegex(step, r"(?m)^        run: dotnet restore( .*)? --locked-mode$")
-        self.assertEqual(seen, 7, "ci.yml has six restore steps carrying it (build-test, codeql, apphost-tests, e2e, zap, deploy-guards), release.yml one")
+        self.assertEqual(seen, 8, "ci.yml has seven restore steps carrying it (build-test, codeql, apphost-tests, e2e, zap, deploy-guards, realm-guard), release.yml one")
 
     def test_the_credential_is_never_written_for_later_steps(self):
         for name, text in self.texts().items():
@@ -268,7 +268,7 @@ class RestoreHardeningTests(unittest.TestCase):
                         self.assertNotIn(CREDENTIAL, line)
 
     def test_packages_read_is_granted_only_to_the_jobs_that_restore(self):
-        expected = {"ci.yml": {"build-test", "codeql", "apphost-tests", "e2e", "zap", "deploy-guards"},
+        expected = {"ci.yml": {"build-test", "codeql", "apphost-tests", "e2e", "zap", "deploy-guards", "realm-guard"},
                     "release.yml": {"build", "verify"}}   # verify reads GHCR; build reads the Ostium feed
         for name, text in self.texts().items():
             with self.subTest(workflow=name):
@@ -277,7 +277,7 @@ class RestoreHardeningTests(unittest.TestCase):
                 with_packages = {parts[i] for i in range(1, len(parts), 2) if re.search(r"(?m)^      packages: read$", parts[i + 1])}
                 self.assertEqual(with_packages, expected[name])
                 self.assertNotRegex(text.split("\njobs:\n", 1)[0], r"(?m)^\s+packages:")
-                for job in ("realm-guard", "changes", "claude-config", "image-scan"):
+                for job in ("changes", "claude-config", "image-scan"):
                     self.assertNotIn(job, with_packages)
 
 

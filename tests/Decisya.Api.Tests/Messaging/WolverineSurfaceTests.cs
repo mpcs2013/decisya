@@ -143,7 +143,7 @@ public class WolverineSurfaceTests
     public async Task The_hosted_services_of_the_composed_Production_host_are_the_pinned_list()
     {
         // #326: the same 8 types were found on WolverineFx 6.39.1 (scratch copy of main, orchestrator,
-        // 2026-11-19).
+        // 2026-11-19); #374 adds the Ostium 0.6.0 logging check (9 types).
         string[] expected =
         [
             "Decisya.ServiceDefaults.Logging.EphemeralUserIdHashKeyWarning",
@@ -152,6 +152,8 @@ public class WolverineSurfaceTests
             "Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckPublisherHostedService",
             "OpenTelemetry.Extensions.Hosting.Implementation.TelemetryHostedService",
             "Ostium.Authentication.Jwt.ApiJwtBearerStartupCheck",
+            // Ostium 0.6.0 #152 start-up check on IdentityModel's ShowPII / LogCompleteSecurityArtifact and the logging rules (#374).
+            "Ostium.Authentication.Jwt.JwtLoggingSetupCheck",
             "Wolverine.Runtime.Heartbeat.SoloHeartbeatService",
             "Wolverine.Runtime.WolverineRuntime",
         ];

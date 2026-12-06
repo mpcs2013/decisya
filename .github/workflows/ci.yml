@@ -274,8 +274,11 @@ jobs:
     # (G6-77-05, relaxed for push only by #363 D2; see the comment above build-test).
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    # packages: read lets the restore step read the private Ostium feed, because Decisya.Identity.Tests now
+    # references Ostium.Keycloak.Testing (#374, G3 M-4, D-1 (a): the deploy-guards pattern).
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -284,7 +287,14 @@ jobs:
         with:
           global-json-file: global.json
           dotnet-quality: preview
-      - run: dotnet test --project tests/Decisya.Identity.Tests --filter-class "Decisya.Identity.Tests.RealmGuardTests"
+      # Locked restore of the test project only. No `if`: the job stays unconditional. Credential on this run
+      # step only; the test step below carries none.
+      - name: Restore (Identity tests)
+        env:
+          NuGetPackageSourceCredentials_ostium: "Username=${{ github.actor }};Password=${{ github.token }}"
+        run: dotnet restore tests/Decisya.Identity.Tests/Decisya.Identity.Tests.csproj --locked-mode
+      - name: Realm guard tests
+        run: dotnet test --no-restore --project tests/Decisya.Identity.Tests --filter-class "Decisya.Identity.Tests.RealmGuardTests"
 
   claude-config:
     # Lints .claude/ and CLAUDE.md on every pull request, schedule and dispatch run (seconds, no build); on every

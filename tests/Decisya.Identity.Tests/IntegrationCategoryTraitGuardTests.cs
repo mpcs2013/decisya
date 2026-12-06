@@ -1,4 +1,5 @@
 using System.Reflection;
+using Ostium.Keycloak.Testing;
 
 namespace Decisya.Identity.Tests;
 
@@ -6,8 +7,12 @@ namespace Decisya.Identity.Tests;
 /// G2: every test class that uses <see cref="KeycloakRealmFixture"/> (via assembly-fixture
 /// constructor injection) needs Docker and must carry <c>[Trait("Category", "Integration")]</c>,
 /// so ci.yml's unit step (<c>--filter-not-trait "Category=Integration"</c>) excludes it.
+/// #374 (T374-15): the fixture type is now Decisya's declaration over Ostium's
+/// <see cref="KeycloakFixture"/>; the guard matches both the declaration and the package's base
+/// type, so a class that takes either needs the trait.
 /// Mirrors <c>Decisya.AppHost.Tests/AppHostCategoryTraitGuardTests</c>.
 /// </summary>
+[Trait("Category", "Unit")]
 public class IntegrationCategoryTraitGuardTests
 {
     [Fact]
@@ -35,10 +40,17 @@ public class IntegrationCategoryTraitGuardTests
             "[Trait(\"Category\", \"Integration\")] to stay excluded from ci.yml's unit step");
     }
 
+    [Fact]
+    public void The_Keycloak_realm_fixture_is_a_declaration_over_the_Ostium_fixture()
+    {
+        // The guard above matches the declaration by type; this keeps that type the Ostium one.
+        typeof(KeycloakRealmFixture).BaseType.Should().Be<KeycloakFixture>();
+    }
+
     private static bool UsesKeycloakRealmFixture(Type type) =>
         type.GetConstructors()
             .Any(constructor => constructor.GetParameters()
-                .Any(parameter => parameter.ParameterType == typeof(KeycloakRealmFixture)));
+                .Any(parameter => typeof(KeycloakFixture).IsAssignableFrom(parameter.ParameterType)));
 
     private static bool HasIntegrationCategoryTrait(Type type) =>
         type.GetCustomAttributes<TraitAttribute>(inherit: true)

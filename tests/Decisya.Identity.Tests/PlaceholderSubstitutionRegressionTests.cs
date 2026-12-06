@@ -36,15 +36,24 @@ public sealed class PlaceholderSubstitutionRegressionTests : IAsyncDisposable
     private const string RegisteredRedirectUri = "https://localhost:7200/signin-oidc";
     private const string InvalidCredentialsMessage = "Invalid username or password.";
 
+    // The wrong-password cases use Ostium's fixture over Decisya's declaration (#374). The one case
+    // that leaves a variable unset cannot: the package refuses an unset placeholder by design, so it
+    // keeps a direct container below (same pinned image and realm file, no mount, no reuse).
+    private readonly KeycloakRealmFixture _keycloak = new();
     private Testcontainers.Keycloak.KeycloakContainer? _container;
 
     public async ValueTask DisposeAsync()
     {
+        await _keycloak.DisposeAsync();
+
         if (_container is not null)
         {
             await _container.DisposeAsync();
         }
     }
+
+    private static string GenerateHex(int length) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(length))[..length];
 
     [Theory]
     [InlineData(nameof(RealmSecretRules.DevUserPasswordPlaceholderLiteral))]
@@ -83,15 +92,13 @@ public sealed class PlaceholderSubstitutionRegressionTests : IAsyncDisposable
     {
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        var clientSecret = KeycloakRealmFixture.GenerateHex(32);
-        var adminPassword = KeycloakRealmFixture.GenerateHex(24);
+        var clientSecret = GenerateHex(32);
+        var adminPassword = GenerateHex(24);
 
-        // Deliberately not KeycloakRealmFixture.BuildContainer, which always sets both
-        // placeholder variables: this builds the same image/realm wiring directly, with
-        // DECISYA_DEV_USER_PASSWORD never set on the container at all.
-        var image = ContainerImages.Reference(
-            ContainerImages.KeycloakRegistry, ContainerImages.KeycloakImage,
-            ContainerImages.KeycloakTag, ContainerImages.KeycloakSha256);
+        // Deliberately not KeycloakRealmFixture, which always sets both placeholder variables
+        // (and whose package refuses an unset one): this builds the same image/realm wiring
+        // directly, with DECISYA_DEV_USER_PASSWORD never set on the container at all.
+        var image = KeycloakRealmFixture.ImageReference;
         var realmFilePath = RepoPaths.Find(Path.Combine("deploy", "keycloak", "decisya-realm.json"));
 
         _container = new Testcontainers.Keycloak.KeycloakBuilder(image)
@@ -143,17 +150,12 @@ public sealed class PlaceholderSubstitutionRegressionTests : IAsyncDisposable
     {
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        var clientSecret = KeycloakRealmFixture.GenerateHex(32);
-        var devUserPassword = KeycloakRealmFixture.GenerateHex(20);
-        var adminPassword = KeycloakRealmFixture.GenerateHex(24);
-
-        _container = KeycloakRealmFixture.BuildContainer(clientSecret, devUserPassword, adminPassword);
-        await _container.StartAsync(cancellationToken);
+        await _keycloak.EnsureStartedAsync(cancellationToken);
 
         // SecureCookieRelayHandler, not CookieContainer (G4 finding): see its doc comment.
         using var httpClient = new HttpClient(new SecureCookieRelayHandler())
         {
-            BaseAddress = new Uri(_container.GetBaseAddress()),
+            BaseAddress = new Uri(_keycloak.BaseAddress),
         };
 
         var (_, challenge) = OidcTestHelpers.GeneratePkce();
