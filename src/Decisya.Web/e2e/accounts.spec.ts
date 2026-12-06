@@ -534,7 +534,7 @@ test('a double submit sends one request and exposes the unavailable state', asyn
   await button.click();
   await expect.poll(() => stub.posts.length).toBe(1);
   await expect(button).toHaveAttribute('aria-disabled', 'true');
-  await button.click();
+  await button.click({ force: true });
   await page.keyboard.press('Enter');
   expect(stub.posts).toHaveLength(1);
   release();
@@ -916,6 +916,8 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
 
   test('the tab order is skip link, header, navigation, rename controls, the four fields, submit', async ({ page, baseURL }) => {
     await openStubbed(page, baseURL, { accounts: [everyday(), travel()], limit: 5 });
+    await expect(page.getByRole('button', { name: 'Rename Everyday', exact: true })).toBeVisible();
+    await expect(submitButton(page)).toBeVisible();
     const stops: { label: string; outlined: boolean }[] = [];
     for (let index = 0; index < 12; index += 1) {
       await page.keyboard.press('Tab');
