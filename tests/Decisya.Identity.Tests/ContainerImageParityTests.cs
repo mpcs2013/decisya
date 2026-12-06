@@ -105,16 +105,17 @@ public class ContainerImageParityTests
     }
 
     /// <summary>
-    /// #142, G3 M-10: the collector is pinned to the fixed 0.163.1 build (go1.26.9, x/net v0.61.0),
-    /// so it needs and carries no Go exception. The committed Compose file carries the same pin.
+    /// #384, G3 M-1: the collector is pinned to 0.166.0 (configgrpc and confighttp v1.72.0, go1.27.4),
+    /// which fixes GHSA-vf52-ppm4-c35w, so it needs and carries no exception. The sandbox list and the
+    /// committed Compose file carry the same pin. Earlier pin (#142): 0.163.1.
     /// </summary>
     [Fact]
-    public void The_collector_is_pinned_to_0_163_1_with_its_digest_in_ContainerImages_the_sandbox_list_and_Compose()
+    public void The_collector_is_pinned_to_0_166_0_with_its_digest_in_ContainerImages_the_sandbox_list_and_Compose()
     {
-        const string digest = "f0e23036dce3db3f9cb80d907c75a0d034cd32e93511a1943482d46129b9ae9c";
-        const string reference = "docker.io/otel/opentelemetry-collector:0.163.1@sha256:" + digest;
+        const string digest = "5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334";
+        const string reference = "docker.io/otel/opentelemetry-collector:0.166.0@sha256:" + digest;
 
-        ContainerImages.OtelCollectorTag.Should().Be("0.163.1");
+        ContainerImages.OtelCollectorTag.Should().Be("0.166.0");
         ContainerImages.OtelCollectorSha256.Should().Be(digest);
         ParseAliasToReference()["otelcollector"].Should().Be(reference);
 

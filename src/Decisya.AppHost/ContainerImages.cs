@@ -131,17 +131,18 @@ internal static class ContainerImages
     // non-root) on the internal `telemetry` network; the `debug` exporter only, so nothing leaves
     // the box. Scan target alias `otelcollector`. 0.161.0: latest release past the 7-day
     // cooldown on 2026-10-05; the index digest was read the same two ways as Caddy's.
-    // Issue #142: bumped to 0.163.1 (released 2026-10-16), which fixes GO-2026-6603..6613. The
-    // main session checked the binary on 2026-10-17 by extracting /otelcol without running it:
-    // built with go1.26.9, golang.org/x/net v0.61.0. The index digest was read two ways on
-    // 2026-10-17 (Docker Hub tags API `digest` and the registry's RepoDigest after
-    // `docker pull`), both f0e23036.... The 7-day cooldown would end 2026-10-23. Marco recorded a
-    // ONE-OFF waiver of it on 2026-10-17 (issue #142): a security fix for the Go HTTP/2 advisories
-    // that blocked the images lane. Like the 2026-10-06 Caddy waiver, it sets no precedent.
+    // Issue #384: bumped to 0.166.0 for GHSA-vf52-ppm4-c35w (configgrpc/confighttp zstd decoder,
+    // fixed in 1.71.0). The main session checked the binary on 2026-12-06 by extracting /otelcol
+    // from the verified layers without running it: go1.27.4, configgrpc v1.72.0 and confighttp
+    // v1.72.0, vcs.revision d104c3c = the releases repo's v0.166.0 tag. The index digest was read
+    // two ways on 2026-12-06 (Docker Hub tags API `digest` and the registry's
+    // Docker-Content-Digest, plus the RepoDigest after `docker pull`), all 5dfb4029.... The tag
+    // was pushed 2026-11-25, past the 7-day cooldown, no waiver.
+    // Earlier pin (#142): 0.163.1, f0e23036...
     public const string OtelCollectorRegistry = "docker.io";
     public const string OtelCollectorImage = "otel/opentelemetry-collector";
-    public const string OtelCollectorTag = "0.163.1";
-    public const string OtelCollectorSha256 = "f0e23036dce3db3f9cb80d907c75a0d034cd32e93511a1943482d46129b9ae9c";
+    public const string OtelCollectorTag = "0.166.0";
+    public const string OtelCollectorSha256 = "5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334";
 
     public static string Reference(string registry, string image, string tag, string sha256)
         => $"{registry}/{image}:{tag}@sha256:{sha256}";
