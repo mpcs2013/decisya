@@ -1,58 +1,50 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Ostium.Keycloak.Realm;
+using OstiumGuard = Ostium.Keycloak.Realm.RealmGuard;
 
 namespace Decisya.Identity.Tests;
 
 /// <summary>
-/// G4-77 (issue #77, G4 part 1 of 3): the scoped realm-file guard. Replaces
-/// <c>RealmExportFileTests.The_realm_file_name_is_referenced_only_from_the_AppHost_tests_and_docs</c>
-/// (G4-17-12), which used an unanchored absolute-path prefix match (T77-11) and a
-/// directory-wide `.claude/` allowance that would have reopened T77-01. No
-/// <c>[Trait("Category", "Integration")]</c>: everything here reads files already on disk, no
-/// Docker. See docs/security/threat-models/realm-guard-scope.md and
-/// docs/security/reviews/77.md (G6-77-01 through 11) for the guard-side fixes below.
+/// G4-77 (issue #77): the scoped realm-file guard, now running on <c>Ostium.Keycloak.Realm</c>'s guard engine
+/// configured for Decisya in <see cref="DecisyaRealmGuard"/> (#375, D-3 (a); Decisya's own <c>RealmGuard.cs</c>
+/// is gone). The shared case table <c>realm-guard-cases.json</c> is Decisya's and unchanged; this class runs it
+/// against the engine, pins the exemption list, proves every exemption decisive, and scans the working tree
+/// once. It replaces <c>RealmExportFileTests.The_realm_file_name_is_referenced_only_from_the_AppHost_tests_and_docs</c>
+/// (G4-17-12). No <c>[Trait("Category", "Integration")]</c>: everything here reads files already on disk, no
+/// Docker. CI's <c>realm-guard</c> job runs this class by name. See
+/// docs/security/threat-models/realm-guard-scope.md and docs/security/reviews/77.md (G6-77-01 through 11) for
+/// the guard rules, and docs/security/threat-models/375-ostium-block3-keycloak-realm.md (M-3) for the switch.
 /// </summary>
+/// <remarks>
+/// Output rule (G3 T375-09): failure text holds repository-relative paths and the ids
+/// <c>realm-guard.offends</c>, <c>realm-guard.skipped</c> and <c>realm-guard.missing</c>, and a case-table row is
+/// named by index and path; never a line of a scanned file or a row's content (G6-77-09).
+/// </remarks>
+[Trait("Category", "Unit")]
 public class RealmGuardTests
 {
     /// <summary>
-    /// The realm-file needle, spelled out once so the case-table assertions below (G6-77-06)
-    /// don't need a production-code hook just to check "does this row's content name the file".
-    /// This file lives under `tests/`, itself unconditionally exempt, so writing the literal
-    /// name here does not trip the guard.
+    /// The realm-file needle, spelled out once so the case-table assertions below (G6-77-06) don't need a
+    /// production-code hook just to check "does this row's content name the file". This file lives under
+    /// <c>tests/</c>, itself unconditionally exempt, so writing the literal name here does not trip the guard.
     /// </summary>
     private const string Needle = "decisya-realm.json";
 
     /// <summary>
-    /// The container import directory is the guard's second needle (G4-77-13). The #121 rule is
-    /// decisive only for rows that name it, so the "sole reason" meta-test accepts either needle.
+    /// The container import directory is the guard's second needle (G4-77-13). The #121 rules are decisive only
+    /// for rows that name it, so the "sole reason" meta-test accepts either needle.
     /// </summary>
     private const string ImportDirectoryNeedle = "/opt/keycloak/data/import";
 
     private static readonly string CasesFilePath =
         RepoPaths.Find(Path.Combine("tests", "Decisya.Identity.Tests", "realm-guard-cases.json"));
 
-    private static readonly JsonSerializerOptions CasesSerializerOptions =
-        new() { PropertyNameCaseInsensitive = true };
-
-    private sealed record CaseRow(
-        string Path,
-        string Content,
-        bool Offends,
-        [property: JsonPropertyName("in_scope")] bool InScope);
-
-    private static List<CaseRow> LoadCases()
-    {
-        var json = File.ReadAllText(CasesFilePath);
-        return JsonSerializer.Deserialize<List<CaseRow>>(json, CasesSerializerOptions)
-            ?? throw new InvalidOperationException($"{CasesFilePath} deserialized to null.");
-    }
+    private static List<RealmGuardCase> LoadCases() =>
+        RealmGuardCase.ParseTable(File.ReadAllText(CasesFilePath)).ToList();
 
     /// <summary>
-    /// G6-77-09: the theory is driven by row index only. xUnit's default display name for a
-    /// `TheoryData&lt;int&gt;` row would just be the index anyway, but we set an explicit,
-    /// path-only display name (never the row's content, which is exactly where the needle
-    /// lives) so a `--report-xunit-trx` run cannot write the needle into a `.trx` at the
-    /// repository root, which the next plain scan would then flag.
+    /// G6-77-09: the theory is driven by row index only, with an explicit, path-only display name (never the
+    /// row's content, which is exactly where the needle lives) so a <c>--report-xunit-trx</c> run cannot write
+    /// the needle into a <c>.trx</c> at the repository root, which the next plain scan would then flag.
     /// </summary>
     public static TheoryData<int> Cases()
     {
@@ -74,79 +66,85 @@ public class RealmGuardTests
     {
         var row = LoadCases()[index];
 
-        RealmGuard.Offends(row.Path, row.Content).Should().Be(
+        DecisyaRealmGuard.Create().Offends(row.Path, row.Content).Should().Be(
             row.Offends,
             $"'{row.Path}' should {(row.Offends ? "offend" : "not offend")} per realm-guard-cases.json");
     }
 
     /// <summary>
-    /// G6-77-04: the case table's own `in_scope` label must never drift from what the guard
-    /// actually decides. Before this test, a row mislabelled `in_scope: false` would silently
-    /// drop out of the scope-⊆-trigger proof without anything failing here.
+    /// G6-77-04: the case table's own <c>in_scope</c> label must never drift from what the guard actually
+    /// decides. Before this test, a row mislabelled <c>in_scope: false</c> would silently drop out of the
+    /// scope-⊆-trigger proof without anything failing here.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
-    public void In_scope_matches_RealmGuard_unconditional_exemption_for_every_shared_case(int index)
+    public void In_scope_matches_the_guard_unconditional_exemption_for_every_shared_case(int index)
     {
         var row = LoadCases()[index];
 
         row.InScope.Should().Be(
-            !RealmGuard.IsUnconditionallyExempt(row.Path),
-            $"'{row.Path}' is in_scope in realm-guard-cases.json iff RealmGuard does not exempt it unconditionally");
+            !DecisyaRealmGuard.Create().IsUnconditionallyExempt(row.Path),
+            $"'{row.Path}' is in_scope in realm-guard-cases.json iff the guard does not exempt it unconditionally");
     }
 
     /// <summary>
-    /// G4-77-09: the exemption list is pinned. A widened exemption is a G6 BLOCK unless G3
-    /// amends docs/security/threat-models/realm-guard-scope.md.
+    /// G4-77-09: the exemption list is pinned. A widened exemption is a G6 BLOCK unless G3 amends
+    /// docs/security/threat-models/realm-guard-scope.md. The engine's descriptions are generated by its factories
+    /// and are the logic, so the expected list is the same twelve factory calls spelled out a second time in
+    /// <see cref="DecisyaRealmGuard.CreateExpectedForPinning"/>: a changed path, prefix, target file or order in
+    /// the configuration changes a description and fails here. The conditional rule's text is the consumer's own
+    /// and is pinned as a literal. Eight rules decide from the path alone, then four depend on content.
     /// </summary>
     [Fact]
     public void The_exemption_list_is_exactly_the_expected_set()
     {
-        string[] expected =
-        [
-            "src/Decisya.AppHost/AppHost.cs (exact, separator-anchored)",
-            "decisya.slnx (exact)",
-            "tests/ (prefix, separator-anchored, excluding any .claude/ area, nested included) (G6-77-11)",
-            "docs/ (prefix, separator-anchored, excluding any .claude/ area, nested included) (G6-77-11)",
-            "LICENSE (exact)",
-            ".github/ISSUE_TEMPLATE/ (prefix, separator-anchored)",
-            ".github/dependabot.yml (exact)",
-            "*.md file NOT under any .claude/ area, nested included (suffix; CI's trigger ignores it too)",
-            ".claude/tests/** (nested `<dir>/.claude/tests/` included) without an import marker (G4-77-04)",
-            ".claude/**/*.md prose (nested `<dir>/.claude/**/*.md` included), outside YAML frontmatter " +
-            "(--- followed only by whitespace, matched like Claude Code's own \\s, including U+00A0 " +
-            "and U+FEFF; an unterminated leading block counts to end of file) and outside any inline " +
-            "!` or fenced ```! marker anywhere in the file " +
-            "(G4-77-02, G6-77-01, G6-77-02, G6-77-03, G6-77-10)",
-            // #121, G3 amendment (realm-guard-scope.md, "Amendment at G3 for #121"): the one new rule.
-            "deploy/compose/docker-compose.stack.yaml and deploy/compose/stackguards.py (exact paths, no case folding, " +
-            "no prefix; neither names the dev realm file) may name the container import directory: the overlay only as " +
-            "the exact production file target (/realm-decisya.json then end of line, quote, whitespace or colon), " +
-            "stackguards.py only with no launch marker (G4-121-02, #121)",
-        ];
+        var guard = DecisyaRealmGuard.Create();
+        var expected = DecisyaRealmGuard.CreateExpectedForPinning();
 
-        expected.Should().HaveCount(11, "the amendment adds exactly one rule to the ten pinned at e4be09d/7a0297e");
+        guard.RealmFileName.Should().Be("decisya-realm.json");
+        expected.Exemptions.Should().HaveCount(
+            12, "the ten pinned at e4be09d/7a0297e, and the #121 rule as two engine entries (single-file mount, conditional)");
 
-        RealmGuard.ExemptionRules.Select(rule => rule.Description).Should().BeEquivalentTo(
-            expected,
+        guard.Exemptions.Select(exemption => exemption.Description).Should().BeEquivalentTo(
+            expected.Exemptions.Select(exemption => exemption.Description),
             options => options.WithStrictOrdering(),
-            RealmGuard.PinnedExemptionRuleDescription);
+            DecisyaRealmGuard.PinnedExemptionRuleDescription);
+
+        // #375: the engine's generated descriptions, pinned literally (read from the built guard on 2026-12-05).
+        // "in any letter case" qualifies the .claude/ exclusion (Ostium B4), not the prefix itself: see
+        // The_guard_keeps_the_letter_case_behaviour_of_the_guard_it_replaced.
+        guard.Exemptions.Select(exemption => exemption.Description).Should().Equal(
+            "src/Decisya.AppHost/AppHost.cs (exact)",
+            "decisya.slnx (exact)",
+            "tests/ (prefix, separator-anchored, excluding any .claude/ area, nested included, in any letter case)",
+            "docs/ (prefix, separator-anchored, excluding any .claude/ area, nested included, in any letter case)",
+            "LICENSE (exact)",
+            ".github/ISSUE_TEMPLATE/ (prefix, separator-anchored, excluding any .claude/ area, nested included, in any letter case)",
+            ".github/dependabot.yml (exact)",
+            "*.md file not under any .claude/ area, nested included, in any letter case (suffix)",
+            ".claude/tests/** (nested included) without a launch marker",
+            ".claude/**/*.md prose (nested included), outside the leading frontmatter block and with no shell marker in the file",
+            "deploy/compose/docker-compose.stack.yaml (exact) may name the import directory only as the single file /opt/keycloak/data/import/realm-decisya.json",
+            "stackguards.py may name the import directory only while it holds no launch marker");
+        guard.Exemptions.Select(exemption => exemption.IsUnconditional).Should().Equal(
+            true, true, true, true, true, true, true, true, false, false, false, false);
+        guard.Exemptions.Select(exemption => exemption.Description).Should().OnlyHaveUniqueItems();
+        guard.Exemptions[^1].Description.Should().Be(DecisyaRealmGuard.StackGuardsDescription);
     }
 
     /// <summary>
-    /// G6-77-06: the meta-test above pins descriptions, not behaviour. A new branch added to
-    /// <c>RealmGuard</c>'s decision that leaves the description list untouched would pass that
-    /// test. This one proves each rule's predicate is actually load-bearing: for every rule,
-    /// the shared case table has at least one row, containing the needle, that only this rule
-    /// exempts (remove it, and every other rule still says "offend").
+    /// G6-77-06: the meta-test above pins descriptions, not behaviour. This one proves each rule's predicate is
+    /// actually load-bearing: for every rule, the shared case table has at least one row, containing a needle,
+    /// that only this rule exempts (remove it, and every other rule still says "offend"). The engine's own
+    /// <c>Evaluate</c> runs the same proof and the verdict and in_scope checks as well.
     /// </summary>
     [Fact]
     public void Each_exemption_rule_is_the_sole_reason_at_least_one_case_does_not_offend()
     {
         var rows = LoadCases();
-        var rules = RealmGuard.ExemptionRules;
+        var rules = DecisyaRealmGuard.Create().Exemptions.ToList();
 
-        for (var ruleIndex = 0; ruleIndex < rules.Length; ruleIndex++)
+        for (var ruleIndex = 0; ruleIndex < rules.Count; ruleIndex++)
         {
             var rule = rules[ruleIndex];
 
@@ -163,37 +161,116 @@ public class RealmGuardTests
         }
     }
 
-    /// <summary>
-    /// #121 red-green evidence (realm-guard-scope.md, "Red-green evidence for G4"): without the new
-    /// rule, the exact production target in the overlay and the bare constant in stackguards.py
-    /// both offend (red); with it they do not (green), and nothing else becomes exempt.
-    /// </summary>
+    /// <summary>The engine's own case-table evaluation: every verdict, every in_scope label, every exemption decisive.</summary>
     [Fact]
-    public void The_121_rule_alone_exempts_exactly_the_overlay_target_row_and_the_stackguards_constant_row()
+    public void The_engine_Evaluate_passes_the_case_table_and_every_exemption_is_decisive()
     {
         var rows = LoadCases();
-        var rule = RealmGuard.ExemptionRules[^1];
-        var others = RealmGuard.ExemptionRules[..^1];
 
-        var exempted = rows.Where(row => !row.Offends && rule.Exempts(row.Path, row.Content)).ToList();
+        var report = DecisyaRealmGuard.Create().Evaluate(rows);
+
+        rows.Should().HaveCountGreaterThan(50, "the case table is read in full, no row dropped");
+        report.Passed.Should().BeTrue(DecisyaRealmFiles.Escape(report.ToString()));
+    }
+
+    /// <summary>
+    /// #121 red-green evidence (realm-guard-scope.md, "Red-green evidence for G4"): without the two #121
+    /// rules (the last two entries), the exact production target in the overlay and the bare constant in
+    /// stackguards.py both offend (red); with them they do not (green), and nothing else becomes exempt.
+    /// </summary>
+    [Fact]
+    public void The_121_rules_alone_exempt_exactly_the_overlay_target_row_and_the_stackguards_constant_row()
+    {
+        var rows = LoadCases();
+        var guard = DecisyaRealmGuard.Create();
+        var all = guard.Exemptions.ToList();
+        var mountRule = all[^2];
+        var guardsRule = all[^1];
+        var others = all.Take(all.Count - 2).ToList();
+
+        var exempted = rows
+            .Where(row => !row.Offends && (mountRule.Exempts(row.Path, row.Content) || guardsRule.Exempts(row.Path, row.Content)))
+            .ToList();
 
         exempted.Select(row => row.Path).Should().BeEquivalentTo(
-            ["deploy/compose/docker-compose.stack.yaml", "deploy/compose/stackguards.py"]);
+            [DecisyaRealmGuard.StackOverlayPath, DecisyaRealmGuard.StackGuardsPath]);
         foreach (var row in exempted)
         {
             others.Any(other => other.Exempts(row.Path, row.Content)).Should().BeFalse(
-                $"without the #121 rule '{row.Path}' would offend (red)");
-            RealmGuard.Offends(row.Path, row.Content).Should().BeFalse("with the #121 rule it does not (green)");
+                $"without the #121 rules '{row.Path}' would offend (red)");
+            guard.Offends(row.Path, row.Content).Should().BeFalse("with the #121 rules it does not (green)");
         }
 
-        // The rule never widens the other direction: every case-table row that offends still offends.
-        rows.Where(row => row.Offends).Should().OnlyContain(row => RealmGuard.Offends(row.Path, row.Content));
+        // The rules never widen the other direction: every case-table row that offends still offends.
+        rows.Where(row => row.Offends).Should().OnlyContain(row => guard.Offends(row.Path, row.Content));
+    }
+
+    /// <summary>
+    /// #375 (no behaviour change): the replaced guard matched the tests/, docs/ and .github/ISSUE_TEMPLATE/
+    /// prefixes exactly and the .md suffix in any letter case; Ostium's engine does the same. Its .claude/
+    /// exclusion now ignores letter case (Ostium B4, stricter): such a path offends instead of being exempt.
+    /// </summary>
+    [Theory]
+    [InlineData("tests/x.cs", false)]
+    [InlineData("Tests/x.cs", true)]
+    [InlineData("TESTS/x.cs", true)]
+    [InlineData("docs/a.txt", false)]
+    [InlineData("Docs/a.txt", true)]
+    [InlineData(".github/ISSUE_TEMPLATE/a.yml", false)]
+    [InlineData(".GitHub/issue_template/a.yml", true)]
+    [InlineData("notes/readme.md", false)]
+    [InlineData("notes/README.MD", false)]
+    [InlineData("src/x/.claude/a.md", false)]
+    [InlineData("src/x/.Claude/a.md", true)]
+    [InlineData("tests/.CLAUDE/x.cs", true)]
+    public void The_guard_keeps_the_letter_case_behaviour_of_the_guard_it_replaced(string path, bool offends)
+    {
+        DecisyaRealmGuard.Create().Offends(path, "mount ./deploy/keycloak/" + Needle).Should().Be(offends);
+    }
+
+    /// <summary>
+    /// #375 G6 L-2: behaviour of the replaced guard that no case-table row pinned, now Ostium's code. Every
+    /// expected verdict was read from the replaced guard itself (the <c>774db8a</c> build) on 2026-12-05 and
+    /// equals Ostium's engine, except the byte-order-mark row: Ostium ignores a leading byte-order mark before the
+    /// frontmatter opener (B2, stricter), so a needle in that frontmatter now offends (the replaced guard
+    /// exempted it). <c>realm-guard-cases.json</c> is unchanged.
+    /// </summary>
+    [Theory]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('--import-realm')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('data/import')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('WithRealmImport')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('start-dev')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('docker')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('podman')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'\nrun('testcontainers')", true)]
+    [InlineData(".claude/tests/test_x.py", "path = 'decisya-realm.json'", false)]
+    [InlineData("src/Decisya.AppHost/AppHost.cs", "uses decisya-realm.json", false)]
+    [InlineData("SRC/Decisya.AppHost/AppHost.cs", "uses decisya-realm.json", true)]
+    [InlineData("src/decisya.apphost/apphost.cs", "uses decisya-realm.json", true)]
+    [InlineData("decisya.slnx", "uses decisya-realm.json", false)]
+    [InlineData("Decisya.slnx", "uses decisya-realm.json", true)]
+    [InlineData("LICENSE", "uses decisya-realm.json", false)]
+    [InlineData("license", "uses decisya-realm.json", true)]
+    [InlineData("x/LICENSE", "uses decisya-realm.json", true)]
+    [InlineData(".github/dependabot.yml", "uses decisya-realm.json", false)]
+    [InlineData(".github/Dependabot.yml", "uses decisya-realm.json", true)]
+    [InlineData("deploy/compose/stackguards.py", "IMPORT = '/opt/keycloak/data/import'", false)]
+    [InlineData("deploy/compose/StackGuards.py", "IMPORT = '/opt/keycloak/data/import'", true)]
+    [InlineData("x/deploy/compose/stackguards.py", "IMPORT = '/opt/keycloak/data/import'", true)]
+    [InlineData("stackguards.py", "IMPORT = '/opt/keycloak/data/import'", true)]
+    [InlineData(".claude/agents/x.md", "---\nname: decisya-realm.json\n---\nprose", true)]
+    [InlineData(".claude/agents/x.md", "﻿---\nname: decisya-realm.json\n---\nprose", true)]
+    [InlineData(".claude/agents/x.md", "---\nname: x\n---\nprose names decisya-realm.json", false)]
+    public void The_guard_keeps_the_replaced_guards_verdicts_on_markers_exact_paths_and_frontmatter(
+        string path, string content, bool offends)
+    {
+        DecisyaRealmGuard.Create().Offends(path, content).Should().Be(offends);
     }
 
     private static bool IsExemptedByAnyOtherRule(
-        RealmGuard.ExemptionRule[] rules, int excludedRuleIndex, CaseRow row)
+        List<GuardExemption> rules, int excludedRuleIndex, RealmGuardCase row)
     {
-        for (var i = 0; i < rules.Length; i++)
+        for (var i = 0; i < rules.Count; i++)
         {
             if (i != excludedRuleIndex && rules[i].Exempts(row.Path, row.Content))
             {
@@ -205,61 +282,33 @@ public class RealmGuardTests
     }
 
     /// <summary>
-    /// G4-17-12 / G4-77-03: the real working-tree scan, driven by <see cref="RealmGuard.Offends"/>
-    /// instead of the inline rules the old test carried. Moved from
-    /// <c>RealmExportFileTests</c>, which loses this test.
+    /// G4-17-12 / G4-77-03: the one real working-tree scan, through the engine. The walk is the repository
+    /// root, minus every directory named exactly <c>.git</c> at any depth (G6-77-07: matched on the name, so a
+    /// tracked <c>deploy/realm.git/</c> stays scanned, and a clone under a parent ending in <c>.git</c> cannot
+    /// make the scan vacuous) and minus <see cref="ScanExclusions"/>. A directory link is listed and not
+    /// entered, so the walk is no wider than the one this test had. It reads git-ignored files too, as before
+    /// (T375-09, backlog S-2); only paths and rule ids are reported. A file that cannot be read makes the scan
+    /// not clean (it used to be skipped silently).
     /// </summary>
     [Fact]
     public void No_file_in_the_working_tree_offends_the_scoped_guard()
     {
         var repoRoot = RepoPaths.Find(string.Empty);
-        var offendingFiles = new List<string>();
-        var scannedFileCount = 0;
+        var paths = OstiumGuard.WalkFiles(repoRoot, [".git"])
+            .Where(path => !ScanExclusions.IsExcluded(path))
+            .ToList();
 
-        foreach (var file in Directory.EnumerateFiles(repoRoot, "*", SearchOption.AllDirectories))
-        {
-            var relativePath = ToRepoRelativePath(repoRoot, file);
+        var result = DecisyaRealmGuard.Create().Scan(repoRoot, paths);
 
-            // G6-77-07: skip on the path relative to the repository root, not the absolute
-            // path. The old check, `absolutePath.Contains(".git" + separator)`, both let a
-            // tracked directory named e.g. `deploy/realm.git/` through unscanned (same shape as
-            // T77-11) and, worse, skipped every file in the scan whenever the repository itself
-            // was cloned under a parent directory ending in `.git`, which would have made this
-            // very test pass vacuously.
-            if (IsUnderGitDirectory(relativePath) || ScanExclusions.IsExcluded(relativePath))
-            {
-                continue;
-            }
-
-            string content;
-            try
-            {
-                content = File.ReadAllText(file);
-            }
-            catch (IOException)
-            {
-                continue;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            scannedFileCount++;
-
-            if (RealmGuard.Offends(relativePath, content))
-            {
-                offendingFiles.Add(relativePath);
-            }
-        }
-
-        // G6-77-07: a vacuous scan (for example, every file wrongly skipped as ".git") would
-        // otherwise report a clean empty offendingFiles list for the wrong reason.
-        scannedFileCount.Should().BeGreaterThan(
+        // G6-77-07: a vacuous scan (for example, every file wrongly skipped as ".git") would otherwise report a
+        // clean empty offending list for the wrong reason.
+        result.ScannedCount.Should().BeGreaterThan(
             50, "the working-tree scan should have read a substantial part of the repository, " +
                 "not skipped it vacuously");
-
-        offendingFiles.Should().BeEmpty(RealmGuard.PinnedExemptionRuleDescription);
+        result.OffendingPaths.Should().BeEmpty(
+            DecisyaRealmGuard.DescribeScan(result) + " | " + DecisyaRealmGuard.PinnedExemptionRuleDescription);
+        result.SkippedPaths.Should().BeEmpty(DecisyaRealmGuard.DescribeScan(result));
+        result.MissingPaths.Should().BeEmpty(DecisyaRealmGuard.DescribeScan(result));
     }
 
     /// <summary>Issue #26: the node_modules skip is exact; the SPA's own sources stay in scope.</summary>
@@ -267,15 +316,7 @@ public class RealmGuardTests
     public void A_file_under_the_SPA_source_folder_is_still_scanned_and_can_offend()
     {
         ScanExclusions.IsExcluded("src/Decisya.Web/src/main.tsx").Should().BeFalse();
-        RealmGuard.Offends("src/Decisya.Web/src/main.tsx", "import 'decisya-realm.json'").Should().BeTrue();
+        DecisyaRealmGuard.Create().Offends("src/Decisya.Web/src/main.tsx", "import 'decisya-realm.json'").Should().BeTrue();
         ScanExclusions.IsExcluded("src/Decisya.Web/node_modules/x/index.js").Should().BeTrue();
     }
-
-    private static bool IsUnderGitDirectory(string relativePath) =>
-        relativePath == ".git"
-        || relativePath.StartsWith(".git/", StringComparison.Ordinal)
-        || relativePath.Contains("/.git/", StringComparison.Ordinal);
-
-    private static string ToRepoRelativePath(string repoRoot, string absolutePath) =>
-        Path.GetRelativePath(repoRoot, absolutePath).Replace(Path.DirectorySeparatorChar, '/');
 }

@@ -294,7 +294,7 @@ jobs:
           NuGetPackageSourceCredentials_ostium: "Username=${{ github.actor }};Password=${{ github.token }}"
         run: dotnet restore tests/Decisya.Identity.Tests/Decisya.Identity.Tests.csproj --locked-mode
       - name: Realm guard tests
-        run: dotnet test --no-restore --project tests/Decisya.Identity.Tests --filter-class "Decisya.Identity.Tests.RealmGuardTests"
+        run: dotnet test --no-restore --project tests/Decisya.Identity.Tests --filter-class "Decisya.Identity.Tests.RealmGuardTests" --filter-class "Decisya.Identity.Tests.OstiumRealmGuardTests" --filter-class "Decisya.Identity.Tests.OstiumRealmFileTests" --filter-class "Decisya.Identity.Tests.OstiumRealmRuleMapTests" --filter-class "Decisya.Identity.Tests.OstiumSecretRulesParityTests" --filter-class "Decisya.Identity.Tests.RealmUnsetPlaceholderGuardTests"
 
   claude-config:
     # Lints .claude/ and CLAUDE.md on every pull request, schedule and dispatch run (seconds, no build); on every

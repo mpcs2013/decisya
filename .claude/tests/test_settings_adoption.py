@@ -134,6 +134,11 @@ class ReviewRequiredTests(unittest.TestCase):
         "deploy/compose/stackguards.py", "deploy/tests/test_stackctl.py",
         "tests/Decisya.Identity.Tests/RealmGuard.cs", "tests/Decisya.Identity.Tests/RealmGuardTests.cs",
         "tests/Decisya.Identity.Tests/realm-guard-cases.json", ".claude/boundaries.json", ".claude/settings.json",
+        # #375 (G3 M-3): Ostium's realm rules and guard engine, Decisya's profiles, rule map and tripwire
+        "tests/Decisya.Identity.Tests/OstiumRealm/OstiumRealmGuardTests.cs",
+        "tests/Decisya.Identity.Tests/OstiumRealm/DecisyaRealmGuard.cs",
+        "tests/Decisya.Identity.Tests/OstiumRealm/DecisyaRealmProfiles.cs",
+        "tests/Decisya.Identity.Tests/OstiumRealm/RealmRuleStatusMap.cs",
         ".claude/agents/devops.md", ".claude/hooks/agent_boundaries.py", ".claude/scripts/gates.py",
         ".claude/skills/issue/SKILL.md", ".claude/addenda/security-reviewer.md", ".claude/project.json", "CLAUDE.md",
     ]

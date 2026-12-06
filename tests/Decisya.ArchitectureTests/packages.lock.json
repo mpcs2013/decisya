@@ -919,7 +919,7 @@
           "Decisya.Modules.Tenancy": "[1.0.0, )",
           "Decisya.ServiceDefaults": "[1.0.0, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.15, )",
-          "Ostium.Authentication.Jwt": "[0.6.3, )",
+          "Ostium.Authentication.Jwt": "[0.7.0, )",
           "WolverineFx": "[6.64.0, )"
         }
       },
@@ -1217,19 +1217,19 @@
       },
       "Ostium.Authentication.Jwt": {
         "type": "CentralTransitive",
-        "requested": "[0.6.3, )",
-        "resolved": "0.6.3",
-        "contentHash": "coNXmd5fBep3h3opYuKwXG39VRUs7qHB4RHuNTXXLJbhMBZJZv6JRuNrRrX5jezZCLwfo3EQS/VlXd0PbstcGA==",
+        "requested": "[0.7.0, )",
+        "resolved": "0.7.0",
+        "contentHash": "FZ4ESIkauthhLaDHhKZUxAQbjqxWT4RhIHGRmQckoOggM9tTeii1xuIdZAjzzi0C/HoVW4XC2sktz5yMRNmYsQ==",
         "dependencies": {
           "Microsoft.AspNetCore.Authentication.JwtBearer": "10.0.12",
-          "Ostium.Backchannel": "0.6.3"
+          "Ostium.Backchannel": "0.7.0"
         }
       },
       "Ostium.Backchannel": {
         "type": "CentralTransitive",
-        "requested": "[0.6.3, )",
-        "resolved": "0.6.3",
-        "contentHash": "OyDikVJFscrClbbWkQECDQPfoKrIN1MT6QpFQcxT079TgEJaS1CFjvOfhs6LVGLmo+Z0m3RIewCTP/vEsunDFQ=="
+        "requested": "[0.7.0, )",
+        "resolved": "0.7.0",
+        "contentHash": "EmOj869WRzTtdTZNlRXBa7zizvFh4IAR0mIvyLHWnCmWCT5Qbq4qa7jYDPeY6S21a9o9oQfIUYRQQFxYT8QA6g=="
       },
       "WolverineFx": {
         "type": "CentralTransitive",

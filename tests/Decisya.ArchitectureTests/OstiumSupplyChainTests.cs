@@ -12,17 +12,17 @@ namespace Decisya.ArchitectureTests;
 [Trait("Category", "Architecture")]
 public class OstiumSupplyChainTests
 {
-    // The SHA-512 content hashes of the 0.6.3 nupkgs, equal to the lines of Ostium's signed checksums file
-    // (docs/releases/0.6.3/ostium-0.6.3.checksums on Ostium's main), as quoted in Ostium's release thread
-    // O-051 point 4. Issue #374 moved the pins from 0.5.1 to 0.6.3 and added Ostium.Keycloak.Testing. The
-    // values were transcribed from the signed file's lines, never from the lock files; Marco's A3 check
-    // confirms them.
+    // The SHA-512 content hashes of the 0.7.0 nupkgs, equal to the lines of Ostium's signed checksums file
+    // for 0.7.0, as quoted in Ostium's release thread O-053 point 10. Issue #375 moved the pins from 0.6.3 to
+    // 0.7.0 and added Ostium.Keycloak.Realm. The values were transcribed from the signed file's lines, never
+    // from the lock files; Marco's A3 check confirms them.
     private static readonly Dictionary<string, string> SignedContentHashes = new(StringComparer.Ordinal)
     {
-        ["Ostium.Authentication.Jwt"] = "coNXmd5fBep3h3opYuKwXG39VRUs7qHB4RHuNTXXLJbhMBZJZv6JRuNrRrX5jezZCLwfo3EQS/VlXd0PbstcGA==",
-        ["Ostium.Authentication.Jwt.Testing"] = "K74Th+iCYgEoJJtz4lGdpU7YWZyw599L3Evu3SnVPQOQ3pNm5WWW2OD87lAr4+IPDCdLIrmrrIjVvTw3I24zVA==",
-        ["Ostium.Backchannel"] = "OyDikVJFscrClbbWkQECDQPfoKrIN1MT6QpFQcxT079TgEJaS1CFjvOfhs6LVGLmo+Z0m3RIewCTP/vEsunDFQ==",
-        ["Ostium.Keycloak.Testing"] = "/thjOiAAG8B5SNL2EOwdVNy3vm+5c8QUD420b7mpNzJLa++maP2YbVj/IORhmMXc4kh9hnWFYekCQevsEa/pPg==",
+        ["Ostium.Authentication.Jwt"] = "FZ4ESIkauthhLaDHhKZUxAQbjqxWT4RhIHGRmQckoOggM9tTeii1xuIdZAjzzi0C/HoVW4XC2sktz5yMRNmYsQ==",
+        ["Ostium.Authentication.Jwt.Testing"] = "qul7vDV/rRu8xmt6RDzDg51kte7gNLvnx1T2S6F+YrqfBuq6J3TBoYFr7/CkievA8Fl58ZRclfgb3vFkbqDF7w==",
+        ["Ostium.Backchannel"] = "EmOj869WRzTtdTZNlRXBa7zizvFh4IAR0mIvyLHWnCmWCT5Qbq4qa7jYDPeY6S21a9o9oQfIUYRQQFxYT8QA6g==",
+        ["Ostium.Keycloak.Realm"] = "0Js71TfMN/jYPNgmajZGyihZQQOvzGEF/XajoATwsAIn84ymG2ykQfbuLaB48J1P15ZgeeWByPpoeItCuGDYvg==",
+        ["Ostium.Keycloak.Testing"] = "3qeamr3bQscWHClWsPFs9GjWreCtWkz95RzXBa90ZwkAU8kOCIELUxCGQnD9d2NDjZ9PvHgtYSfBW7Q0kRRdwQ==",
     };
 
     [Fact]
@@ -38,17 +38,17 @@ public class OstiumSupplyChainTests
     }
 
     [Fact]
-    public void Every_Ostium_lock_entry_resolves_0_6_3_with_the_signed_content_hash()
+    public void Every_Ostium_lock_entry_resolves_0_7_0_with_the_signed_content_hash()
     {
         var entries = LockFiles().SelectMany(OstiumEntries).ToList();
 
         entries.Should().NotBeEmpty("the Api and its test projects restore the Ostium packages");
         entries.Select(e => e.Id).Distinct().Should().BeEquivalentTo(SignedContentHashes.Keys,
-            "all four packages are in the graph of the solution");
+            "all five packages are in the graph of the solution");
 
         foreach (var entry in entries)
         {
-            entry.Resolved.Should().Be("0.6.3", $"{entry.File}: {entry.Id}");
+            entry.Resolved.Should().Be("0.7.0", $"{entry.File}: {entry.Id}");
             entry.ContentHash.Should().Be(SignedContentHashes[entry.Id], $"{entry.File}: {entry.Id}");
         }
     }
@@ -57,7 +57,7 @@ public class OstiumSupplyChainTests
     public void Version_0_1_0_of_an_Ostium_package_is_referenced_nowhere()
     {
         // Project and props files: no line that names an Ostium id also names 0.1.0. Lock files: every
-        // Ostium entry resolves 0.6.3 (the test above), and none requests another version either.
+        // Ostium entry resolves 0.7.0 (the test above), and none requests another version either.
         var files = ProjectFiles()
             .Append(RepoPaths.Find("Directory.Packages.props"))
             .Append(RepoPaths.Find("Directory.Build.props"))
@@ -82,7 +82,7 @@ public class OstiumSupplyChainTests
     }
 
     [Fact]
-    public void The_BFF_has_no_Ostium_entry_and_the_Bff_and_identity_tests_hold_only_the_Keycloak_test_kit()
+    public void The_BFF_has_no_Ostium_entry_and_the_Bff_tests_hold_only_Keycloak_Testing_and_the_identity_tests_also_the_Realm_package()
     {
         // The BFF keeps its own code until its own switch: no Ostium.* in its project or lock file.
         var bffOffenders = new[]
@@ -96,26 +96,27 @@ public class OstiumSupplyChainTests
 
         bffOffenders.Should().BeEmpty();
 
-        // Decisya.Identity.Tests and Decisya.Bff.Tests may hold Ostium.Keycloak.Testing and nothing else
-        // from Ostium: no Ostium.Authentication.*, no Ostium.Backchannel, no Ostium.Bff.
-        string[] allowedIds = ["Ostium.Keycloak.Testing"];
-        var testProjects = new[] { "Decisya.Identity.Tests", "Decisya.Bff.Tests" };
+        // Decisya.Bff.Tests may hold Ostium.Keycloak.Testing and nothing else from Ostium; Decisya.Identity.Tests
+        // may also hold Ostium.Keycloak.Realm (#375). No Ostium.Authentication.*, no Ostium.Backchannel, no Ostium.Bff.
+        var testProjects = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Decisya.Identity.Tests"] = ["Ostium.Keycloak.Testing", "Ostium.Keycloak.Realm"],
+            ["Decisya.Bff.Tests"] = ["Ostium.Keycloak.Testing"],
+        };
 
         var projectOffenders = testProjects
-            .Select(name => RepoPaths.Find(Path.Combine("tests", name, name + ".csproj")))
-            .SelectMany(project => File.ReadLines(project)
+            .SelectMany(pair => File.ReadLines(RepoPaths.Find(Path.Combine("tests", pair.Key, pair.Key + ".csproj")))
                 .Where(line => line.Contains("Ostium.", StringComparison.Ordinal)
-                    && !allowedIds.Any(id => line.Contains(id, StringComparison.Ordinal)))
-                .Select(_ => Relative(project)))
+                    && !pair.Value.Any(id => line.Contains(id, StringComparison.Ordinal)))
+                .Select(_ => pair.Key))
             .Distinct()
             .ToList();
 
         projectOffenders.Should().BeEmpty();
 
         var lockOffenders = testProjects
-            .Select(name => RepoPaths.Find(Path.Combine("tests", name, "packages.lock.json")))
-            .SelectMany(lockFile => OstiumEntries(lockFile)
-                .Where(entry => !allowedIds.Contains(entry.Id, StringComparer.Ordinal))
+            .SelectMany(pair => OstiumEntries(RepoPaths.Find(Path.Combine("tests", pair.Key, "packages.lock.json")))
+                .Where(entry => !pair.Value.Contains(entry.Id, StringComparer.Ordinal))
                 .Select(entry => $"{entry.File}: {entry.Id}"))
             .ToList();
 
@@ -147,23 +148,29 @@ public class OstiumSupplyChainTests
     }
 
     [Fact]
-    public void Only_test_projects_reference_the_Ostium_Keycloak_test_kit()
+    public void Only_test_projects_reference_the_Ostium_Keycloak_test_kits()
     {
-        var referencing = ProjectFiles()
-            .Where(project => File.ReadAllText(project).Contains("Ostium.Keycloak.Testing", StringComparison.Ordinal))
-            .Select(Relative)
-            .ToList();
+        string[] kits = ["Ostium.Authentication.Jwt.Testing", "Ostium.Keycloak.Testing", "Ostium.Keycloak.Realm"];
 
-        referencing.Should().NotBeEmpty();
-        referencing.Should().OnlyContain(path => path.StartsWith("tests" + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        foreach (var kit in kits)
+        {
+            var referencing = ProjectFiles()
+                .Where(project => File.ReadAllText(project).Contains(kit, StringComparison.Ordinal))
+                .Select(Relative)
+                .ToList();
 
-        var srcLocks = LockFiles()
-            .Where(file => Relative(file).StartsWith("src" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            .Where(file => File.ReadAllText(file).Contains("Ostium.Keycloak.Testing", StringComparison.Ordinal))
-            .Select(Relative)
-            .ToList();
+            referencing.Should().NotBeEmpty(kit);
+            referencing.Should().OnlyContain(
+                path => path.StartsWith("tests" + Path.DirectorySeparatorChar, StringComparison.Ordinal), kit);
 
-        srcLocks.Should().BeEmpty("the Keycloak test kit never reaches a shipped project");
+            var srcLocks = LockFiles()
+                .Where(file => Relative(file).StartsWith("src" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                .Where(file => File.ReadAllText(file).Contains($"\"{kit}\"", StringComparison.Ordinal))
+                .Select(Relative)
+                .ToList();
+
+            srcLocks.Should().BeEmpty($"{kit} never reaches a shipped project");
+        }
     }
 
     private static readonly string[] Roots =["src", "tests"];

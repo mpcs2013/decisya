@@ -67,10 +67,11 @@
       },
       "Ostium.Keycloak.Testing": {
         "type": "Direct",
-        "requested": "[0.6.3, )",
-        "resolved": "0.6.3",
-        "contentHash": "/thjOiAAG8B5SNL2EOwdVNy3vm+5c8QUD420b7mpNzJLa++maP2YbVj/IORhmMXc4kh9hnWFYekCQevsEa/pPg==",
+        "requested": "[0.7.0, )",
+        "resolved": "0.7.0",
+        "contentHash": "3qeamr3bQscWHClWsPFs9GjWreCtWkz95RzXBa90ZwkAU8kOCIELUxCGQnD9d2NDjZ9PvHgtYSfBW7Q0kRRdwQ==",
         "dependencies": {
+          "System.Formats.Cbor": "10.0.15",
           "Testcontainers.Keycloak": "4.15.0"
         }
       },
@@ -799,6 +800,11 @@
         "type": "Transitive",
         "resolved": "10.0.15",
         "contentHash": "d1ynyO/BvCyi8SI1m6/xASazxrZm20V/mTDJay4qmL947RsA5MEiMk1JWvafw6JX005VVBAHvjWQP1dRRBvYKw=="
+      },
+      "System.Formats.Cbor": {
+        "type": "Transitive",
+        "resolved": "10.0.15",
+        "contentHash": "8EBB814RXFnm/Klsuil8A6r+n6zvz4L/rQ1ROamxDZDt8lIjUl0tbSGlsYzea1jr/4V3Q6TNQbWfU/C8tjwPDQ=="
       },
       "System.IdentityModel.Tokens.Jwt": {
         "type": "Transitive",
