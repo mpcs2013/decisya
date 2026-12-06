@@ -30,6 +30,16 @@
     <Using Include="AwesomeAssertions" />
   </ItemGroup>
 
+  <!--
+    #342 G5 (Marco 2026-12-06, option (a)): Directory.Build.props stamps Decisya.RepoRoot only on projects
+    whose name ends in ".Tests", which this one does not. The SPA drift checks (SpaSourceFiles) read repository
+    files, and on the Windows host the build output lies outside the repository (UseArtifactsOutput), so this
+    project carries the same value itself. SpaSourceFiles trusts it only when decisya.slnx exists there.
+  -->
+  <ItemGroup>
+    <AssemblyMetadata Include="Decisya.RepoRoot" Value="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Decisya.Api\Decisya.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Ledger\Decisya.Modules.Ledger.Contracts\Decisya.Modules.Ledger.Contracts.csproj" />

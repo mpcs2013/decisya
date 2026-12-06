@@ -191,6 +191,63 @@ public class TenancyPipelineIntegrationTests : IDisposable
         AssertGenericForbiddenBody(body);
     }
 
+    /// <summary>#342 R-W15, G3 M342-02 e: the account screen compares <c>membership.role</c> with the exact
+    /// string "Member"; a seeded member's own membership is read back as exactly that string.</summary>
+    [Fact]
+    public async Task Me_returns_exactly_Member_as_the_role_of_a_seeded_member()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenancyConnectionString = await _database.EnsureStartedAsync(cancellationToken);
+
+        var tenant = Guid.NewGuid().ToString();
+        var owner = Canaries.Unique("owner");
+        var member = Canaries.Unique("member");
+
+        await using var factory = ApiTestFactory.Create(
+            _issuer, extraConfiguration: [new("ConnectionStrings:tenancy", tenancyConnectionString)]);
+        using var client = factory.CreateClient();
+
+        using (await SendAsync(client, "/api/tenancy/me", _issuer.IssueAccessToken(owner, DecisyaTestTokens.Tenant(tenant)), cancellationToken))
+        {
+        }
+
+        await SeedMemberAsync(tenancyConnectionString, tenant, member, cancellationToken);
+
+        using var response = await SendAsync(
+            client, "/api/tenancy/me", _issuer.IssueAccessToken(member, DecisyaTestTokens.Tenant(tenant)), cancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var role = body.RootElement.GetProperty("membership").GetProperty("role");
+        role.ValueKind.Should().Be(JsonValueKind.String);
+        role.GetString().Should().Be("Member");
+    }
+
+    /// <summary>#342 R-W15, G3 M342-02 e: the tenant's JIT-provisioned first caller is read back as exactly
+    /// the string "Owner", the one value for which the account screen offers write controls.</summary>
+    [Fact]
+    public async Task Me_returns_exactly_Owner_as_the_role_of_the_jit_provisioned_owner()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenancyConnectionString = await _database.EnsureStartedAsync(cancellationToken);
+
+        var tenant = Guid.NewGuid().ToString();
+        var owner = Canaries.Unique("owner");
+
+        await using var factory = ApiTestFactory.Create(
+            _issuer, extraConfiguration: [new("ConnectionStrings:tenancy", tenancyConnectionString)]);
+        using var client = factory.CreateClient();
+
+        using var response = await SendAsync(
+            client, "/api/tenancy/me", _issuer.IssueAccessToken(owner, DecisyaTestTokens.Tenant(tenant)), cancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var role = body.RootElement.GetProperty("membership").GetProperty("role");
+        role.ValueKind.Should().Be(JsonValueKind.String);
+        role.GetString().Should().Be("Owner");
+    }
+
     /// <summary>Story 3 scenario 3 (G4-21-02): a platform admin with no tenant at all cannot
     /// list any tenant's members.</summary>
     [Fact]

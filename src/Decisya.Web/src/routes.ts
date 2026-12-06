@@ -1,7 +1,11 @@
 import { FEATURE_KEYS, type FeatureKey } from './api/capabilities';
 
 // The route table as plain data. Feature keys appear here only as route and menu declarations;
-// no per-tenant, per-plan or per-user entitlement data lives in the bundle.
+// no per-tenant, per-plan or per-user entitlement data lives in the bundle. No component is
+// imported here, so Vitest can load this file.
+
+/** Which element App.tsx renders for the route. */
+export type RouteView = 'home' | 'not-built' | 'accounts';
 
 export interface RouteDef {
   readonly path: string;
@@ -11,21 +15,31 @@ export interface RouteDef {
   readonly heading: string;
   /** The gating feature key, or null for an ungated route. */
   readonly feature: FeatureKey | null;
+  readonly view: RouteView;
 }
 
 export const routes: readonly RouteDef[] = [
-  { path: '/', label: 'Home', heading: 'Decisya', feature: null },
+  { path: '/', label: 'Home', heading: 'Decisya', feature: null, view: 'home' },
+  {
+    path: '/accounts',
+    label: 'Accounts',
+    heading: 'Accounts',
+    feature: FEATURE_KEYS.transactions,
+    view: 'accounts',
+  },
   {
     path: '/transactions',
     label: 'Transactions',
     heading: 'Transactions',
     feature: FEATURE_KEYS.transactions,
+    view: 'not-built',
   },
   {
     path: '/scenarios',
     label: 'Scenarios',
     heading: 'Scenarios',
     feature: FEATURE_KEYS.scenarios,
+    view: 'not-built',
   },
 ];
 
