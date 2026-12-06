@@ -29,4 +29,5 @@ FROM quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7
 FROM docker.io/library/redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3 AS redis
 # #225 (ADR-0021 item 6), re-pinned in #295: the self-built, signed Caddy 2.11.7 image built with the x/net and compress overrides (#265), digest from caddy-image.yml push run 42698263604 on main 02966b4 (the #265 merge). Must equal ContainerImages.cs and the Compose file.
 FROM ghcr.io/mpcs2013/decisya-caddy:2.11.7-02966b4890d2d7098c9d5651151463b70506bc84@sha256:a9e0accec488a48fd3316ae6b6d53424c1324d532669887dfd20b8d47336a777 AS caddy
-FROM docker.io/otel/opentelemetry-collector:0.163.1@sha256:f0e23036dce3db3f9cb80d907c75a0d034cd32e93511a1943482d46129b9ae9c AS otelcollector
+# #384: 0.166.0 (GHSA-vf52-ppm4-c35w fixed: configgrpc and confighttp v1.72.0), index pushed 2026-11-25 00:04 UTC (cooldown ended 2026-12-02, no waiver), read two ways 2026-12-06. Must equal ContainerImages.cs and the Compose file. Earlier pin (#142): 0.163.1, f0e23036...
+FROM docker.io/otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334 AS otelcollector
