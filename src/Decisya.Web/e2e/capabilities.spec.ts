@@ -34,7 +34,7 @@ test('Pro navigation with a stubbed manifest (the browser response is faked)', a
     }),
   );
   await signIn(page, baseURL, 'dev-alice');
-  expect(await navigationNames(page)).toEqual(['Home', 'Transactions', 'Scenarios']);
+  expect(await navigationNames(page)).toEqual(['Home', 'Accounts', 'Transactions', 'Scenarios']);
 
   await page.getByRole('link', { name: 'Scenarios' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Scenarios' })).toBeFocused();

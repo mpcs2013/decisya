@@ -133,6 +133,14 @@ export async function logout(): Promise<LogoutResult> {
   }
 }
 
+/** The shape of `apiFetch`, so a client module can take a fake in tests. */
+export type ApiFetchLike = (
+  path: string,
+  init?: RequestInit,
+  onForbidden?: () => void,
+  onRateLimited?: () => void,
+) => Promise<Response>;
+
 /**
  * Same-origin /api call with the cookie. Non-GET calls get the antiforgery header. A 403 is
  * reported to `onForbidden` (ADR-0008: re-fetch the manifest once); no gated screen calls

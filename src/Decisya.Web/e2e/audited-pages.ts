@@ -11,7 +11,26 @@ export type AuditedState =
   | 'alice-manifest-failed'
   | 'alice-logout-failed'
   /** /bff/me is stubbed to answer 429 (the identity is unknown). */
-  | 'me-rate-limited';
+  | 'me-rate-limited'
+  // #342: the accounts screen, each reached through the stubs of ledger-stubs.ts.
+  | 'accounts-empty-owner'
+  | 'accounts-two-owner'
+  | 'accounts-two-member'
+  | 'accounts-form-errors'
+  | 'accounts-rename-open'
+  | 'accounts-limit-refused'
+  | 'accounts-list-failed';
+
+/** The seven states of /accounts that axe audits (G1 Story 6, G2 D9). */
+export const ACCOUNTS_STATES = [
+  'accounts-empty-owner',
+  'accounts-two-owner',
+  'accounts-two-member',
+  'accounts-form-errors',
+  'accounts-rename-open',
+  'accounts-limit-refused',
+  'accounts-list-failed',
+] as const satisfies readonly AuditedState[];
 
 export type AuditedKind = 'route' | 'denied' | 'not-found' | 'legal';
 
@@ -49,6 +68,13 @@ export const auditedPages: readonly AuditedPage[] = [
   { name: 'home, signed out', path: '/', state: 'signed-out', kind: 'route' },
   { name: 'home, signed in as dev-alice', path: '/', state: 'alice', kind: 'route' },
   { name: 'home, signed in as dev-admin', path: '/', state: 'admin', kind: 'route' },
+  { name: 'accounts, empty space, owner', path: '/accounts', state: 'accounts-empty-owner', kind: 'route' },
+  { name: 'accounts, two accounts, owner', path: '/accounts', state: 'accounts-two-owner', kind: 'route' },
+  { name: 'accounts, two accounts, member', path: '/accounts', state: 'accounts-two-member', kind: 'route' },
+  { name: 'accounts, create form with field errors', path: '/accounts', state: 'accounts-form-errors', kind: 'route' },
+  { name: 'accounts, rename form open', path: '/accounts', state: 'accounts-rename-open', kind: 'route' },
+  { name: 'accounts, limit refusal shown', path: '/accounts', state: 'accounts-limit-refused', kind: 'route' },
+  { name: 'accounts, list request failed', path: '/accounts', state: 'accounts-list-failed', kind: 'route' },
   { name: 'transactions, capability true', path: '/transactions', state: 'alice', kind: 'route' },
   {
     name: 'scenarios, capability true (stubbed Pro manifest)',

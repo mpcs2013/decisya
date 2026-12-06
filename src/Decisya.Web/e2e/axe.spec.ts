@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { auditedPages, type AuditedPage } from './audited-pages';
 import { expect, test } from './fixtures';
+import { reachAccountsState } from './ledger-stubs';
 import { signIn } from './support';
 
 // NFR-40: axe with the five WCAG tags and no rule disabled, excluded or filtered, on every
@@ -62,6 +63,16 @@ async function reachState(page: Page, baseURL: string, audited: AuditedPage): Pr
       await page.getByRole('button', { name: 'Sign out' }).click();
       await expect(page.getByRole('alert')).toBeFocused();
       return;
+    case 'accounts-empty-owner':
+    case 'accounts-two-owner':
+    case 'accounts-two-member':
+    case 'accounts-form-errors':
+    case 'accounts-rename-open':
+    case 'accounts-limit-refused':
+    case 'accounts-list-failed':
+      // Stubbed API answers plus the interaction the state names (ledger-stubs.ts).
+      await reachAccountsState(page, baseURL, audited.state);
+      return;
     case 'alice':
       if (audited.kind === 'denied') {
         // The live plan may include a trial: stub the browser response so the route is denied.
@@ -92,7 +103,9 @@ for (const audited of auditedPages) {
     monitor.allowConsoleErrors =
       audited.state === 'alice-manifest-failed' ||
       audited.state === 'alice-logout-failed' ||
-      audited.state === 'me-rate-limited';
+      audited.state === 'me-rate-limited' ||
+      audited.state === 'accounts-limit-refused' ||
+      audited.state === 'accounts-list-failed';
 
     await reachState(page, baseURL, audited);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

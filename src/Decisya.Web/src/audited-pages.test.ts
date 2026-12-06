@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditedPages } from '../e2e/audited-pages';
+import { ACCOUNTS_STATES, auditedPages } from '../e2e/audited-pages';
 import { LEGAL_LANGUAGES, legalPages } from './legal/pages';
 import { routes } from './routes';
 
@@ -23,6 +23,26 @@ describe('the axe audited-page list', () => {
   it('has unique names', () => {
     const names = auditedPages.map((page) => page.name);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('the audited list covers the accounts screen in every state (#342, R-W14)', () => {
+  it('names seven distinct states', () => {
+    expect(ACCOUNTS_STATES).toHaveLength(7);
+    expect(new Set(ACCOUNTS_STATES).size).toBe(7);
+  });
+
+  it.each(ACCOUNTS_STATES)('audits /accounts in the state %s', (state) => {
+    expect(
+      auditedPages.some(
+        (page) => page.path === '/accounts' && page.kind === 'route' && page.state === state,
+      ),
+    ).toBe(true);
+  });
+
+  it('audits no other state of /accounts', () => {
+    const states = auditedPages.filter((page) => page.path === '/accounts').map((page) => page.state);
+    expect([...states].sort()).toEqual([...ACCOUNTS_STATES].sort());
   });
 });
 
