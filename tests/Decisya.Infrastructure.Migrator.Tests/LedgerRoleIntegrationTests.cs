@@ -156,7 +156,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task Decisya_ledger_holds_exactly_SELECT_INSERT_and_UPDATE_on_the_ledger_tables_and_the_same_after_a_second_RunAsync()
+    public async Task Decisya_ledger_holds_exactly_SELECT_INSERT_UPDATE_and_DELETE_on_accounts_only_and_the_same_after_a_second_RunAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provisioned = await ProvisionAsync(cancellationToken);
@@ -193,7 +193,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task Decisya_ledger_can_select_insert_and_update_but_cannot_delete_truncate_or_run_any_DDL()
+    public async Task Decisya_ledger_can_select_insert_and_update_but_cannot_delete_from_account_books_truncate_or_run_any_DDL()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provisioned = await ProvisionAsync(cancellationToken);
