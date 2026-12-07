@@ -14,7 +14,8 @@ Dates are provisional until the COND-03 re-plan (manifest).
   2. The account response gains one additive member for the warning (Story 1). Existing readers ignore it; the #342 contract lock (`SpaLedgerClientLockTests`, the SPA ledger client lock file) must be re-locked deliberately at G4. Announce to frontend-dev and G5.
   3. The ledger database role gains `DELETE` on the accounts table only (Story 3). This is a deliberate change of the least-privilege rule of NFR-84, which said "select, insert and update"; G2 and G3 own the grant.
   4. #394 (new balance from the Transactions page) depends on the opening-balance correction of Story 2. Announce the contract to #394 once G2 fixes it.
-- Existing accounts that already hold a date beyond the new limit stay as they are. The limit is checked only when a date is set (create, correction), never on rename, currency change or read.
+  5. #341's currency endpoint (`PUT …/currency`) can now refuse a restated opening date beyond the limit (`ledger.opening_date_too_far_ahead`), where it accepted any date before (G2 decision D9, Marco 2026-12-07, "Q2 A", see "Answered decisions" 6). Who relies on it: the #342 client, which never changes currency (out of its scope), so no screen is affected; the API contract tests of #341 for the currency change must keep passing for dates inside the limit. Announce to G5.
+- Existing accounts that already hold a date beyond the new limit stay as they are. The limit applies whenever a restated opening date differs from the stored one: always on a create, and on a correction and on a currency change only when the restated date differs from the stored date. A restated date equal to the stored one is never refused, and a rename or a read never checks the limit.
 
 ## What exists today that this builds on
 
@@ -127,10 +128,31 @@ Scenario: A valid setting at the bounds starts the server
   Given the date limit is set to the lowest and then to the highest value G2 allows
   Then the host starts and the boundary of Story 1 follows the setting
 
-Scenario: A future date already stored is never re-checked by other writes
+Scenario: A stored date beyond the limit is never re-checked by a rename or a read
   Given an account whose stored opening date is beyond the limit (made before this issue)
-  When the owner renames it or changes its currency
-  Then the write succeeds and the date is unchanged
+  When the owner renames it, or anyone reads or lists it
+  Then the write or read succeeds and the date is unchanged
+
+Scenario: A currency change that restates a date beyond the limit is refused
+  Given the server's date is 2026-12-07 and an account in "EUR" with no transaction, an opening balance dated 2026-12-01
+  When the owner changes its currency to "JPY", restates the opening balance as 5000 minor units and restates the opening date as 2027-06-06
+  Then the request is refused with the stable code "ledger.opening_date_too_far_ahead" and the limit as a number of days
+  And the account is still in "EUR" with its balance and date, and no audit record is written
+
+Scenario: A currency change that restates the unchanged stored date is accepted, even beyond the limit
+  Given an account in "EUR" with no transaction whose stored opening date is beyond the limit (made before this issue)
+  When the owner changes its currency to "JPY", restates the opening balance as 5000 minor units and restates the same stored opening date
+  Then the currency change succeeds, the date is unchanged and exactly one audit record is written
+
+Scenario: A currency change that restates a different date inside the limit is accepted
+  Given the server's date is 2026-12-07 and an account in "EUR" with no transaction
+  When the owner changes its currency to "JPY" and restates the opening date as 2027-01-06
+  Then the change succeeds and the response states 30 days ahead
+
+Scenario: A correction that restates the unchanged stored date beyond the limit is accepted
+  Given an account with no transaction whose stored opening date is beyond the limit (made before this issue)
+  When the owner restates a different opening balance and the same stored opening date
+  Then the correction succeeds and the date is unchanged
 ```
 
 ### Story 2: correct the opening date and balance while the account has no transactions (issue item 2; plan EP-02, supports #394)
@@ -566,6 +588,7 @@ No open question remains.
 3. **Wording.** Marco: "agree". Warning "The opening date is N days in the future." and "The opening date is 1 day in the future." for 1; refusal "The opening date can be at most L days in the future." with L from the server; the warning never needs a confirmation tick (A4).
 4. **Confirmation.** Marco: "agree, if no transactions exist in the account." A plain confirmation that names the account, says it has no transactions, says its opening balance and date go and that this cannot be undone; no typed name (Story 6). Deletion with transactions stays out of scope (EP-12).
 5. **The last account.** Marco: "as recommended". Deleting an account with no transactions is a normal owner write, even when it is the space's last account. This is a deliberate narrowing of EP-12#1 (`docs/intake/decisya-phase1.md:191`), which treats deleting the space's last ledger account like a wipe. It answers OQ-26 for the no-transaction case only. Reason: such an account holds only a name, a currency and an opening balance, so nothing a wipe would destroy is lost. Accounts that hold transactions keep the strict default of EP-12#1 (device-bound step-up, or a support case, restorable for its grace period) and are out of scope here. Follow-ups: Greenlight is told in the D-024 thread (Decisya's entry due 2026-12-21), so the next baseline carries the narrowing; G3 must weigh it. Risk: if Decisya later confirms the strict default for the last account in every case, a later issue must add the step-up for it.
+6. **The limit on a restated date (G2 decision D9, `docs/architecture/393-opening-date-correct-delete.md`).** Marco, 2026-12-07: "Q2 A" (his answer at G2). Recorded: the 180-day limit (the setting of decision 1) applies to a restated opening date on a create, on the correction and on the currency change (`PUT …/currency`), but on the last two only when the restated date differs from the stored one. A restated date equal to the stored one is accepted; a rename and a read never check the limit. This refines the earlier G1 sentence that said the limit is checked "never on rename, currency change or read". Reason: the currency change restates the opening balance and so could carry a new date past the limit; an unchanged date is not a new decision of the owner and must not block fixing a currency on an account saved before this issue. Risk accepted: #341's currency endpoint gains a new 400 (behaviour change 5). Scenarios: Story 1.
 
 **Decided already (cited, not open):** the audit record of a deletion keeps no account name, no amount and no date. EP-12#4 says it "holds no payee, note, amount or account name", #341 Story 7 and NFR-83 say the same for every ledger write, and A5 of #341 says refusals are not audited. The record keeps the account id as its subject (an opaque identifier that points at nothing after the deletion), the actor's id, the tenant, the time and the trace id. EP-12#4 also lists "how many records went": here that count is always 0, so the closed action alone states it; G2 decides whether a count column is worth adding now or left to EP-12.
 
