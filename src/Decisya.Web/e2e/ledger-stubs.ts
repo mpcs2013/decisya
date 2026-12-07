@@ -1,11 +1,19 @@
-import { expect, type Page, type Route } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 import type { WireAccount, WireAccountList } from '../src/api/ledger';
 import {
+  CORRECT_ACTION,
+  DELETE_ACTION,
+  FIELD_AMOUNT_NOT_A_NUMBER,
   FIELD_NAME_EMPTY,
+  HAS_TRANSACTIONS_SENTENCE,
   LIMIT_REACHED_SENTENCE,
+  MEMBER_STATEMENT,
   RENAME_ACTION,
+  SUBMIT_CORRECT,
   SUBMIT_CREATE,
+  futureDateWarning,
   limitRefusedText,
+  openingDateTooFarText,
   usageText,
 } from '../src/accounts/messages';
 import type { AuditedState } from './audited-pages';
@@ -27,6 +35,7 @@ export function account(overrides: Partial<WireAccount> = {}): WireAccount {
     openingDate: '2026-12-01',
     balance: { amountMinor: 125000, currency: 'EUR' },
     currencyLocked: false,
+    openingDateDaysAhead: null,
     ...overrides,
   };
 }
@@ -43,6 +52,16 @@ export function travel(): WireAccount {
     openingBalance: { amountMinor: 5000, currency: 'JPY' },
     balance: { amountMinor: 5000, currency: 'JPY' },
   });
+}
+
+/** An account whose opening date is 12 days ahead, as the server would say it. */
+export function aheadEveryday(): WireAccount {
+  return account({ openingDate: '2026-12-19', openingDateDaysAhead: 12 });
+}
+
+/** An account whose opening date is 1 day ahead (the singular text). */
+export function aheadTravel(): WireAccount {
+  return { ...travel(), openingDate: '2026-12-08', openingDateDaysAhead: 1 };
 }
 
 export function accountList(accounts: readonly WireAccount[], limit: number | null = 2): WireAccountList {
@@ -63,9 +82,23 @@ export interface LedgerStub {
   postOutcome: ((body: unknown) => Outcome | Promise<Outcome>) | null;
   /** When set, decides every PUT of a name. */
   putOutcome: ((id: string, body: unknown) => Outcome) | null;
+  /** When set, decides every PUT of an opening balance; the default applies the correction. */
+  correctOutcome: ((id: string, body: unknown) => Outcome | Promise<Outcome>) | null;
+  /** When set, decides every DELETE of an account; the default removes it and answers 204. */
+  deleteOutcome: ((id: string) => Outcome | 'abort' | Promise<Outcome | 'abort'>) | null;
   readonly posts: unknown[];
   readonly puts: { readonly id: string; readonly body: unknown }[];
+  /** Every PUT of an opening balance, with the request's headers. */
+  readonly corrections: { readonly id: string; readonly body: unknown; readonly xsrf: boolean }[];
+  /** Every DELETE of an account, with whether it carried a body or a content type. */
+  readonly deletes: { readonly id: string; readonly xsrf: boolean; readonly hadBody: boolean }[];
   listCount: number;
+}
+
+/** Whether the browser sent the antiforgery header (its value is never read or kept). */
+export async function hasXsrfHeader(request: Request): Promise<boolean> {
+  const value = (await request.allHeaders())['x-xsrf-token'];
+  return value !== undefined && value !== '';
 }
 
 function contentTypeOf(status: number): string {
@@ -73,6 +106,10 @@ function contentTypeOf(status: number): string {
 }
 
 async function fulfil(route: Route, outcome: Outcome): Promise<void> {
+  if (outcome.status === 204) {
+    await route.fulfill({ status: 204 });
+    return;
+  }
   await route.fulfill({
     status: outcome.status,
     contentType: contentTypeOf(outcome.status),
@@ -100,6 +137,7 @@ function accountFromRequest(body: unknown): WireAccount {
     openingDate: request.openingDate ?? null,
     balance: opening,
     currencyLocked: false,
+    openingDateDaysAhead: null,
   };
 }
 
@@ -113,8 +151,12 @@ export async function stubLedger(
     listOutcome: null,
     postOutcome: null,
     putOutcome: null,
+    correctOutcome: null,
+    deleteOutcome: null,
     posts: [],
     puts: [],
+    corrections: [],
+    deletes: [],
     listCount: 0,
   };
 
@@ -163,6 +205,67 @@ export async function stubLedger(
     const renamed = { ...current, name: body.name.trim() };
     stub.accounts[index] = renamed;
     await fulfil(route, { status: 200, body: renamed });
+  });
+
+  await page.route('**/api/ledger/accounts/*/opening-balance', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const id = url.pathname.split('/').at(-2) ?? '';
+    const body = request.postDataJSON() as {
+      openingBalance: { amountMinor: number; currency: string } | null;
+      openingDate: string | null;
+    };
+    stub.corrections.push({ id, body, xsrf: await hasXsrfHeader(request) });
+    if (stub.correctOutcome !== null) {
+      await fulfil(route, await stub.correctOutcome(id, body));
+      return;
+    }
+    const index = stub.accounts.findIndex((candidate) => candidate.id === id);
+    const current = stub.accounts[index];
+    if (current === undefined) {
+      await fulfil(route, { status: 404, body: { status: 404, title: 'Not Found', traceId: 'x' } });
+      return;
+    }
+    const opening = body.openingBalance ?? { amountMinor: 0, currency: current.currency };
+    const corrected: WireAccount = {
+      ...current,
+      openingBalance: opening,
+      openingDate: body.openingDate,
+      balance: opening,
+    };
+    stub.accounts[index] = corrected;
+    await fulfil(route, { status: 200, body: corrected });
+  });
+
+  await page.route('**/api/ledger/accounts/*', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    const id = new URL(request.url()).pathname.split('/').at(-1) ?? '';
+    const headers = await request.allHeaders();
+    stub.deletes.push({
+      id,
+      xsrf: await hasXsrfHeader(request),
+      hadBody: request.postData() !== null || headers['content-type'] !== undefined,
+    });
+    if (stub.deleteOutcome !== null) {
+      const outcome = await stub.deleteOutcome(id);
+      if (outcome === 'abort') {
+        await route.abort('failed');
+        return;
+      }
+      await fulfil(route, outcome);
+      return;
+    }
+    const index = stub.accounts.findIndex((candidate) => candidate.id === id);
+    if (index < 0) {
+      await fulfil(route, { status: 404, body: { status: 404, title: 'Not Found', traceId: 'x' } });
+      return;
+    }
+    stub.accounts.splice(index, 1);
+    await fulfil(route, { status: 204, body: null });
   });
 
   return stub;
@@ -249,7 +352,71 @@ export async function reachAccountsState(
       await stubRole(page, 'member');
       await openAccounts(page, baseURL);
       await expect(body.getByText(usageText(2, 2))).toBeVisible();
-      await expect(body.getByText('Only the owner of this space can add or rename accounts.')).toBeVisible();
+      await expect(body.getByText(MEMBER_STATEMENT)).toBeVisible();
+      return;
+    }
+    case 'accounts-future-warning-owner': {
+      await stubLedger(page, { accounts: [aheadEveryday(), aheadTravel()] });
+      await stubRole(page, 'owner');
+      await openAccounts(page, baseURL);
+      await expect(body.getByText(futureDateWarning(12))).toBeVisible();
+      await expect(body.getByText(futureDateWarning(1))).toBeVisible();
+      await expect(page.getByRole('button', { name: `${CORRECT_ACTION} of Everyday`, exact: true })).toBeVisible();
+      return;
+    }
+    case 'accounts-correct-open': {
+      await stubLedger(page, { accounts: [everyday(), travel()] });
+      await stubRole(page, 'owner');
+      await openAccounts(page, baseURL);
+      await page.getByRole('button', { name: `${CORRECT_ACTION} of Everyday`, exact: true }).click();
+      await expect(page.getByLabel('New opening balance for Everyday', { exact: true })).toBeFocused();
+      await expect(page.getByLabel('New opening date for Everyday', { exact: true })).toHaveValue('2026-12-01');
+      return;
+    }
+    case 'accounts-correct-errors': {
+      const stub = await stubLedger(page, { accounts: [everyday(), travel()] });
+      await stubRole(page, 'owner');
+      await openAccounts(page, baseURL);
+      await page.getByRole('button', { name: `${CORRECT_ACTION} of Everyday`, exact: true }).click();
+      const balance = page.getByLabel('New opening balance for Everyday', { exact: true });
+      await balance.fill('abc');
+      await page.getByRole('button', { name: SUBMIT_CORRECT, exact: true }).click();
+      await expect(body.getByText(FIELD_AMOUNT_NOT_A_NUMBER)).toBeVisible();
+      // Then the server's date refusal, shown next to the date field with the server's number.
+      stub.correctOutcome = () => ({
+        status: 400,
+        body: { status: 400, title: 'x', traceId: 'x', code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 45 },
+      });
+      await balance.fill('980.00');
+      await page.getByLabel('New opening date for Everyday', { exact: true }).fill('2031-01-01');
+      await page.getByRole('button', { name: SUBMIT_CORRECT, exact: true }).click();
+      await expect(body.getByText(openingDateTooFarText(45))).toBeVisible();
+      await expect(page.getByLabel('New opening date for Everyday', { exact: true })).toBeFocused();
+      return;
+    }
+    case 'accounts-delete-confirm-open': {
+      await stubLedger(page, { accounts: [everyday(), travel()] });
+      await stubRole(page, 'owner');
+      await openAccounts(page, baseURL);
+      await page.getByRole('button', { name: `${DELETE_ACTION} Everyday`, exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Delete Everyday?' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+      return;
+    }
+    case 'accounts-has-transactions-owner': {
+      await stubLedger(page, { accounts: [account({ currencyLocked: true }), travel()] });
+      await stubRole(page, 'owner');
+      await openAccounts(page, baseURL);
+      await expect(body.getByText(HAS_TRANSACTIONS_SENTENCE)).toBeVisible();
+      await expect(page.getByRole('button', { name: `${DELETE_ACTION} Everyday`, exact: true })).toHaveCount(0);
+      return;
+    }
+    case 'accounts-two-member-warning': {
+      await stubLedger(page, { accounts: [aheadEveryday(), aheadTravel()] });
+      await stubRole(page, 'member');
+      await openAccounts(page, baseURL);
+      await expect(body.getByText(futureDateWarning(12))).toBeVisible();
+      await expect(body.getByText(MEMBER_STATEMENT)).toBeVisible();
       return;
     }
     case 'accounts-form-errors': {

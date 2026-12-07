@@ -1,9 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import type { BrowserContext, Page, Request as PwRequest } from '@playwright/test';
 import {
+  CANCEL_CORRECT,
+  CANCEL_DELETE,
   CANCEL_RENAME,
+  CONFIRM_DELETE,
+  CORRECT_ACTION,
+  CORRECT_FAILED,
+  CORRECT_HAS_TRANSACTIONS,
+  CORRECT_INVALID,
+  CORRECT_UNCHANGED,
   CREATE_FAILED,
   CREATE_INVALID,
+  DELETE_ACTION,
+  DELETE_CONFIRM_BODY,
+  DELETE_FAILED,
+  DELETE_HAS_TRANSACTIONS,
   EMPTY_LIST,
   FIELD_AMOUNT_NEEDED,
   FIELD_AMOUNT_NOT_A_NUMBER,
@@ -13,6 +25,8 @@ import {
   FIELD_DATE_NEEDED,
   FIELD_NAME_EMPTY,
   FIELD_NAME_TOO_LONG,
+  HAS_TRANSACTIONS_SENTENCE,
+  HEADING_LIST,
   HINT_BALANCE,
   HINT_CURRENCY,
   HINT_DATE,
@@ -20,15 +34,20 @@ import {
   LIST_FAILED,
   LIST_FORBIDDEN,
   MEMBER_STATEMENT,
+  OPENING_DATE_TOO_FAR_UNNAMED,
   RENAME_ACTION,
   RENAME_INVALID,
   RENAME_NOT_FOUND,
   SESSION_ENDED,
+  SUBMIT_CORRECT,
   SUBMIT_CREATE,
   SUBMIT_RENAME,
   WRITE_FORBIDDEN,
   decimalsText,
+  deletedText,
+  futureDateWarning,
   limitRefusedText,
+  openingDateTooFarText,
   usageText,
 } from '../src/accounts/messages';
 import { TOO_MANY_REQUESTS_MESSAGE } from '../src/api/bff';
@@ -36,7 +55,10 @@ import type { WireAccount } from '../src/api/ledger';
 import {
   choosePath,
   compareFacts,
+  deletableNames,
+  deletesOutsideRun,
   expectedCreates,
+  foreignNames,
   pathReport,
   type JourneyFact,
 } from './accounts-journey';
@@ -45,7 +67,11 @@ import { expect, test } from './fixtures';
 import { isAllowed, readAllowlist } from './legal-data';
 import {
   account,
+  aheadEveryday,
+  aheadTravel,
   everyday,
+  ID_EVERYDAY,
+  ID_TRAVEL,
   openAccounts,
   reachAccountsState,
   stubCapabilities,
@@ -68,6 +94,8 @@ import {
 
 const LEDGER_PATH = '/api/ledger/accounts';
 const PUT_NAME_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}\/name$/;
+const PUT_OPENING_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}\/opening-balance$/;
+const DELETE_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}$/;
 
 function requireBase(baseURL: string | undefined): string {
   if (baseURL === undefined) {
@@ -84,6 +112,12 @@ function isPostRequest(request: PwRequest): boolean {
 }
 function isPutRequest(request: PwRequest): boolean {
   return PUT_NAME_PATH.test(new URL(request.url()).pathname) && request.method() === 'PUT';
+}
+function isCorrectRequest(request: PwRequest): boolean {
+  return PUT_OPENING_PATH.test(new URL(request.url()).pathname) && request.method() === 'PUT';
+}
+function isDeleteRequest(request: PwRequest): boolean {
+  return DELETE_PATH.test(new URL(request.url()).pathname) && request.method() === 'DELETE';
 }
 
 function heading(page: Page, name: string): ReturnType<Page['getByRole']> {
@@ -122,11 +156,49 @@ async function fillCreate(page: Page, spec: CreateSpec): Promise<void> {
   await dateField(page).fill(spec.date ?? '');
 }
 
-async function submitCreate(page: Page): Promise<{ request: PwRequest; status: number }> {
+/** The request, its status and, for a 201, the id of the account the answer carries. */
+async function submitCreate(page: Page): Promise<{ request: PwRequest; status: number; id: string | null }> {
   const requested = page.waitForRequest(isPostRequest);
   const responded = page.waitForResponse((response) => isPostRequest(response.request()));
   await submitButton(page).click();
-  return { request: await requested, status: (await responded).status() };
+  const response = await responded;
+  const status = response.status();
+  const id = status === 201 ? ((await response.json()) as { id: string }).id : null;
+  return { request: await requested, status, id };
+}
+
+function correctButton(page: Page, name: string): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: `${CORRECT_ACTION} of ${name}`, exact: true });
+}
+function deleteButton(page: Page, name: string): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: `${DELETE_ACTION} ${name}`, exact: true });
+}
+function renameButton(page: Page, name: string): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: `${RENAME_ACTION} ${name}`, exact: true });
+}
+function correctBalanceField(page: Page, name: string): ReturnType<Page['getByLabel']> {
+  return page.getByLabel(`New opening balance for ${name}`, { exact: true });
+}
+function correctDateField(page: Page, name: string): ReturnType<Page['getByLabel']> {
+  return page.getByLabel(`New opening date for ${name}`, { exact: true });
+}
+function saveCorrection(page: Page): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: SUBMIT_CORRECT, exact: true });
+}
+function confirmDelete(page: Page): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: CONFIRM_DELETE, exact: true });
+}
+function cancelDelete(page: Page): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: CANCEL_DELETE, exact: true });
+}
+function deleteDialog(page: Page, name: string): ReturnType<Page['getByRole']> {
+  return page.getByRole('dialog', { name: `Delete ${name}?`, exact: true });
+}
+function statusRegion(page: Page): ReturnType<Page['locator']> {
+  return page.locator('.status-message');
+}
+function listHeading(page: Page): ReturnType<Page['getByRole']> {
+  return page.getByRole('heading', { level: 2, name: HEADING_LIST, exact: true });
 }
 
 async function hasXsrfHeader(request: PwRequest): Promise<boolean> {
@@ -223,7 +295,19 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
   const token = randomBytes(4).toString('hex');
   const canary = `Canary-${token}`;
   const createdNames: string[] = [];
+  // Only what this run created, found by its own 201 answers; the only accounts it may delete (S393-01).
+  const ownAccounts: { id: string; name: string; currency: string }[] = [];
+  const everCreatedIds: string[] = [];
+  const observedDeletes: string[] = [];
+  let observedCorrections = 0;
   let observed201 = 0;
+  page.on('request', (request) => {
+    if (isDeleteRequest(request)) {
+      observedDeletes.push(new URL(request.url()).pathname);
+    } else if (isCorrectRequest(request)) {
+      observedCorrections += 1;
+    }
+  });
 
   await signIn(page, base, owner);
   const start = await readUsage(page);
@@ -262,13 +346,14 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
       { name: `Journey EUR ${token}`, currency: 'EUR', balance: '1250.00', date: '2026-12-01', minor: 125000, shown: '1,250.00 EUR' },
       { name: `Journey JPY ${token}`, currency: 'JPY', balance: '5000', date: '2026-12-01', minor: 5000, shown: '5,000 JPY' },
     ] as const;
-    const toCreate = expectedCreates(path, start.used ?? 0, limit);
+    // The create into the place a deletion frees comes later, so it is not part of this step.
+    const toCreate = path === 'at-limit' ? 0 : expectedCreates(path, start.used ?? 0, limit) - 1;
     let used = start.used ?? 0;
     for (let index = 0; index < toCreate; index += 1) {
       const template = specs[index % 2] ?? specs[0];
       const name = index < 2 ? template.name : `${template.name} ${String(index)}`;
       await fillCreate(page, { name, currency: template.currency, balance: template.balance, date: template.date });
-      const { request, status } = await submitCreate(page);
+      const { request, status, id } = await submitCreate(page);
       expect(request.postDataJSON() as unknown).toEqual({
         name,
         currency: template.currency,
@@ -278,9 +363,14 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
       expect(String(request.postData())).toContain(`"amountMinor":${String(template.minor)},`);
       expect(await hasXsrfHeader(request), 'the create carries X-XSRF-TOKEN').toBe(true);
       expect(status).toBe(201);
+      expect(id, 'the 201 answer carries the id of the new account').not.toBeNull();
       observed201 += 1;
       used += 1;
       createdNames.push(name);
+      if (id !== null) {
+        ownAccounts.push({ id, name, currency: template.currency });
+        everCreatedIds.push(id);
+      }
       await expect(heading(page, name)).toBeFocused();
       await expect(itemOf(page, name)).toContainText(template.shown);
       await expect(limitUse).toHaveText(usageText(used, limit));
@@ -292,7 +382,7 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
       prove('create-request-exact');
       prove('create-listed');
     }
-    expect(observed201, 'the 201 answers observed').toBe(expectedCreates(path, start.used ?? 0, limit));
+    expect(observed201, 'the 201 answers observed so far').toBe(toCreate);
   });
 
   await test.step('the account beyond the limit is refused with the real 409', async () => {
@@ -313,8 +403,13 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
     prove('limit-message');
   });
 
-  const original = ((await page.locator('.account h3').first().textContent()) ?? '').trim();
-  expect(original, 'the first listed account has a name').not.toBe('');
+  // The rename targets an account of this run (full, topped-up) so Marco's own is never touched. At
+  // the limit the run has none of its own: the first listed one is renamed and restored at the end.
+  const original =
+    path === 'at-limit'
+      ? ((await page.locator('.account h3').first().textContent()) ?? '').trim()
+      : (ownAccounts[0]?.name ?? '');
+  expect(original, 'the account the rename targets has a name').not.toBe('');
 
   async function renameFirst(from: string, to: string): Promise<{ request: PwRequest; status: number }> {
     await page.getByRole('button', { name: `${RENAME_ACTION} ${from}`, exact: true }).click();
@@ -333,6 +428,10 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
     expect(await hasXsrfHeader(request), 'the rename carries X-XSRF-TOKEN').toBe(true);
     expect(status).toBe(200);
     prove('rename-put-200');
+    const renamed = ownAccounts[0];
+    if (path !== 'at-limit' && renamed !== undefined) {
+      renamed.name = canary;
+    }
     await expect(heading(page, canary)).toBeVisible();
     prove('rename-listed');
     await expect(page.getByRole('button', { name: `${RENAME_ACTION} ${canary}`, exact: true })).toBeFocused();
@@ -402,8 +501,160 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
     }
   });
 
-  await test.step('restore the original name', async () => {
+  await test.step('a cancelled correction changes nothing', async () => {
+    await correctButton(page, canary).click();
+    await expect(correctBalanceField(page, canary)).toBeFocused();
+    const before = observedCorrections;
+    await page.keyboard.press('Escape');
+    await expect(correctBalanceField(page, canary)).toHaveCount(0);
+    await expect(correctButton(page, canary)).toBeFocused();
+    expect(observedCorrections, 'no PUT of an opening balance was sent').toBe(before);
+    prove('correct-cancelled');
+  });
+
+  await test.step('a cancelled delete changes nothing', async () => {
+    await deleteButton(page, canary).click();
+    await expect(deleteDialog(page, canary)).toBeVisible();
+    await expect(cancelDelete(page)).toBeFocused();
+    await expect(confirmDelete(page)).not.toBeFocused();
+    const before = observedDeletes.length;
+    await cancelDelete(page).click();
+    await expect(deleteDialog(page, canary)).toHaveCount(0);
+    await expect(deleteButton(page, canary)).toBeFocused();
+    await expect(heading(page, canary)).toBeVisible();
+    expect(observedDeletes.length, 'no DELETE was sent').toBe(before);
+    prove('delete-cancelled');
+  });
+
+  /** Opens the confirmation by the control's exact name, confirms, and returns what the browser sent. */
+  async function deleteConfirmed(name: string): Promise<{ request: PwRequest; status: number }> {
+    await deleteButton(page, name).click();
+    await expect(deleteDialog(page, name)).toBeVisible();
+    await expect(page.getByText(DELETE_CONFIRM_BODY)).toBeVisible();
+    await expect(cancelDelete(page)).toBeFocused();
+    const requested = page.waitForRequest(isDeleteRequest);
+    const responded = page.waitForResponse((response) => isDeleteRequest(response.request()));
+    await confirmDelete(page).click();
+    return { request: await requested, status: (await responded).status() };
+  }
+
+  await test.step('correct the last account of this run to a date about 30 days ahead', async () => {
+    if (path === 'at-limit') {
+      return;
+    }
+    const target = ownAccounts.at(-1);
+    if (target === undefined) {
+      throw new Error('The journey has no account of its own to correct.');
+    }
+    // The test's own clock, in test code only: the page never computes a date.
+    const ahead = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const [typed, minor, shown] = target.currency === 'JPY' ? (['5100', 5100, '5,100 JPY'] as const) : (['1300.00', 130000, '1,300.00 EUR'] as const);
+    await correctButton(page, target.name).click();
+    await expect(correctBalanceField(page, target.name)).toBeFocused();
+    await correctBalanceField(page, target.name).fill(typed);
+    await correctDateField(page, target.name).fill(ahead);
+    const requested = page.waitForRequest(isCorrectRequest);
+    const responded = page.waitForResponse((response) => isCorrectRequest(response.request()));
+    await saveCorrection(page).click();
+    const request = await requested;
+    const response = await responded;
+    expect(request.postDataJSON() as unknown).toEqual({
+      openingBalance: { amountMinor: minor, currency: target.currency },
+      openingDate: ahead,
+    });
+    expect(String(request.postData())).toContain(`"amountMinor":${String(minor)},`);
+    expect(new URL(request.url()).pathname).toBe(`/api/ledger/accounts/${target.id}/opening-balance`);
+    expect(await hasXsrfHeader(request), 'the correction carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(200);
+    prove('correct-put-200');
+    const answer = (await response.json()) as { id: string; openingDateDaysAhead: number | null };
+    expect(answer.id).toBe(target.id);
+    const daysAhead = answer.openingDateDaysAhead ?? -1;
+    expect(daysAhead, 'about 30 days: exact boundaries are proved in stubs and server tests').toBeGreaterThanOrEqual(29);
+    expect(daysAhead).toBeLessThanOrEqual(31);
+    await expect(itemOf(page, target.name)).toContainText(shown);
+    prove('correct-listed');
+    // The page shows the server's count, in the list and once in the polite region.
+    await expect(itemOf(page, target.name)).toContainText(futureDateWarning(daysAhead));
+    await expect(statusRegion(page)).toHaveText(futureDateWarning(daysAhead));
+    await expect(correctButton(page, target.name)).toBeFocused();
+    prove('future-warning');
+  });
+
+  await test.step('delete one account of this run at the limit', async () => {
+    if (path === 'at-limit') {
+      return;
+    }
+    const target = ownAccounts.at(-1);
+    if (target === undefined) {
+      throw new Error('The journey has no account of its own to delete.');
+    }
+    await expect(limitUse).toHaveText(usageText(limit, limit));
+    const { request, status } = await deleteConfirmed(target.name);
+    expect(new URL(request.url()).pathname).toBe(`/api/ledger/accounts/${target.id}`);
+    expect(await hasXsrfHeader(request), 'the delete carries X-XSRF-TOKEN').toBe(true);
+    expect(request.postData(), 'a delete sends no body').toBeNull();
+    expect(status).toBe(204);
+    prove('delete-204');
+    ownAccounts.pop();
+    await expect(heading(page, target.name)).toHaveCount(0);
+    await expect(limitUse).toHaveText(usageText(limit - 1, limit));
+    await expect(page.getByText(LIMIT_REACHED_SENTENCE)).toHaveCount(0);
+    await expect(listHeading(page)).toBeFocused();
+    await expect(statusRegion(page)).toHaveText(deletedText(target.name));
+  });
+
+  await test.step('the freed place takes a new account', async () => {
+    if (path === 'at-limit') {
+      return;
+    }
+    const name = `Journey Again ${token}`;
+    await fillCreate(page, { name, currency: 'EUR' });
+    const { status, id } = await submitCreate(page);
+    expect(status).toBe(201);
+    expect(id).not.toBeNull();
+    observed201 += 1;
+    createdNames.push(name);
+    if (id !== null) {
+      ownAccounts.push({ id, name, currency: 'EUR' });
+      everCreatedIds.push(id);
+    }
+    await expect(heading(page, name)).toBeFocused();
+    await expect(limitUse).toHaveText(usageText(limit, limit));
+    prove('freed-place-used');
+  });
+
+  await test.step('delete every account of this run, and nothing else', async () => {
+    if (path === 'at-limit') {
+      return;
+    }
+    const listed = (await page.locator('.account h3').allTextContents()).map((text) => text.trim());
+    const ownNames = ownAccounts.map((own) => own.name);
     if (path === 'full') {
+      // A fresh space holds only this run's accounts: any other name fails the run, it is never deleted.
+      expect(foreignNames(ownNames, listed), 'names of this space that this run did not create').toEqual([]);
+    }
+    const names = deletableNames(ownNames, listed);
+    expect(names.length, 'every account of this run is listed').toBe(ownAccounts.length);
+    for (const name of names) {
+      const { request, status } = await deleteConfirmed(name);
+      const own = ownAccounts.find((candidate) => candidate.name === name);
+      expect(new URL(request.url()).pathname).toBe(`/api/ledger/accounts/${own?.id ?? 'unknown'}`);
+      expect(status).toBe(204);
+      await expect(heading(page, name)).toHaveCount(0);
+    }
+    ownAccounts.length = 0;
+    const kept = path === 'full' ? 0 : (start.used ?? 0);
+    if (path === 'full') {
+      await expect(page.getByText(EMPTY_LIST)).toBeVisible();
+    }
+    await expect(page.locator('.account')).toHaveCount(kept);
+    await expect(limitUse).toHaveText(usageText(kept, limit));
+    prove('journey-accounts-removed');
+  });
+
+  await test.step('restore the original name', async () => {
+    if (path !== 'at-limit') {
       return;
     }
     const { request, status } = await renameFirst(canary, original);
@@ -412,6 +663,14 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
     await expect(heading(page, original)).toBeVisible();
     prove('rename-restored');
   });
+
+  // Only accounts this run created were deleted, found by the ids of its own 201 answers (S393-01).
+  expect(deletesOutsideRun(everCreatedIds, observedDeletes), 'DELETE addresses of accounts this run did not create').toEqual([]);
+  if (path === 'at-limit') {
+    expect(observedDeletes, 'the at-limit path sends no DELETE').toEqual([]);
+    expect(observedCorrections, 'the at-limit path sends no PUT of an opening balance').toBe(0);
+  }
+  expect(observed201, 'the 201 answers observed').toBe(expectedCreates(path, start.used ?? 0, limit));
 
   const { missing, extra } = compareFacts(path, proved);
   expect({ missing, extra }, `facts proved on the ${path} path`).toEqual({ missing: [], extra: [] });
@@ -914,12 +1173,12 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
     });
   }
 
-  test('the tab order is skip link, header, navigation, rename controls, the four fields, submit', async ({ page, baseURL }) => {
+  test('the tab order is skip link, header, navigation, each account\'s three controls, the four fields, submit', async ({ page, baseURL }) => {
     await openStubbed(page, baseURL, { accounts: [everyday(), travel()], limit: 5 });
     await expect(page.getByRole('button', { name: 'Rename Everyday', exact: true })).toBeVisible();
     await expect(submitButton(page)).toBeVisible();
     const stops: { label: string; outlined: boolean }[] = [];
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < 16; index += 1) {
       await page.keyboard.press('Tab');
       stops.push(await activeStop(page));
     }
@@ -930,7 +1189,11 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
       'Accounts',
       'Transactions',
       'Rename Everyday',
+      'Correct opening balance of Everyday',
+      'Delete Everyday',
       'Rename Travel',
+      'Correct opening balance of Travel',
+      'Delete Travel',
       'Name',
       'Currency',
       'Opening balance',
@@ -981,6 +1244,752 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
     await expect(page.getByLabel('New name for Everyday', { exact: true })).toBeVisible();
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBeLessThanOrEqual(320);
+  });
+});
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// ---------------------------------------------------------------------------------------------
+// #393: the future-date warning, the correction form and the delete confirmation. Stubbed answers.
+// ---------------------------------------------------------------------------------------------
+
+test.describe('the future-date warning (#393 Story 4)', () => {
+  test('owner and member see the count the server sent, as text, singular and plural, and none for a past date', async ({ page, baseURL }) => {
+    const past = account({ id: '00000000-0000-4000-8000-0000000000c1', name: 'Past' });
+    await openStubbed(page, baseURL, { accounts: [aheadEveryday(), aheadTravel(), past], limit: 5 });
+    await expect(itemOf(page, 'Everyday')).toContainText(futureDateWarning(12));
+    await expect(itemOf(page, 'Travel')).toContainText('The opening date is 1 day in the future.');
+    await expect(itemOf(page, 'Past')).not.toContainText('in the future');
+    // The list text is static: nothing is announced on load.
+    await expect(statusRegion(page)).toHaveText('');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('a member sees the same warning and no control', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [aheadEveryday(), aheadTravel()], role: 'member' });
+    await expect(itemOf(page, 'Everyday')).toContainText(futureDateWarning(12));
+    await expect(itemOf(page, 'Travel')).toContainText(futureDateWarning(1));
+    await expect(page.getByText(MEMBER_STATEMENT)).toBeVisible();
+    await expect(page.locator('main button')).toHaveCount(0);
+  });
+
+  test('a browser clock moved far away changes nothing: the page shows the server count', async ({ page, baseURL }) => {
+    await stubCapabilities(page);
+    await stubLedger(page, { accounts: [aheadEveryday()] });
+    await stubRole(page, 'owner');
+    await signIn(page, requireBase(baseURL), 'dev-alice');
+    await page.clock.setFixedTime(new Date('2031-06-01T12:00:00Z'));
+    await page.goto('/accounts');
+    await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
+    expect(await page.evaluate(() => new Date().getFullYear())).toBe(2031);
+    await expect(itemOf(page, 'Everyday')).toContainText(futureDateWarning(12));
+  });
+
+  test('a saved future date is announced once in the polite region and the next write empties it', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, {
+      limit: 5,
+      prepare: (prepared) => {
+        prepared.postOutcome = () => {
+          const made = account({
+            id: '00000000-0000-4000-8000-0000000000d1',
+            name: 'Ahead',
+            openingDate: '2027-01-06',
+            openingDateDaysAhead: 30,
+          });
+          prepared.accounts.push(made);
+          return { status: 201, body: made };
+        };
+      },
+    });
+    await fillCreate(page, { name: 'Ahead', currency: 'EUR', balance: '10.00', date: '2027-01-06' });
+    const { status } = await submitCreate(page);
+    expect(status).toBe(201);
+    await expect(heading(page, 'Ahead')).toBeFocused();
+    await expect(itemOf(page, 'Ahead')).toContainText(futureDateWarning(30));
+    await expect(page.locator('.status-message[role="status"]')).toHaveText(futureDateWarning(30));
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    // A write starts: the region is emptied, and a rename announces nothing.
+    await renameButton(page, 'Ahead').click();
+    await page.getByLabel('New name for Ahead', { exact: true }).fill('Ahead 2');
+    await page.getByRole('button', { name: SUBMIT_RENAME, exact: true }).click();
+    await expect(heading(page, 'Ahead 2')).toBeVisible();
+    await expect(statusRegion(page)).toHaveText('');
+    expect(stub.puts).toHaveLength(1);
+  });
+
+  test('a date beyond the limit is refused next to the field with the number of the server', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    const stub = await openStubbed(page, baseURL, {
+      limit: 5,
+      prepare: (prepared) => {
+        prepared.postOutcome = () =>
+          problem(400, { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 45, detail: 'SECRET DETAIL' });
+      },
+    });
+    await fillCreate(page, { name: 'Far', currency: 'EUR', balance: '10.00', date: '2031-01-01' });
+    await submitButton(page).click();
+    const message = openingDateTooFarText(45);
+    await expect(page.locator('.field-error').filter({ hasText: message })).toBeVisible();
+    await expect(page.locator('.field-error')).toContainText('at most 45 days');
+    await expect(dateField(page)).toHaveAttribute('aria-invalid', 'true');
+    await expect(dateField(page)).toHaveAccessibleDescription(new RegExp(escapeRegExp(message)));
+    await expect(dateField(page)).toBeFocused();
+    await expect(nameField(page)).toHaveValue('Far');
+    await expect(balanceField(page)).toHaveValue('10.00');
+    await expect(dateField(page)).toHaveValue('2031-01-01');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+    expect(stub.posts).toHaveLength(1);
+  });
+
+  test('a refusal without a usable number uses the fixed text, and the account limit member is never read as days', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    await openStubbed(page, baseURL, {
+      limit: 5,
+      prepare: (prepared) => {
+        prepared.postOutcome = () => problem(400, { code: 'ledger.opening_date_too_far_ahead', limit: 9 });
+      },
+    });
+    await fillCreate(page, { name: 'Far', currency: 'EUR', balance: '10.00', date: '2031-01-01' });
+    await submitButton(page).click();
+    await expect(page.locator('.field-error')).toHaveText(OPENING_DATE_TOO_FAR_UNNAMED);
+    await expect(dateField(page)).toBeFocused();
+  });
+
+  test('another 400 on create keeps the fixed message of #342', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    await openStubbed(page, baseURL, {
+      limit: 5,
+      prepare: (prepared) => {
+        prepared.postOutcome = () => problem(400, { code: 'ledger.opening_pair_invalid', maxDaysAhead: 45 });
+      },
+    });
+    await fillCreate(page, { name: 'Trip', currency: 'EUR', balance: '10.00', date: '2026-12-01' });
+    await submitButton(page).click();
+    await expect(page.getByRole('alert')).toHaveText(CREATE_INVALID);
+    await expect(page.locator('.field-error')).toHaveCount(0);
+  });
+});
+
+test.describe('correcting the opening balance (#393 Stories 5 and 8)', () => {
+  test('a form opens with the stored values in the currency notation, focus on the balance, the currency as text', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await correctButton(page, 'Everyday').click();
+    await expect(correctBalanceField(page, 'Everyday')).toBeFocused();
+    await expect(correctBalanceField(page, 'Everyday')).toHaveValue('1000.00');
+    await expect(correctDateField(page, 'Everyday')).toHaveValue('2026-12-01');
+    await expect(itemOf(page, 'Everyday').locator('.correct-form')).toContainText('Currency: EUR');
+    await expect(page.locator('.correct-form input, .correct-form select')).toHaveCount(2);
+    await correctButton(page, 'Travel').click();
+    await expect(correctBalanceField(page, 'Travel')).toHaveValue('5000');
+    await expect(correctBalanceField(page, 'Everyday')).toHaveCount(0);
+  });
+
+  test('an account with no opening date opens with both fields empty', async ({ page, baseURL }) => {
+    const bare = account({ openingDate: null, openingBalance: { amountMinor: 0, currency: 'EUR' } });
+    await openStubbed(page, baseURL, { accounts: [bare] });
+    await correctButton(page, 'Everyday').click();
+    await expect(correctBalanceField(page, 'Everyday')).toHaveValue('');
+    await expect(correctDateField(page, 'Everyday')).toHaveValue('');
+  });
+
+  test('a save sends both members with the header, shows the new balance and returns focus to the control', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    await correctDateField(page, 'Everyday').fill('2026-11-15');
+    const requested = page.waitForRequest(isCorrectRequest);
+    await saveCorrection(page).click();
+    const request = await requested;
+    expect(request.method()).toBe('PUT');
+    expect(new URL(request.url()).pathname).toBe(`/api/ledger/accounts/${ID_EVERYDAY}/opening-balance`);
+    expect(request.postDataJSON() as unknown).toEqual({
+      openingBalance: { amountMinor: 98000, currency: 'EUR' },
+      openingDate: '2026-11-15',
+    });
+    expect(String(request.postData())).toContain('"amountMinor":98000,');
+    expect(await hasXsrfHeader(request)).toBe(true);
+    await expect(itemOf(page, 'Everyday')).toContainText('980.00 EUR');
+    await expect(correctButton(page, 'Everyday')).toBeFocused();
+    await expect(page.locator('.correct-form')).toHaveCount(0);
+    expect(stub.corrections).toHaveLength(1);
+  });
+
+  test('a correction that moves the date ahead shows the warning in the list and once in the polite region', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (stub) => {
+        stub.correctOutcome = (id, body) => {
+          const sent = body as { openingDate: string };
+          const saved = account({ id, openingDate: sent.openingDate, openingDateDaysAhead: 12 });
+          stub.accounts[0] = saved;
+          return { status: 200, body: saved };
+        };
+      },
+    });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('1000.00');
+    await correctDateField(page, 'Everyday').fill('2026-12-19');
+    await saveCorrection(page).click();
+    await expect(itemOf(page, 'Everyday')).toContainText(futureDateWarning(12));
+    await expect(statusRegion(page)).toHaveText(futureDateWarning(12));
+    await expect(correctButton(page, 'Everyday')).toBeFocused();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('emptying both fields clears the opening balance: both members are sent as null', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday()] });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('');
+    await correctDateField(page, 'Everyday').fill('');
+    await saveCorrection(page).click();
+    await expect.poll(() => stub.corrections.length).toBe(1);
+    expect(stub.corrections[0]?.body).toEqual({ openingBalance: null, openingDate: null });
+    await expect(itemOf(page, 'Everyday')).toContainText('0.00 EUR');
+  });
+
+  const fieldCases: readonly [string, string, string, string, 'balance' | 'date'][] = [
+    ['an amount with no date', '10.00', '', FIELD_DATE_NEEDED, 'date'],
+    ['a date with no amount', '', '2026-12-01', FIELD_AMOUNT_NEEDED, 'balance'],
+    ['an amount that is not a number', 'abc', '2026-12-01', FIELD_AMOUNT_NOT_A_NUMBER, 'balance'],
+    ['too many decimals in EUR', '12.505', '2026-12-01', decimalsText('EUR', 2), 'balance'],
+    ['an amount beyond the range', '90071992547409.92', '2026-12-01', FIELD_AMOUNT_TOO_LARGE, 'balance'],
+    ['a date in the wrong format', '10.00', '01/12/2026', FIELD_DATE_FORMAT, 'date'],
+    ['a date that does not exist', '10.00', '2026-02-30', FIELD_DATE_FORMAT, 'date'],
+  ];
+  for (const [label, balance, date, message, field] of fieldCases) {
+    test(`${label} is refused next to the field and sends nothing`, async ({ page, baseURL }) => {
+      const stub = await openStubbed(page, baseURL, { accounts: [everyday()] });
+      await correctButton(page, 'Everyday').click();
+      await correctBalanceField(page, 'Everyday').fill(balance);
+      await correctDateField(page, 'Everyday').fill(date);
+      await saveCorrection(page).click();
+      const target = field === 'balance' ? correctBalanceField(page, 'Everyday') : correctDateField(page, 'Everyday');
+      await expect(page.locator('.field-error').filter({ hasText: message })).toBeVisible();
+      await expect(target).toHaveAttribute('aria-invalid', 'true');
+      await expect(target).toHaveAccessibleDescription(new RegExp(escapeRegExp(message)));
+      await expect(target).toBeFocused();
+      expect(stub.corrections).toHaveLength(0);
+    });
+  }
+
+  test('the amount is read with the exponent of the account currency: decimals in JPY are refused', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [travel()] });
+    await correctButton(page, 'Travel').click();
+    await correctBalanceField(page, 'Travel').fill('5000.5');
+    await saveCorrection(page).click();
+    await expect(page.locator('.field-error').filter({ hasText: decimalsText('JPY', 0) })).toBeVisible();
+    expect(stub.corrections).toHaveLength(0);
+  });
+
+  test('a date beyond the limit is refused next to the date with the server number, and the form stays open', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (stub) => {
+        stub.correctOutcome = () =>
+          problem(400, { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 45, detail: 'SECRET DETAIL' });
+      },
+    });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    await correctDateField(page, 'Everyday').fill('2031-01-01');
+    await saveCorrection(page).click();
+    const message = openingDateTooFarText(45);
+    await expect(page.locator('.field-error').filter({ hasText: message })).toBeVisible();
+    await expect(correctDateField(page, 'Everyday')).toHaveAttribute('aria-invalid', 'true');
+    await expect(correctDateField(page, 'Everyday')).toHaveAccessibleDescription(new RegExp(escapeRegExp(message)));
+    await expect(correctDateField(page, 'Everyday')).toBeFocused();
+    await expect(correctBalanceField(page, 'Everyday')).toHaveValue('980.00');
+    await expect(correctDateField(page, 'Everyday')).toHaveValue('2031-01-01');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+  });
+
+  test('"unchanged" and another 400 stay in the form with a fixed message', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday()] });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('1000.00');
+    stub.correctOutcome = () => problem(400, { code: 'ledger.opening_balance_unchanged', detail: 'SECRET DETAIL' });
+    await saveCorrection(page).click();
+    await expect(page.getByRole('alert')).toHaveText(CORRECT_UNCHANGED);
+    await expect(correctBalanceField(page, 'Everyday')).toHaveValue('1000.00');
+    stub.correctOutcome = () => problem(400, { code: 'ledger.currency_mismatch' });
+    await saveCorrection(page).click();
+    await expect(page.getByRole('alert')).toHaveText(CORRECT_INVALID);
+    await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+  });
+
+  test('a 404 closes the form, reloads the list, shows the fixed message and focuses "Your accounts"', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    const stub = await openStubbed(page, baseURL, {
+      accounts: [everyday(), travel()],
+      prepare: (prepared) => {
+        prepared.correctOutcome = (id) => {
+          prepared.accounts.splice(
+            prepared.accounts.findIndex((candidate) => candidate.id === id),
+            1,
+          );
+          return problem(404);
+        };
+      },
+    });
+    const before = stub.listCount;
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    await saveCorrection(page).click();
+    await expect(page.getByRole('alert')).toHaveText(RENAME_NOT_FOUND);
+    await expect(page.locator('.correct-form')).toHaveCount(0);
+    await expect.poll(() => stub.listCount).toBeGreaterThan(before);
+    await expect(heading(page, 'Everyday')).toHaveCount(0);
+    await expect(listHeading(page)).toBeFocused();
+  });
+
+  test('a 403 keeps the form, shows the owner-only message and reads the role again', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    let roleReads = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/tenancy/me') {
+        roleReads += 1;
+      }
+    });
+    await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (stub) => {
+        stub.correctOutcome = () => problem(403);
+      },
+    });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    await saveCorrection(page).click();
+    await expect(page.getByRole('alert')).toHaveText(WRITE_FORBIDDEN);
+    await expect.poll(() => roleReads).toBe(2);
+  });
+
+  test('a 409 "has transactions" closes the form, shows one fixed message and the control is gone after the reload', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    await openStubbed(page, baseURL, {
+      accounts: [everyday(), travel()],
+      prepare: (stub) => {
+        stub.correctOutcome = (id) => {
+          const index = stub.accounts.findIndex((candidate) => candidate.id === id);
+          const current = stub.accounts[index] ?? everyday();
+          stub.accounts[index] = { ...current, currencyLocked: true };
+          return problem(409, { code: 'ledger.account_has_transactions', detail: 'SECRET DETAIL' });
+        };
+      },
+    });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    await saveCorrection(page).click();
+    await expect(page.getByRole('alert')).toHaveText(CORRECT_HAS_TRANSACTIONS);
+    await expect(page.locator('.correct-form')).toHaveCount(0);
+    await expect(correctButton(page, 'Everyday')).toHaveCount(0);
+    await expect(deleteButton(page, 'Everyday')).toHaveCount(0);
+    await expect(itemOf(page, 'Everyday')).toContainText(HAS_TRANSACTIONS_SENTENCE);
+    await expect(renameButton(page, 'Everyday')).toBeFocused();
+    await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+  });
+
+  test('a 500 shows one generic message, no server text, and reloads the list once', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    const stub = await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (prepared) => {
+        prepared.correctOutcome = () => problem(500, { detail: 'SECRET DETAIL' });
+      },
+    });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    const before = stub.listCount; // the first load is done: the control needed it
+    await saveCorrection(page).click();
+    await expect(page.getByRole('alert')).toHaveText(CORRECT_FAILED);
+    await expect.poll(() => stub.listCount).toBe(before + 1);
+    await expect(correctBalanceField(page, 'Everyday')).toHaveValue('980.00');
+    await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+  });
+
+  test('a double submit sends one request and exposes the unavailable state', async ({ page, baseURL }) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stub = await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (prepared) => {
+        prepared.correctOutcome = async (id) => {
+          await gate;
+          const saved = account({ id, openingBalance: { amountMinor: 98000, currency: 'EUR' } });
+          prepared.accounts[0] = saved;
+          return { status: 200, body: saved };
+        };
+      },
+    });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('980.00');
+    const save = saveCorrection(page);
+    await save.click();
+    await expect.poll(() => stub.corrections.length).toBe(1);
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await save.click({ force: true });
+    await page.keyboard.press('Enter');
+    expect(stub.corrections).toHaveLength(1);
+    release();
+    await expect(correctButton(page, 'Everyday')).toBeFocused();
+    expect(stub.corrections).toHaveLength(1);
+  });
+
+  test('Escape and Cancel close the form with focus on the control and send nothing', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday()] });
+    await correctButton(page, 'Everyday').click();
+    await correctBalanceField(page, 'Everyday').fill('1.00');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.correct-form')).toHaveCount(0);
+    await expect(correctButton(page, 'Everyday')).toBeFocused();
+    await correctButton(page, 'Everyday').click();
+    await page.getByRole('button', { name: CANCEL_CORRECT, exact: true }).click();
+    await expect(page.locator('.correct-form')).toHaveCount(0);
+    await expect(correctButton(page, 'Everyday')).toBeFocused();
+    expect(stub.corrections).toHaveLength(0);
+    await expect(itemOf(page, 'Everyday')).toContainText('1,250.00 EUR');
+  });
+
+  test('only one inline form is open at a time across the list', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await renameButton(page, 'Everyday').click();
+    await expect(page.getByLabel('New name for Everyday', { exact: true })).toBeVisible();
+    await correctButton(page, 'Travel').click();
+    await expect(page.getByLabel('New name for Everyday', { exact: true })).toHaveCount(0);
+    await expect(correctBalanceField(page, 'Travel')).toBeFocused();
+    await renameButton(page, 'Travel').click();
+    await expect(correctBalanceField(page, 'Travel')).toHaveCount(0);
+    await expect(page.getByLabel('New name for Travel', { exact: true })).toBeFocused();
+    await expect(page.locator('.account-form')).toHaveCount(2); // this form and the create form
+  });
+
+  test('an account that holds a transaction offers no correction or deletion, for the owner and the member', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [account({ currencyLocked: true }), travel()] });
+    await expect(itemOf(page, 'Everyday')).toContainText(HAS_TRANSACTIONS_SENTENCE);
+    await expect(correctButton(page, 'Everyday')).toHaveCount(0);
+    await expect(deleteButton(page, 'Everyday')).toHaveCount(0);
+    await expect(renameButton(page, 'Everyday')).toBeVisible();
+    await expect(correctButton(page, 'Travel')).toBeVisible();
+    await expect(itemOf(page, 'Travel')).not.toContainText(HAS_TRANSACTIONS_SENTENCE);
+  });
+
+  test('a member sees the sentence for an account with transactions and no control', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [account({ currencyLocked: true })], role: 'member' });
+    await expect(itemOf(page, 'Everyday')).toContainText(HAS_TRANSACTIONS_SENTENCE);
+    await expect(page.locator('main button')).toHaveCount(0);
+  });
+
+  for (const role of ['no-membership', 'wrong-case', 'error', 'abort', 'hang'] as const) {
+    test(`an unknown role (${role}) shows the list and neither the correction nor the delete control`, async ({ page, baseURL, monitor }) => {
+      monitor.allowConsoleErrors = true;
+      await openStubbed(page, baseURL, { accounts: [everyday(), travel()], role });
+      await expect(itemOf(page, 'Everyday')).toBeVisible();
+      await expect(page.locator('main button')).toHaveCount(0);
+    });
+  }
+
+  test('the whole correction is done with the keyboard alone', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday()] });
+    await correctButton(page, 'Everyday').focus();
+    await page.keyboard.press('Enter');
+    await expect(correctBalanceField(page, 'Everyday')).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('777.00');
+    await page.keyboard.press('Tab');
+    await expect(correctDateField(page, 'Everyday')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(correctButton(page, 'Everyday')).toBeFocused();
+    expect(stub.corrections[0]?.body).toEqual({
+      openingBalance: { amountMinor: 77700, currency: 'EUR' },
+      openingDate: '2026-12-01',
+    });
+    await expect(itemOf(page, 'Everyday')).toContainText('777.00 EUR');
+  });
+});
+
+test.describe('deleting an account after a confirmation (#393 Stories 6 and 8)', () => {
+  test('each delete control names its account and opens a native modal with focus on Cancel', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await expect(deleteButton(page, 'Everyday')).toBeVisible();
+    await expect(deleteButton(page, 'Travel')).toBeVisible();
+    await deleteButton(page, 'Everyday').click();
+    const dialog = deleteDialog(page, 'Everyday');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription(DELETE_CONFIRM_BODY);
+    await expect(cancelDelete(page)).toBeFocused();
+    await expect(confirmDelete(page)).not.toBeFocused();
+    expect(await page.evaluate(() => document.querySelector('dialog')?.matches(':modal') === true)).toBe(true);
+    // Focus stays inside the dialog however far the user tabs.
+    for (let index = 0; index < 4; index += 1) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement?.closest('dialog') !== null)).toBe(true);
+    }
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(() => document.activeElement?.closest('dialog') !== null)).toBe(true);
+  });
+
+  test('Enter on the opened dialog does not delete: it activates Cancel', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday()] });
+    await deleteButton(page, 'Everyday').click();
+    await expect(cancelDelete(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(deleteDialog(page, 'Everyday')).toHaveCount(0);
+    await expect(deleteButton(page, 'Everyday')).toBeFocused();
+    expect(stub.deletes).toHaveLength(0);
+    await expect(heading(page, 'Everyday')).toBeVisible();
+  });
+
+  test('Escape and Cancel close the dialog, send nothing and return focus to that account\'s Delete control', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await deleteButton(page, 'Travel').click();
+    await expect(deleteDialog(page, 'Travel')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(deleteDialog(page, 'Travel')).toHaveCount(0);
+    await expect(deleteButton(page, 'Travel')).toBeFocused();
+    await deleteButton(page, 'Travel').click();
+    await cancelDelete(page).click();
+    await expect(deleteDialog(page, 'Travel')).toHaveCount(0);
+    await expect(deleteButton(page, 'Travel')).toBeFocused();
+    expect(stub.deletes).toHaveLength(0);
+    await expect(heading(page, 'Travel')).toBeVisible();
+  });
+
+  test('a confirm deletes the account the dialog names, the second of the list included, with one DELETE and no body', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await expect(page.locator('.limit-use')).toHaveText(usageText(2, 2));
+    await expect(page.getByText(LIMIT_REACHED_SENTENCE)).toBeVisible();
+    await deleteButton(page, 'Travel').click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Delete Travel?', exact: true })).toBeVisible();
+    await confirmDelete(page).click();
+    await expect(heading(page, 'Travel')).toHaveCount(0);
+    expect(stub.deletes).toEqual([{ id: ID_TRAVEL, xsrf: true, hadBody: false }]);
+    await expect(heading(page, 'Everyday')).toBeVisible();
+    await expect(page.locator('.limit-use')).toHaveText(usageText(1, 2));
+    await expect(page.getByText(LIMIT_REACHED_SENTENCE)).toHaveCount(0);
+    await expect(listHeading(page)).toBeFocused();
+    await expect(statusRegion(page)).toHaveText(deletedText('Travel'));
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    // The freed place is usable at once.
+    await fillCreate(page, { name: 'Again', currency: 'EUR' });
+    const { status } = await submitCreate(page);
+    expect(status).toBe(201);
+    await expect(page.locator('.limit-use')).toHaveText(usageText(2, 2));
+  });
+
+  test('a double confirm sends one request and exposes the unavailable state', async ({ page, baseURL }) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stub = await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (prepared) => {
+        prepared.deleteOutcome = async () => {
+          await gate;
+          prepared.accounts.splice(0, 1);
+          return { status: 204, body: null };
+        };
+      },
+    });
+    await deleteButton(page, 'Everyday').click();
+    const confirm = confirmDelete(page);
+    await confirm.click();
+    await expect.poll(() => stub.deletes.length).toBe(1);
+    await expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    await confirm.click({ force: true });
+    await page.keyboard.press('Enter');
+    await expect(deleteDialog(page, 'Everyday')).toBeVisible(); // no answer yet: the dialog stays
+    expect(stub.deletes).toHaveLength(1);
+    release();
+    await expect(deleteDialog(page, 'Everyday')).toHaveCount(0);
+    await expect(heading(page, 'Everyday')).toHaveCount(0);
+    expect(stub.deletes).toHaveLength(1);
+  });
+
+  test('a 404 closes the dialog, reloads the list, shows the fixed message and focuses "Your accounts"', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    const stub = await openStubbed(page, baseURL, {
+      accounts: [everyday(), travel()],
+      prepare: (prepared) => {
+        prepared.deleteOutcome = (id) => {
+          prepared.accounts.splice(
+            prepared.accounts.findIndex((candidate) => candidate.id === id),
+            1,
+          );
+          return problem(404);
+        };
+      },
+    });
+    const before = stub.listCount;
+    await deleteButton(page, 'Everyday').click();
+    await confirmDelete(page).click();
+    await expect(page.getByRole('alert')).toHaveText(RENAME_NOT_FOUND);
+    await expect(deleteDialog(page, 'Everyday')).toHaveCount(0);
+    await expect.poll(() => stub.listCount).toBeGreaterThan(before);
+    await expect(heading(page, 'Everyday')).toHaveCount(0);
+    await expect(listHeading(page)).toBeFocused();
+  });
+
+  test('a 409 "has transactions" shows one fixed message, reloads, and focus goes to that account\'s Rename control', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    await openStubbed(page, baseURL, {
+      accounts: [everyday(), travel()],
+      prepare: (stub) => {
+        stub.deleteOutcome = (id) => {
+          const index = stub.accounts.findIndex((candidate) => candidate.id === id);
+          const current = stub.accounts[index] ?? everyday();
+          stub.accounts[index] = { ...current, currencyLocked: true };
+          return problem(409, { code: 'ledger.account_has_transactions', detail: 'SECRET DETAIL' });
+        };
+      },
+    });
+    await deleteButton(page, 'Everyday').click();
+    await confirmDelete(page).click();
+    await expect(page.getByRole('alert')).toHaveText(DELETE_HAS_TRANSACTIONS);
+    await expect(deleteDialog(page, 'Everyday')).toHaveCount(0);
+    await expect(deleteButton(page, 'Everyday')).toHaveCount(0);
+    await expect(itemOf(page, 'Everyday')).toContainText(HAS_TRANSACTIONS_SENTENCE);
+    await expect(renameButton(page, 'Everyday')).toBeFocused();
+    await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+  });
+
+  test('a 403 shows the owner-only message and reads the role again', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true;
+    let roleReads = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/tenancy/me') {
+        roleReads += 1;
+      }
+    });
+    await openStubbed(page, baseURL, {
+      accounts: [everyday()],
+      prepare: (stub) => {
+        stub.deleteOutcome = () => problem(403);
+      },
+    });
+    await deleteButton(page, 'Everyday').click();
+    await confirmDelete(page).click();
+    await expect(page.getByRole('alert')).toHaveText(WRITE_FORBIDDEN);
+    await expect(deleteDialog(page, 'Everyday')).toHaveCount(0);
+    await expect.poll(() => roleReads).toBe(2);
+    await expect(heading(page, 'Everyday')).toBeVisible();
+  });
+
+  const failures: readonly [string, Outcome | 'abort'][] = [
+    ['a 500', problem(500, { detail: 'SECRET DETAIL' })],
+    ['a 503', problem(503)],
+    ['an aborted request', 'abort'],
+  ];
+  for (const [label, outcome] of failures) {
+    test(`${label} shows one generic message, keeps the account listed and reloads the list once`, async ({ page, baseURL, monitor }) => {
+      monitor.allowConsoleErrors = true;
+      const stub = await openStubbed(page, baseURL, {
+        accounts: [everyday()],
+        prepare: (prepared) => {
+          prepared.deleteOutcome = () => outcome;
+        },
+      });
+      await expect(heading(page, 'Everyday')).toBeVisible();
+      const before = stub.listCount; // the first load is done: the account is on screen
+      await deleteButton(page, 'Everyday').click();
+      await confirmDelete(page).click();
+      await expect(page.getByRole('alert')).toHaveText(DELETE_FAILED);
+      await expect(deleteDialog(page, 'Everyday')).toHaveCount(0);
+      await expect.poll(() => stub.listCount).toBe(before + 1);
+      await expect(heading(page, 'Everyday')).toBeVisible();
+      await expect(deleteButton(page, 'Everyday')).toBeFocused();
+      await expect(page.getByText('SECRET DETAIL')).toHaveCount(0);
+    });
+  }
+
+  test('a name is text in the heading and the status, never markup, and sits inside bdi', async ({ page, baseURL }) => {
+    const dialogs: string[] = [];
+    page.on('dialog', (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
+    const hostile = '<b>Trip</b> "><img src=x onerror=alert(1)>';
+    await openStubbed(page, baseURL, { accounts: [account({ name: hostile })] });
+    await deleteButton(page, hostile).click();
+    const dialog = deleteDialog(page, hostile);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('h2 bdi')).toHaveText(hostile);
+    await expect(page.locator('dialog b, dialog img')).toHaveCount(0);
+    await confirmDelete(page).click();
+    await expect(statusRegion(page).locator('bdi')).toHaveText(hostile);
+    await expect(page.locator('.status-message b, .status-message img')).toHaveCount(0);
+    expect(dialogs).toEqual([]);
+  });
+
+  test('the whole deletion is done with the keyboard alone', async ({ page, baseURL }) => {
+    const stub = await openStubbed(page, baseURL, { accounts: [everyday(), travel()] });
+    await deleteButton(page, 'Travel').focus();
+    await page.keyboard.press('Enter');
+    await expect(cancelDelete(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirmDelete(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(listHeading(page)).toBeFocused();
+    expect(stub.deletes.map((sent) => sent.id)).toEqual([ID_TRAVEL]);
+    await expect(heading(page, 'Travel')).toHaveCount(0);
+  });
+
+  test('the dialog and the forms need no horizontal scrolling at 320 CSS pixels', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [everyday(), travel()], limit: 5 });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await correctButton(page, 'Everyday').click();
+    await expect(correctBalanceField(page, 'Everyday')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.keyboard.press('Escape');
+    await deleteButton(page, 'Everyday').click();
+    const dialog = deleteDialog(page, 'Everyday');
+    await expect(dialog).toBeVisible();
+    const box = await dialog.boundingBox();
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 1000)).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+});
+
+test.describe('the dialog and the status region hold nothing after pagehide (M342-03, S393-02 c)', () => {
+  test('an open delete dialog holds no name after pagehide', async ({ page, baseURL }) => {
+    const canaryName = 'Dialog Canary';
+    const stub = await openStubbed(page, baseURL, { accounts: [account({ name: canaryName }), travel()] });
+    await deleteButton(page, canaryName).click();
+    await expect(deleteDialog(page, canaryName)).toBeVisible();
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    });
+    const snapshot = await page.evaluate(() => document.body.innerText);
+    const markup = await page.evaluate(() => document.documentElement.outerHTML);
+    for (const content of [snapshot, markup]) {
+      expect(content).not.toContain(canaryName);
+      expect(content).not.toContain('Travel');
+      expect(content).not.toContain(DELETE_CONFIRM_BODY);
+    }
+    await expect(page.locator('dialog')).toHaveCount(0);
+    await expect(page.locator('.account')).toHaveCount(0);
+    expect(stub.deletes).toHaveLength(0);
+  });
+
+  test('a deletion outcome in the status region holds no name after pagehide', async ({ page, baseURL }) => {
+    await openStubbed(page, baseURL, { accounts: [account({ name: 'Status Canary' }), travel()] });
+    await deleteButton(page, 'Status Canary').click();
+    await confirmDelete(page).click();
+    await expect(statusRegion(page)).toHaveText(deletedText('Status Canary'));
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    });
+    const markup = await page.evaluate(() => document.documentElement.outerHTML);
+    expect(markup).not.toContain('Status Canary');
+    await expect(statusRegion(page)).toHaveCount(0);
   });
 });
 
@@ -1111,11 +2120,19 @@ test.describe('criterion 3: the heading levels never skip', () => {
     'accounts-limit-refused': [1, 2, 3, 3, 2],
     'accounts-two-member': [1, 2, 3, 3],
     'accounts-list-failed': [1, 2],
+    'accounts-future-warning-owner': [1, 2, 3, 3, 2],
+    'accounts-correct-open': [1, 2, 3, 3, 2],
+    'accounts-correct-errors': [1, 2, 3, 3, 2],
+    // The open dialog's own h2 comes last in the page, inside the accounts subtree.
+    'accounts-delete-confirm-open': [1, 2, 3, 3, 2, 2],
+    'accounts-has-transactions-owner': [1, 2, 3, 3, 2],
+    'accounts-two-member-warning': [1, 2, 3, 3],
   };
 
   for (const state of ACCOUNTS_STATES) {
     test(`${state}: levels are 1 first, rise by at most one, and match the page`, async ({ page, baseURL, monitor }) => {
-      monitor.allowConsoleErrors = state === 'accounts-limit-refused' || state === 'accounts-list-failed';
+      monitor.allowConsoleErrors =
+        state === 'accounts-limit-refused' || state === 'accounts-list-failed' || state === 'accounts-correct-errors';
       await reachAccountsState(page, requireBase(baseURL), state);
       const levels = await page.evaluate(() =>
         Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')).map((element) => {

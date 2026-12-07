@@ -56,7 +56,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
         services.AddScoped(_ => new TestCurrentCaller { Id = CallerUserId });
         services.AddScoped<ICurrentCaller>(sp => sp.GetRequiredService<TestCurrentCaller>());
         services.AddAuditModule();
-        services.AddLedgerModule(serviceConnectionString);
+        services.AddLedgerModule(serviceConnectionString, _ => LedgerModule.OpeningDateMaxDaysAheadDefault);
         configure?.Invoke(services);
 
         // ValidateOnBuild stays off: the Ledger.Owner handler needs Tenancy's ICallerTenantRole, which the

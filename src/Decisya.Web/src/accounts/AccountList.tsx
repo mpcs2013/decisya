@@ -1,58 +1,85 @@
 import { useEffect, useRef, type ReactElement } from 'react';
-import type { Account, LedgerDeps, RenameResult } from '../api/ledger';
+import type { Account, CorrectResult, LedgerDeps, RenameResult } from '../api/ledger';
 import { exponentOf } from '../money/currencies';
 import { formatMoney } from '../money/minor-units';
-import { RENAME_ACTION } from './messages';
+import { CorrectOpeningBalanceForm } from './CorrectOpeningBalanceForm';
+import {
+  CORRECT_ACTION,
+  DELETE_ACTION,
+  HAS_TRANSACTIONS_SENTENCE,
+  RENAME_ACTION,
+  futureDateWarning,
+} from './messages';
 import { RenameAccountForm } from './RenameAccountForm';
 
-/** Where focus goes once the account is on screen: after a create, or after a rename or cancel. */
+/** Where focus goes once the account is on screen: after a create, a close, a cancel or a refusal. */
 export interface FocusTarget {
-  readonly kind: 'heading' | 'rename-button';
+  readonly kind: 'heading' | 'rename-button' | 'correct-button' | 'delete-button';
+  readonly accountId: string;
+}
+
+/** The one inline form that is open in the whole list, bound to an account id. */
+export interface EditingForm {
+  readonly kind: 'rename' | 'correct';
   readonly accountId: string;
 }
 
 export interface AccountListProps {
   readonly accounts: readonly Account[];
-  /** True only for a known owner with a loaded list: the one place rename controls come from. */
-  readonly canRename: boolean;
-  readonly renamingId: string | null;
+  /** True only for a known owner with a loaded list: the one place write controls come from. */
+  readonly canWrite: boolean;
+  readonly editing: EditingForm | null;
   readonly focusTarget: FocusTarget | null;
   readonly deps: LedgerDeps;
   readonly onStartRename: (accountId: string) => void;
   readonly onCancelRename: (accountId: string) => void;
   readonly onRenameOutcome: (accountId: string, result: RenameResult) => void;
+  readonly onStartCorrect: (accountId: string) => void;
+  readonly onCancelCorrect: (accountId: string) => void;
+  readonly onCorrectOutcome: (accountId: string, result: CorrectResult) => void;
+  /** The id and the name are bound here, when the control is activated. */
+  readonly onStartDelete: (accountId: string, name: string) => void;
+  readonly onSubmitStart: () => void;
   readonly onFocused: () => void;
 }
 
-interface ItemProps {
+interface ItemProps extends Omit<AccountListProps, 'accounts' | 'editing'> {
   readonly account: Account;
-  readonly canRename: boolean;
-  readonly renaming: boolean;
-  readonly focusTarget: FocusTarget | null;
-  readonly deps: LedgerDeps;
-  readonly onStartRename: (accountId: string) => void;
-  readonly onCancelRename: (accountId: string) => void;
-  readonly onRenameOutcome: (accountId: string, result: RenameResult) => void;
-  readonly onFocused: () => void;
+  readonly editing: 'rename' | 'correct' | null;
 }
 
 function AccountItem(props: ItemProps): ReactElement {
-  const { account, canRename, renaming, focusTarget, deps } = props;
-  const { onStartRename, onCancelRename, onRenameOutcome, onFocused } = props;
+  const { account, canWrite, editing, focusTarget, deps } = props;
+  const { onStartRename, onCancelRename, onRenameOutcome } = props;
+  const { onStartCorrect, onCancelCorrect, onCorrectOutcome, onStartDelete } = props;
+  const { onSubmitStart, onFocused } = props;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const renameRef = useRef<HTMLButtonElement>(null);
+  const correctRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
   const exponent = exponentOf(account.balance.currency);
   const mine = focusTarget !== null && focusTarget.accountId === account.id ? focusTarget.kind : null;
 
   useEffect(() => {
-    if (mine === 'heading' && headingRef.current !== null) {
-      headingRef.current.focus();
-      onFocused();
-    } else if (mine === 'rename-button' && renameRef.current !== null) {
-      renameRef.current.focus();
+    if (mine === null) {
+      return;
+    }
+    const buttons = {
+      heading: headingRef,
+      'rename-button': renameRef,
+      'correct-button': correctRef,
+      'delete-button': deleteRef,
+    };
+    // A control that is gone (the role changed, the account now holds a transaction) hands
+    // focus to the account's own heading: it never falls to the body.
+    const target = buttons[mine].current ?? headingRef.current;
+    if (target !== null) {
+      target.focus();
       onFocused();
     }
-  }, [mine, renaming, onFocused]);
+  }, [mine, editing, onFocused]);
+
+  const offersWrites = canWrite && !account.holdsTransaction;
 
   return (
     <li className="account">
@@ -65,7 +92,10 @@ function AccountItem(props: ItemProps): ReactElement {
         Balance:{' '}
         {exponent === null ? account.balance.currency : formatMoney(account.balance.minor, exponent, account.balance.currency)}
       </p>
-      {canRename && !renaming ? (
+      {/* Text, never colour alone; static, so nothing is announced twice. The number is the server's. */}
+      {account.openingDateDaysAhead !== null ? <p>{futureDateWarning(account.openingDateDaysAhead)}</p> : null}
+      {account.holdsTransaction ? <p>{HAS_TRANSACTIONS_SENTENCE}</p> : null}
+      {canWrite && editing !== 'rename' ? (
         <button
           type="button"
           ref={renameRef}
@@ -80,10 +110,42 @@ function AccountItem(props: ItemProps): ReactElement {
           </span>
         </button>
       ) : null}
-      {canRename && renaming ? (
+      {offersWrites && editing !== 'correct' ? (
+        <button
+          type="button"
+          ref={correctRef}
+          onClick={() => {
+            onStartCorrect(account.id);
+          }}
+        >
+          {CORRECT_ACTION}
+          <span className="visually-hidden">
+            {' of '}
+            <bdi>{account.name}</bdi>
+          </span>
+        </button>
+      ) : null}
+      {offersWrites ? (
+        <button
+          type="button"
+          className="secondary"
+          ref={deleteRef}
+          onClick={() => {
+            onStartDelete(account.id, account.name);
+          }}
+        >
+          {DELETE_ACTION}
+          <span className="visually-hidden">
+            {' '}
+            <bdi>{account.name}</bdi>
+          </span>
+        </button>
+      ) : null}
+      {canWrite && editing === 'rename' ? (
         <RenameAccountForm
           account={account}
           deps={deps}
+          onSubmitStart={onSubmitStart}
           onCancel={() => {
             onCancelRename(account.id);
           }}
@@ -92,26 +154,33 @@ function AccountItem(props: ItemProps): ReactElement {
           }}
         />
       ) : null}
+      {offersWrites && editing === 'correct' ? (
+        <CorrectOpeningBalanceForm
+          account={account}
+          deps={deps}
+          onSubmitStart={onSubmitStart}
+          onCancel={() => {
+            onCancelCorrect(account.id);
+          }}
+          onOutcome={(result) => {
+            onCorrectOutcome(account.id, result);
+          }}
+        />
+      ) : null}
     </li>
   );
 }
 
 export function AccountList(props: AccountListProps): ReactElement {
-  const { accounts, renamingId, ...rest } = props;
+  const { accounts, editing, ...rest } = props;
   return (
     <ul className="account-list">
       {accounts.map((account) => (
         <AccountItem
           key={account.id}
           account={account}
-          renaming={renamingId === account.id}
-          canRename={rest.canRename}
-          focusTarget={rest.focusTarget}
-          deps={rest.deps}
-          onStartRename={rest.onStartRename}
-          onCancelRename={rest.onCancelRename}
-          onRenameOutcome={rest.onRenameOutcome}
-          onFocused={rest.onFocused}
+          editing={editing !== null && editing.accountId === account.id ? editing.kind : null}
+          {...rest}
         />
       ))}
     </ul>

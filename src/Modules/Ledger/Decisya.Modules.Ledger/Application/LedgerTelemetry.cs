@@ -16,6 +16,8 @@ internal static class LedgerTelemetry
     public const string OperationCreate = "create";
     public const string OperationRename = "rename";
     public const string OperationCurrencyChange = "currency_change";
+    public const string OperationOpeningBalanceCorrect = "opening_balance_correct";
+    public const string OperationDelete = "delete";
 
     public const string ResultOk = "ok";
     public const string ResultRefused = "refused";
@@ -28,6 +30,9 @@ internal static class LedgerTelemetry
     public const string ReasonLimitReached = "limit_reached";
     public const string ReasonCurrencyLocked = "currency_locked";
     public const string ReasonCurrencyUnchanged = "currency_unchanged";
+    public const string ReasonOpeningDateTooFar = "opening_date_too_far";
+    public const string ReasonOpeningBalanceUnchanged = "opening_balance_unchanged";
+    public const string ReasonHasTransactions = "has_transactions";
 
     private static readonly Counter<long> Requests =
         LedgerModule.Meter.CreateCounter<long>("decisya.ledger.requests", unit: "{request}");

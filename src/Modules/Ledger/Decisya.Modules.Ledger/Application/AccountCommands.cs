@@ -14,6 +14,12 @@ internal sealed record RenameAccount(Guid AccountId, AccountName Name);
 /// <summary>The validated input of a currency change.</summary>
 internal sealed record ChangeAccountCurrency(Guid AccountId, Currency Currency, Money? OpeningBalance, LocalDate? OpeningDate);
 
+/// <summary>The validated input of an opening balance correction (both members restated; null clears).</summary>
+internal sealed record CorrectOpeningBalance(Guid AccountId, Money? OpeningBalance, LocalDate? OpeningDate);
+
+/// <summary>The input of a delete.</summary>
+internal sealed record DeleteAccount(Guid AccountId);
+
 /// <summary>How a write ended. The endpoint maps each value to one HTTP status.</summary>
 internal enum LedgerOutcome
 {
@@ -23,6 +29,10 @@ internal enum LedgerOutcome
     LimitReached = 4,
     CurrencyLocked = 5,
     CurrencyUnchanged = 6,
+    OpeningDateTooFarAhead = 7,
+    OpeningBalanceUnchanged = 8,
+    AccountHasTransactions = 9,
+    CurrencyMismatch = 10,
 }
 
 /// <summary>

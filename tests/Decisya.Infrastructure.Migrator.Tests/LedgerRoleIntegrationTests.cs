@@ -11,7 +11,7 @@ namespace Decisya.Infrastructure.Migrator.Tests;
 /// <summary>
 /// Issue #341, G1 Story 8 (NFR-84), G2 R-L17 and G3 M341-04 / M341-03 (c), against a real Postgres 18 database
 /// migrated by <c>MigrationRunner.RunAsync</c>. The <c>decisya_ledger</c> role holds exactly SELECT, INSERT and
-/// UPDATE on the ledger tables (never DELETE, TRUNCATE or any DDL), nothing in other modules' schemas, and,
+/// UPDATE on the ledger tables, plus DELETE on ledger.accounts only since #393 (never TRUNCATE or any DDL), nothing in other modules' schemas, and,
 /// as an audit writer under ADR-0013 amendment 1, exactly USAGE on <c>audit</c> and INSERT on
 /// <c>audit.audit_records</c>. The grants are asserted as exact ACLs, and are the same after a second run, and
 /// after a run that finds them widened (the revoke-then-grant step converges and never widens). These sit beside
@@ -149,6 +149,9 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             }
         }
 
+        // #393 (R-393-9, NFR-91): the one per-table grant, DELETE on the accounts table only.
+        expected.Add($"ledger.accounts|{LedgerModule.DatabaseRole}|DELETE|false");
+
         return expected;
     }
 
@@ -170,14 +173,16 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             // The exact ACL of everything the issue touches: nothing more, nothing for PUBLIC, no column grants.
             var snapshot = await AclSnapshotAsync(owner, cancellationToken);
             snapshot.Should().BeEquivalentTo(
-                ExpectedAclSnapshot(), $"pass {pass}: decisya_ledger's whole ACL, exactly (no DELETE, no history table, nothing for PUBLIC)");
+                ExpectedAclSnapshot(), $"pass {pass}: decisya_ledger's whole ACL, exactly (DELETE on accounts only, no history table, nothing for PUBLIC)");
 
             foreach (var table in LedgerTables)
             {
                 foreach (var privilege in TablePrivileges)
                 {
                     (await ScalarAsync(owner, $"SELECT has_table_privilege('{LedgerModule.DatabaseRole}', '{table}', '{privilege}')", cancellationToken))
-                        .Should().Be(privilege is "SELECT" or "INSERT" or "UPDATE", $"pass {pass}: {LedgerModule.DatabaseRole} {privilege} on {table}");
+                        .Should().Be(
+                            privilege is "SELECT" or "INSERT" or "UPDATE" || (privilege == "DELETE" && table == "ledger.accounts"),
+                            $"pass {pass}: {LedgerModule.DatabaseRole} {privilege} on {table}");
                 }
             }
 
@@ -245,7 +250,6 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
 
         string[] forbiddenStatements =
         [
-            "DELETE FROM ledger.accounts",
             "DELETE FROM ledger.account_books",
             "TRUNCATE ledger.accounts",
             "TRUNCATE ledger.account_books",
@@ -474,7 +478,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         (await AclSnapshotAsync(ownerAfter, cancellationToken)).Should().BeEquivalentTo(ExpectedAclSnapshot());
 
         await using var ledger = await OpenAsync(provisioned.AsLedger, cancellationToken);
-        await AssertInsufficientPrivilegeAsync(ledger, "DELETE FROM ledger.accounts", cancellationToken);
+        await AssertInsufficientPrivilegeAsync(ledger, "DELETE FROM ledger.account_books", cancellationToken);
         await AssertInsufficientPrivilegeAsync(ledger, "TRUNCATE ledger.accounts", cancellationToken);
         await AssertInsufficientPrivilegeAsync(ledger, "UPDATE audit.audit_records SET action = 'ledger.account.rename'", cancellationToken);
         await AssertInsufficientPrivilegeAsync(ledger, "CREATE TABLE ledger.probe_table (id int)", cancellationToken);

@@ -13,6 +13,9 @@ namespace Decisya.Modules.Ledger.Contracts;
 /// <param name="OpeningDate">The ISO calendar date of the opening balance, or null.</param>
 /// <param name="Balance">The opening balance plus the account's transactions (EP-04); equals the opening balance until then.</param>
 /// <param name="CurrencyLocked">True once the account holds a transaction (A3); always false until EP-04.</param>
+/// <param name="OpeningDateDaysAhead">Whole days from the server's UTC date to the opening date, when that date is
+/// in the future (1 or more); null when there is no opening date or it is today or earlier. Computed on every
+/// response from the server's IClock; never stored, never read from the request.</param>
 public sealed record AccountDto(
     Guid Id,
     [property: Sensitive] string Name,
@@ -20,4 +23,5 @@ public sealed record AccountDto(
     MoneyDto OpeningBalance,
     string? OpeningDate,
     MoneyDto Balance,
-    bool CurrencyLocked);
+    bool CurrencyLocked,
+    int? OpeningDateDaysAhead);

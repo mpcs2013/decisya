@@ -245,7 +245,9 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         { "entitlements.override.grant", "forecasting.scenarios", true, "ck_audit_records_subject" },
         { "ledger.account.rename", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
         { "entitlements.override.revoke", null, false, "ck_audit_records_feature_key" },
-        { "ledger.account.delete", null, false, "ck_audit_records_action" },
+        { "ledger.account.opening_balance_correct", null, false, "ck_audit_records_subject" },
+        { "ledger.account.delete", null, false, "ck_audit_records_subject" },
+        { "ledger.account.purge", null, false, "ck_audit_records_action" },
     };
 
     [Theory]
@@ -279,12 +281,14 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.create", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.rename", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.currency_change", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.account.opening_balance_correct", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.account.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.trial.start", null, null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.grant", "forecasting.scenarios", null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
         }
 
-        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(12);
+        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(16);
     }
 
     [Fact]
@@ -305,13 +309,14 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
                 .Should().Be(1, name);
         }
 
-        // The action check holds the six codes, exactly.
+        // The action check holds the eight codes, exactly.
         var definition = (await h.QueryAsOwnerAsync(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_audit_records_action' AND conrelid = 'audit.audit_records'::regclass", ct)).Single();
         foreach (var code in new[]
         {
             "entitlements.trial.start", "entitlements.override.grant", "entitlements.override.revoke",
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
+            "ledger.account.opening_balance_correct", "ledger.account.delete",
         })
         {
             definition.Should().Contain($"'{code}'");

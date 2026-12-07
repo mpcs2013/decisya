@@ -5,9 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { MAX_WIRE_MINOR, MIN_WIRE_MINOR } from '../money/minor-units';
 import lock from './ledger-contract.lock.json';
 import {
+  HAS_TRANSACTIONS_CODE,
   LIMIT_REACHED_CODE,
+  OPENING_BALANCE_UNCHANGED_CODE,
+  OPENING_DATE_TOO_FAR_CODE,
   WIRE_ACCOUNT_KEYS,
   WIRE_ACCOUNT_LIST_KEYS,
+  WIRE_CORRECT_KEYS,
   WIRE_CREATE_KEYS,
   WIRE_CREATE_REQUIRED_KEYS,
   WIRE_MONEY_KEYS,
@@ -58,6 +62,7 @@ describe('ledger.json and the client key lists', () => {
     ['MoneyDto', WIRE_MONEY_KEYS, WIRE_MONEY_KEYS],
     ['CreateAccountRequest', WIRE_CREATE_KEYS, WIRE_CREATE_REQUIRED_KEYS],
     ['RenameAccountRequest', WIRE_RENAME_KEYS, WIRE_RENAME_KEYS],
+    ['CorrectOpeningBalanceRequest', WIRE_CORRECT_KEYS, WIRE_CORRECT_KEYS],
   ] as const)('%s has the members and required members the client uses', (name, members, required) => {
     const found = schema(name);
     expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(members));
@@ -75,10 +80,26 @@ describe('ledger.json and the client key lists', () => {
     expect(schema('ProblemDetails').properties).toHaveProperty('limit');
   });
 
+  it('names the three codes and the date limit member the client reads (#393)', () => {
+    const codes = schema('ProblemDetails').properties?.code?.enum;
+    expect(codes).toContain(OPENING_DATE_TOO_FAR_CODE);
+    expect(codes).toContain(OPENING_BALANCE_UNCHANGED_CODE);
+    expect(codes).toContain(HAS_TRANSACTIONS_CODE);
+    expect(schema('ProblemDetails').properties).toHaveProperty('maxDaysAhead');
+  });
+
+  it('lists the day count as required, null or an integer', () => {
+    const account = schema('AccountDto');
+    expect(account.required).toContain('openingDateDaysAhead');
+    expect(account.properties?.openingDateDaysAhead).toMatchObject({ type: ['null', 'integer'] });
+  });
+
   it.each([
     ['/api/ledger/accounts', 'get', ['200', '403']],
     ['/api/ledger/accounts', 'post', ['201', '400', '403', '409']],
     ['/api/ledger/accounts/{accountId}/name', 'put', ['200', '400', '403', '404']],
+    ['/api/ledger/accounts/{accountId}/opening-balance', 'put', ['200', '400', '403', '404', '409']],
+    ['/api/ledger/accounts/{accountId}', 'delete', ['204', '403', '404', '409']],
   ] as const)('%s %s answers the statuses the client handles', (path, verb, statuses) => {
     const operation = document.paths[path]?.[verb];
     expect(operation, `${verb} ${path} exists`).toBeDefined();

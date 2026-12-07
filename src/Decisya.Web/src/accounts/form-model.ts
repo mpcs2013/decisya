@@ -36,6 +36,19 @@ export type CreateValidation =
   | { readonly ok: true; readonly input: CreateAccountInput }
   | { readonly ok: false; readonly errors: FieldErrors; readonly first: FieldName };
 
+export interface CorrectValues {
+  readonly balance: string;
+  readonly date: string;
+}
+
+export type CorrectValidation =
+  | {
+      readonly ok: true;
+      /** Null clears the opening balance and date; both members are then sent as null. */
+      readonly opening: { readonly minor: bigint; readonly currency: string; readonly date: string } | null;
+    }
+  | { readonly ok: false; readonly errors: FieldErrors; readonly first: FieldName };
+
 export type NameValidation =
   | { readonly ok: true; readonly name: string }
   | { readonly ok: false; readonly error: string };
@@ -52,6 +65,47 @@ export function validateName(name: string): string | null {
 export function validateRename(name: string): NameValidation {
   const error = validateName(name);
   return error === null ? { ok: true, name } : { ok: false, error };
+}
+
+/**
+ * The correction form: the balance and the date of an account whose currency is fixed. The amount
+ * and pairing rules are those of validateCreate; both empty means clear. The server decides the
+ * date limit: nothing here knows it.
+ */
+export function validateCorrection(values: CorrectValues, currency: string): CorrectValidation {
+  const errors: { -readonly [K in FieldName]?: string } = {};
+  const exponent = exponentOf(currency);
+  const balanceText = values.balance.trim();
+  const dateText = values.date.trim();
+  let minor: bigint | null = null;
+
+  if (balanceText !== '') {
+    if (exponent === null) {
+      errors.balance = FIELD_AMOUNT_NOT_A_NUMBER;
+    } else {
+      const parsed = parseMajorToMinor(balanceText, exponent);
+      if (parsed.ok) {
+        minor = parsed.minor;
+      } else {
+        errors.balance = validateBalance(balanceText, currency) ?? FIELD_AMOUNT_NOT_A_NUMBER;
+      }
+    }
+    if (dateText === '') {
+      errors.date = FIELD_DATE_NEEDED;
+    }
+  } else if (dateText !== '') {
+    errors.balance = FIELD_AMOUNT_NEEDED;
+  }
+
+  if (dateText !== '' && !isValidCalendarDate(dateText)) {
+    errors.date = FIELD_DATE_FORMAT;
+  }
+
+  const first = FIELD_ORDER.find((field) => errors[field] !== undefined);
+  if (first !== undefined) {
+    return { ok: false, errors, first };
+  }
+  return { ok: true, opening: minor !== null ? { minor, currency, date: dateText } : null };
 }
 
 /** The error of the typed opening balance in this currency, or null. Empty text is no error. */

@@ -894,9 +894,13 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
         // The Ledger's metric tags are exactly the three bounded ones; no tag carries an account id, a tenant id or an amount.
         var ledgerPoints = telemetry.MetricPoints.Where(p => p.Meter == "Decisya.Ledger").ToList();
         ledgerPoints.Should().NotBeEmpty();
-        string[] operations = ["list", "get", "create", "rename", "currency_change"];
+        string[] operations = ["list", "get", "create", "rename", "currency_change", "opening_balance_correct", "delete"];
         string[] results = ["ok", "refused", "error"];
-        string[] reasons = ["none", "invalid", "forbidden", "not_found", "limit_reached", "currency_locked", "currency_unchanged"];
+        string[] reasons =
+        [
+            "none", "invalid", "forbidden", "not_found", "limit_reached", "currency_locked", "currency_unchanged",
+            "opening_date_too_far", "opening_balance_unchanged", "has_transactions",
+        ];
         foreach (var point in ledgerPoints)
         {
             point.Tags.Keys.Should().BeEquivalentTo(["decisya.ledger.operation", "result", "decisya.ledger.reason"], $"{point.Instrument}");

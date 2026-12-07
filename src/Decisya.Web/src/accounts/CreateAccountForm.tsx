@@ -13,6 +13,7 @@ import {
   LABEL_DATE,
   LABEL_NAME,
   SUBMIT_CREATE,
+  openingDateTooFarText,
 } from './messages';
 import { ProblemAlert } from './ProblemAlert';
 
@@ -27,13 +28,15 @@ const EMPTY_VALUES: Values = { name: '', currency: '', balance: '', date: '' };
 
 export interface CreateAccountFormProps {
   readonly deps: LedgerDeps;
+  /** A write is about to be sent (after validation): the page empties its status region. */
+  readonly onSubmitStart: () => void;
   /** Called with every answer of the server so the page can reload, re-read the role, and so on. */
   readonly onOutcome: (result: CreateResult) => void;
 }
 
 /** Name, currency, opening balance and opening date. Exactly these four fields (G1 Story 2). */
 export function CreateAccountForm(props: CreateAccountFormProps): ReactElement {
-  const { deps, onOutcome } = props;
+  const { deps, onSubmitStart, onOutcome } = props;
   const baseId = useId();
   const [values, setValues] = useState<Values>(EMPTY_VALUES);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -129,6 +132,7 @@ export function CreateAccountForm(props: CreateAccountFormProps): ReactElement {
     }
     setErrors({});
     setAlert(null);
+    onSubmitStart();
     inFlight.current = true;
     setBusy(true);
     let result: CreateResult;
@@ -140,6 +144,10 @@ export function CreateAccountForm(props: CreateAccountFormProps): ReactElement {
     }
     if (result.kind === 'created') {
       setValues(EMPTY_VALUES);
+    } else if (result.kind === 'date-too-far') {
+      // A field error, not an alert: next to the date, focus there, what was typed is kept.
+      setErrors({ date: openingDateTooFarText(result.maxDaysAhead) });
+      setFocusRequest({ field: 'date' });
     } else {
       setAlert(createFailureView(result));
     }

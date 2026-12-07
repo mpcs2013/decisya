@@ -15,6 +15,8 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
     internal const string LedgerAccountCreate = "ledger.account.create";
     internal const string LedgerAccountRename = "ledger.account.rename";
     internal const string LedgerAccountCurrencyChange = "ledger.account.currency_change";
+    internal const string LedgerAccountOpeningBalanceCorrect = "ledger.account.opening_balance_correct";
+    internal const string LedgerAccountDelete = "ledger.account.delete";
 
     public AuditActionConverter()
         : base(action => ToCode(action), code => FromCode(code))
@@ -29,6 +31,8 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         AuditAction.LedgerAccountCreate => LedgerAccountCreate,
         AuditAction.LedgerAccountRename => LedgerAccountRename,
         AuditAction.LedgerAccountCurrencyChange => LedgerAccountCurrencyChange,
+        AuditAction.LedgerAccountOpeningBalanceCorrect => LedgerAccountOpeningBalanceCorrect,
+        AuditAction.LedgerAccountDelete => LedgerAccountDelete,
         _ => throw new ArgumentOutOfRangeException(nameof(action), "The audit action is not defined."),
     };
 
@@ -40,6 +44,8 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         LedgerAccountCreate => AuditAction.LedgerAccountCreate,
         LedgerAccountRename => AuditAction.LedgerAccountRename,
         LedgerAccountCurrencyChange => AuditAction.LedgerAccountCurrencyChange,
+        LedgerAccountOpeningBalanceCorrect => AuditAction.LedgerAccountOpeningBalanceCorrect,
+        LedgerAccountDelete => AuditAction.LedgerAccountDelete,
         _ => throw new InvalidOperationException("The stored audit action code is not recognised."),
     };
 }

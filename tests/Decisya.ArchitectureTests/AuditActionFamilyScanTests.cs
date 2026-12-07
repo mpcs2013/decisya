@@ -27,6 +27,8 @@ public class AuditActionFamilyScanTests
     [InlineData("src/Modules/Entitlements/Decisya.Modules.Entitlements/Application/Rogue.cs", "AuditAction.LedgerAccountCreate")]
     [InlineData("src/Modules/Admin/Decisya.Modules.Admin/Endpoints/Rogue.cs", "AuditAction.LedgerAccountRename")]
     [InlineData("src/Decisya.Api/Program.cs", "AuditAction.LedgerAccountCurrencyChange")]
+    [InlineData("src/Modules/Entitlements/Decisya.Modules.Entitlements/Application/Rogue.cs", "AuditAction.LedgerAccountOpeningBalanceCorrect")]
+    [InlineData("src/Decisya.Api/Program.cs", "AuditAction.LedgerAccountDelete")]
     [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Application/Rogue.cs", "AuditAction.EntitlementsTrialStart")]
     [InlineData("src/Modules/Tenancy/Decisya.Modules.Tenancy/Application/Rogue.cs", "AuditAction.EntitlementsOverrideGrant")]
     [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Application/Rogue.cs", "AuditAction . EntitlementsOverrideRevoke")]
@@ -56,7 +58,7 @@ public class AuditActionFamilyScanTests
     {
         var violations = AuditActionFamilyRule.Scan(
         [
-            (LedgerFile, "var a = AuditAction.LedgerAccountCreate; var b = AuditAction.LedgerAccountRename;"),
+            (LedgerFile, "var a = AuditAction.LedgerAccountCreate; var b = AuditAction.LedgerAccountRename; var c = AuditAction.LedgerAccountOpeningBalanceCorrect; var d = AuditAction.LedgerAccountDelete;"),
             (EntitlementsFile, "var a = AuditAction.EntitlementsTrialStart;"),
             ("src/Modules/Audit/Decisya.Modules.Audit/Infrastructure/AuditActionConverter.cs", "AuditAction.LedgerAccountCreate; AuditAction.EntitlementsOverrideGrant;"),
             ("src/Modules/Audit/Decisya.Modules.Audit.Contracts/AuditAction.cs", "using static Decisya.Modules.Audit.Contracts.AuditAction;"),

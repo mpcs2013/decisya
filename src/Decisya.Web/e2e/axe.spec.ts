@@ -70,6 +70,12 @@ async function reachState(page: Page, baseURL: string, audited: AuditedPage): Pr
     case 'accounts-rename-open':
     case 'accounts-limit-refused':
     case 'accounts-list-failed':
+    case 'accounts-future-warning-owner':
+    case 'accounts-correct-open':
+    case 'accounts-correct-errors':
+    case 'accounts-delete-confirm-open':
+    case 'accounts-has-transactions-owner':
+    case 'accounts-two-member-warning':
       // Stubbed API answers plus the interaction the state names (ledger-stubs.ts).
       await reachAccountsState(page, baseURL, audited.state);
       return;
@@ -105,7 +111,8 @@ for (const audited of auditedPages) {
       audited.state === 'alice-logout-failed' ||
       audited.state === 'me-rate-limited' ||
       audited.state === 'accounts-limit-refused' ||
-      audited.state === 'accounts-list-failed';
+      audited.state === 'accounts-list-failed' ||
+      audited.state === 'accounts-correct-errors'; // the stubbed 400 date refusal
 
     await reachState(page, baseURL, audited);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

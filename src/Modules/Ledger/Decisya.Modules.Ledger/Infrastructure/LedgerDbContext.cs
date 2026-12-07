@@ -29,7 +29,7 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
 
         modelBuilder.Entity<Account>(account =>
         {
-            account.ToTable("accounts", table =>
+            account.ToTable(LedgerModule.AccountsTable, table =>
             {
                 table.HasCheckConstraint("ck_accounts_currency", "currency ~ '^[A-Z]{3}$'");
                 table.HasCheckConstraint("ck_accounts_name", $"char_length(name) BETWEEN 1 AND {AccountName.MaxLength}");

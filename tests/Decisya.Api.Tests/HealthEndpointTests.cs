@@ -83,6 +83,7 @@ public class HealthEndpointTests
                 "/api/admin/tenants/{tenantId}/overrides/{featureKey}",
                 "/api/ledger/accounts", "/api/ledger/accounts", "/api/ledger/accounts/{accountId}",
                 "/api/ledger/accounts/{accountId}/name", "/api/ledger/accounts/{accountId}/currency",
+                "/api/ledger/accounts/{accountId}/opening-balance", "/api/ledger/accounts/{accountId}",
             ]);
     }
 
@@ -103,6 +104,7 @@ public class HealthEndpointTests
                 "/api/admin/tenants/{tenantId}/overrides/{featureKey}",
                 "/api/ledger/accounts", "/api/ledger/accounts", "/api/ledger/accounts/{accountId}",
                 "/api/ledger/accounts/{accountId}/name", "/api/ledger/accounts/{accountId}/currency",
+                "/api/ledger/accounts/{accountId}/opening-balance", "/api/ledger/accounts/{accountId}",
             ]);
 
         foreach (var endpoint in routeEndpoints)

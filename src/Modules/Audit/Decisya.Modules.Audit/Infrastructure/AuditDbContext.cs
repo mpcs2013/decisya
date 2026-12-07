@@ -30,14 +30,14 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options, ICu
             {
                 table.HasCheckConstraint(
                     "ck_audit_records_action",
-                    $"action IN ('{AuditActionConverter.TrialStart}', '{AuditActionConverter.OverrideGrant}', '{AuditActionConverter.OverrideRevoke}', '{AuditActionConverter.LedgerAccountCreate}', '{AuditActionConverter.LedgerAccountRename}', '{AuditActionConverter.LedgerAccountCurrencyChange}')");
+                    $"action IN ('{AuditActionConverter.TrialStart}', '{AuditActionConverter.OverrideGrant}', '{AuditActionConverter.OverrideRevoke}', '{AuditActionConverter.LedgerAccountCreate}', '{AuditActionConverter.LedgerAccountRename}', '{AuditActionConverter.LedgerAccountCurrencyChange}', '{AuditActionConverter.LedgerAccountOpeningBalanceCorrect}', '{AuditActionConverter.LedgerAccountDelete}')");
                 table.HasCheckConstraint("ck_audit_records_outcome", $"outcome IN ('{AuditOutcomeConverter.Succeeded}')");
                 table.HasCheckConstraint(
                     "ck_audit_records_feature_key",
                     $"(action IN ('{AuditActionConverter.OverrideGrant}', '{AuditActionConverter.OverrideRevoke}')) = (feature_key IS NOT NULL)");
                 table.HasCheckConstraint(
                     "ck_audit_records_subject",
-                    $"(action IN ('{AuditActionConverter.LedgerAccountCreate}', '{AuditActionConverter.LedgerAccountRename}', '{AuditActionConverter.LedgerAccountCurrencyChange}')) = (subject_id IS NOT NULL)");
+                    $"(action IN ('{AuditActionConverter.LedgerAccountCreate}', '{AuditActionConverter.LedgerAccountRename}', '{AuditActionConverter.LedgerAccountCurrencyChange}', '{AuditActionConverter.LedgerAccountOpeningBalanceCorrect}', '{AuditActionConverter.LedgerAccountDelete}')) = (subject_id IS NOT NULL)");
                 table.HasCheckConstraint("ck_audit_records_trace_id", "trace_id IS NULL OR trace_id ~ '^[0-9a-f]{32}$'");
                 table.HasCheckConstraint("ck_audit_records_actor", "length(btrim(actor_user_id)) > 0");
             });
