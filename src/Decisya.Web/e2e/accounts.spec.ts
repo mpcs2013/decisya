@@ -2206,3 +2206,121 @@ test.describe('criterion 5: no amount is added across currencies', () => {
     expect(text).not.toMatch(/\b(total|sum|subtotal|combined|overall|net worth)\b/i);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// #393 Story 8 (NFR-89, NFR-93): stubbed answers only, outside the real-stack journey slice.
+// ---------------------------------------------------------------------------------------------
+
+test.describe('G1 Story 8 (NFR-89): correction and deletion leave nothing on the device', () => {
+  test('the correction form, a refused date, a warning and the delete dialog keep no value in the url, title, cookies, storage or IndexedDB', async ({
+    page,
+    context,
+    baseURL,
+    monitor,
+  }) => {
+    monitor.allowConsoleErrors = true; // browsers log the stubbed 400 refusal as a console error
+    const accountName = 'Canary-Zephyr-4f9a';
+    const accountId = '00000000-0000-4000-8000-0000000000e8';
+    const refusedDate = '2031-07-19';
+    const acceptedDate = '2033-03-09';
+    const refusedMaxDays = 4567;
+    const warningDays = 7321;
+    // Values distinctive enough to be searched in cookie values as well.
+    const strong = [
+      accountName,
+      '4321.98',
+      '4,321.98',
+      '432198',
+      refusedDate,
+      acceptedDate,
+      openingDateTooFarText(refusedMaxDays),
+      futureDateWarning(warningDays),
+    ];
+    // Bare day counts: searched everywhere except the cookie values, whose random text may hold four digits.
+    const counts = [String(refusedMaxDays), String(warningDays)];
+
+    async function expectNothingKept(label: string): Promise<void> {
+      const state = await readDeviceState(page, context);
+      const surfaces: readonly [string, string][] = [
+        ['url', state.url],
+        ['title', state.title],
+        ['cookies', state.cookieText],
+        ['localStorage', state.localEntries.join('\n')],
+        ['sessionStorage', state.sessionEntries.join('\n')],
+        ['IndexedDB', state.databases.join('\n')],
+      ];
+      for (const [surface, text] of surfaces) {
+        for (const canary of strong) {
+          expect(text, `${label}: ${surface} holds "${canary}"`).not.toContain(canary);
+        }
+        if (surface !== 'cookies') {
+          for (const canary of counts) {
+            expect(text, `${label}: ${surface} holds "${canary}"`).not.toContain(canary);
+          }
+        }
+      }
+      expect(state.localEntries, `${label}: localStorage is empty`).toEqual([]);
+      expect(state.sessionEntries, `${label}: sessionStorage is empty`).toEqual([]);
+      expect(state.databases, `${label}: no IndexedDB database exists`).toEqual([]);
+    }
+
+    await openStubbed(page, baseURL, {
+      accounts: [account({ id: accountId, name: accountName })],
+      prepare: (stub) => {
+        stub.correctOutcome = (id, body) => {
+          const sent = body as { openingDate: string };
+          if (sent.openingDate === refusedDate) {
+            return problem(400, { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: refusedMaxDays });
+          }
+          const saved = account({
+            id,
+            name: accountName,
+            openingBalance: { amountMinor: 432198, currency: 'EUR' },
+            openingDate: sent.openingDate,
+            balance: { amountMinor: 432198, currency: 'EUR' },
+            openingDateDaysAhead: warningDays,
+          });
+          stub.accounts[0] = saved;
+          return { status: 200, body: saved };
+        };
+        stub.deleteOutcome = () => {
+          stub.accounts.splice(0, 1);
+          return { status: 204, body: null };
+        };
+      },
+    });
+
+    await expect(heading(page, accountName)).toBeVisible();
+    await expectNothingKept('the list');
+
+    // The correction form holds the canary amount and the refused date.
+    await correctButton(page, accountName).click();
+    await correctBalanceField(page, accountName).fill('4321.98');
+    await correctDateField(page, accountName).fill(refusedDate);
+    await expect(correctBalanceField(page, accountName)).toHaveValue('4321.98');
+    await expectNothingKept('the open correction form');
+
+    // The refusal shows the number of the server.
+    await saveCorrection(page).click();
+    await expect(
+      page.locator('.field-error').filter({ hasText: openingDateTooFarText(refusedMaxDays) }),
+    ).toBeVisible();
+    await expectNothingKept('the refused date');
+
+    // The accepted date shows the warning with its day count.
+    await correctDateField(page, accountName).fill(acceptedDate);
+    await saveCorrection(page).click();
+    await expect(itemOf(page, accountName)).toContainText(futureDateWarning(warningDays));
+    await expect(itemOf(page, accountName)).toContainText('4,321.98 EUR');
+    await expectNothingKept('the saved correction and its warning');
+
+    // The delete dialog, then the confirmed delete.
+    await deleteButton(page, accountName).click();
+    await expect(deleteDialog(page, accountName)).toBeVisible();
+    await expectNothingKept('the open delete dialog');
+    await confirmDelete(page).click();
+    await expect(heading(page, accountName)).toHaveCount(0);
+    await expect(statusRegion(page)).toHaveText(deletedText(accountName));
+    await expectNothingKept('the deleted account');
+  });
+});

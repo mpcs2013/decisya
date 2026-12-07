@@ -34,10 +34,10 @@ public static partial class MigrationRunner
     private static readonly string[] LedgerTablePrivileges = ["SELECT", "INSERT", "UPDATE"];
 
     /// <summary>The one per-table <c>DELETE</c> of the ledger role: the accounts table. A table added later gets none unless listed here.</summary>
-    private static readonly TableGrant[] LedgerTableGrants = [new TableGrant(LedgerModule.AccountsTable, "DELETE")];
+    internal static readonly TableGrant[] LedgerTableGrants = [new TableGrant(LedgerModule.AccountsTable, "DELETE")];
 
     /// <summary>A privilege granted on one named table of the module's schema, on top of the schema-wide list.</summary>
-    private sealed record TableGrant(string Table, string Privilege);
+    internal sealed record TableGrant(string Table, string Privilege);
 
     /// <summary>A table name is a plain lower-case identifier; no quote, upper case or schema dot can pass.</summary>
     [GeneratedRegex(@"\A[a-z][a-z0-9_]{0,62}\z")]
@@ -261,7 +261,7 @@ public static partial class MigrationRunner
     /// allow-list, the table a plain lower-case identifier other than the migrations history table. A failure throws
     /// <see cref="ArgumentException"/> naming the parameter, never the value.
     /// </summary>
-    private static void ValidateTableGrants(IReadOnlyList<TableGrant> tableGrants, string migrationsHistoryTable)
+    internal static void ValidateTableGrants(IReadOnlyList<TableGrant> tableGrants, string migrationsHistoryTable)
     {
         ArgumentNullException.ThrowIfNull(tableGrants);
 

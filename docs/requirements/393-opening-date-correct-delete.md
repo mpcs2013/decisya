@@ -599,3 +599,199 @@ No open question remains.
 3. CI's `e2e` job is the binding E2E run when another project's stack occupies the shared Docker (manifest lesson from #342).
 
 <!-- gate: G1 | verdict: PASS-WITH-NOTES | issue: #393 -->
+
+## Traceability
+
+Gate G5 (test-engineer, 2026-12-07). Every acceptance criterion of Stories 1 to 8, NFR-90 to NFR-93 and the MUSTs M393-01 to M393-05 (with S393-03 and S393-04) is mapped to named tests, or marked `manual` or `gap` with a reason.
+
+**Status of the evidence (read first).**
+- The G5 author had no shell; the new .NET tests were written by reading. The main session then built and ran them (2026-12-07), and the results below replace the earlier "not run" status.
+
+| Check | Result (main session, 2026-12-07) |
+| --- | --- |
+| `dotnet build decisya.slnx -warnaserror -nodeReuse:false` | 0 warnings, 0 errors (after fixing 11 compile errors: NodaTime has no public `DaysSinceEpoch`, now `Period.Between(..., PeriodUnits.Days).Days`; and CA2263, now `Be<int?>()`) |
+| .NET unit lane (no Integration, no AppHost) | 2607 tests, 2606 passed on the first run. The one failure, `The_exported_types_of_the_module_are_still_exactly_three`, saw the public EF migration class `AddAccounts` of #341; the test now excludes the `Infrastructure.Migrations` namespace and still fails for any other new public type. `LedgerOpeningDateRulesTests` passes 15/15 |
+| Integration, `Decisya.Modules.Ledger.Tests` | 111/111 |
+| Integration, `Decisya.Infrastructure.Migrator.Tests` | 37/37 |
+| Integration, `Decisya.Bff.Tests` | 110/110 |
+| Integration, `Decisya.Api.Tests` | 216/221. The 5 failures: the three `Parallel_creates_through_the_real_host_never_pass_the_limit_and_never_return_a_5xx` cases (the same way on `main` on this host, A/B in the manifest's G4 evidence), and the two new HTTP races `A_deletion_and_16_creates_at_the_limit_never_pass_it_in_any_order_through_the_real_host` and `A_deletion_that_holds_the_lock_first_lets_exactly_one_of_16_creates_succeed_through_the_real_host`. Every unexpected 500 in that run was `53300: sorry, too many clients already` (75); the other 500s are the intended fault-injection tests. **Binding run: CI (local 53300 limit)** for these five rows |
+| Web: typecheck, lint, build; Vitest | exit 0 each; 22 files, 675 tests |
+
+- E2E rows are "mapped, binding run pending": the binding run is CI `e2e` (both browsers pass, zero axe violations in the thirteen `/accounts` states, the journey's path line `full` in both browsers).
+- Api Integration rows other than the five above passed locally; the five are "binding run: CI (local 53300 limit)": the two HTTP race rows of Story 3 and the parallel-create rows of the #341 limit.
+- Frontend tests were written by frontend-dev at G4 (and the Story 8 E2E test afterwards) and are cited by their titles as found in the files; this gate did not change them.
+
+### Key to the test locations
+
+| Short name | Location |
+| --- | --- |
+| **OD** | `tests/Modules/Decisya.Modules.Ledger.Tests/OpeningDateLimitTests.cs` (Unit) |
+| **ACD** | `tests/Modules/Decisya.Modules.Ledger.Tests/AccountOpeningCorrectionDomainTests.cs` (Unit) |
+| **LR** | `tests/Modules/Decisya.Modules.Ledger.Tests/LedgerOpeningDateRulesTests.cs` (Architecture) |
+| **LOS** | `.../LedgerOpeningDateScenarioTests.cs` (Integration, real `decisya_ledger` role, Postgres 18) |
+| **LCS** | `.../LedgerCorrectionScenarioTests.cs` (Integration) |
+| **LDS** | `.../LedgerDeleteScenarioTests.cs` (Integration) |
+| **LDR** | `.../LedgerDeleteRaceTests.cs` (Integration, 20 rounds) |
+| **LCI** | `.../LedgerCorrectDeleteIsolationTests.cs` (Integration, two tenants) |
+| **LAU** | `.../LedgerAuditTests.cs` (G4 fix-up: sixteen rows, eight codes, `pg_constraint` catalog text, `ledger.account.purge` refused) |
+| **API** | `tests/Decisya.Api.Tests/Authentication/LedgerEndpointPostgresTests.OpeningDate.cs` (partial of the #341 class; real Api host, fixed `IClock`, Integration) |
+| **MIG-U** | `tests/Decisya.Infrastructure.Migrator.Tests/MigrationRunnerTableGrantTests.cs` (Unit) |
+| **MIG-I** | `tests/Decisya.Infrastructure.Migrator.Tests/LedgerRoleIntegrationTests.cs` (Integration) |
+| **ARC** | `tests/Decisya.ArchitectureTests/LedgerOpeningDateSourceRuleTests.cs`, `AccountCascadeRuleTests.cs`, `BulkStatementCallSiteRuleTests.cs`, `AuditActionFamilyScanTests.cs`, `ExplicitTransactionRule` |
+| **BFF** | `tests/Decisya.Bff.Tests/LedgerApiAntiforgeryTests.cs` (Integration; two rows added) |
+| **CON** | `tests/Decisya.ContractTests`: `LedgerOpenApiContractTests`, `SpaLedgerClientLockTests` |
+| **E2E** | `src/Decisya.Web/e2e/accounts.spec.ts` (Playwright, Firefox and Chromium, stubbed states) |
+| **JNY** | `src/Decisya.Web/e2e/accounts-journey.ts` (real stack) with `src/Decisya.Web/src/accounts-journey.test.ts` (Vitest) |
+| **AXE** | `src/Decisya.Web/e2e/axe.spec.ts` with `e2e/audited-pages.ts` and `src/audited-pages.test.ts` (Vitest) |
+| **VT** | Vitest files under `src/Decisya.Web/src`: `api/ledger.test.ts`, `api/ledger-contract.test.ts`, `accounts/form-model.test.ts`, `accounts/alert-view.test.ts`, `accounts/accounts-boundary.test.ts` |
+
+Method names below are the Gherkin titles with underscores, in the class named; "(theory)" means the case rows of G1's Examples tables.
+
+### Story 1: a future opening date within the limit (NFR-90)
+
+| Scenario | Tests |
+| --- | --- |
+| Future date inside the limit is accepted with a day count (1, 30, 180) | OD `A_future_opening_date_inside_the_limit_is_accepted_with_a_day_count` (theory); LOS and API, same name (theory; API also reads the account as a member); E2E `owner and member see the count the server sent, as text, singular and plural, and none for a past date` |
+| Today or earlier carries no warning | OD, LOS, API `A_date_of_today_or_earlier_carries_no_warning` (theory; API asserts the member is present and null); API `An_account_with_no_opening_date_carries_a_null_day_count_in_the_list` |
+| Beyond the limit is refused, nothing stored | OD `A_date_beyond_the_limit_is_refused`; LOS and API `A_date_beyond_the_limit_is_refused_and_nothing_is_stored` (theory: `code`, `maxDaysAhead`, fixed `detail`, no account, no audit record); E2E `a date beyond the limit is refused next to the field with the number of the server` |
+| The server decides today | API `The_server_decides_today` (a `Date` header and `X-` headers from 2026-12-20, a `today` body member refused as `body_invalid`); OD `Today_is_the_UTC_date_whatever_the_instants_offset_in_another_zone_would_say`; E2E `a browser clock moved far away changes nothing: the page shows the server count`; VT `accounts-boundary.test.ts` R-W17 `finds no Date, Temporal, getTime, toISOString or Date.now`; LR `IClock_is_taken_by_application_types_only_never_by_the_domain_or_an_endpoint`; ARC `LedgerOpeningDateSourceRuleTests.Over_the_real_source_tree_today_has_one_source_and_the_setting_key_one_home` |
+| Boundary follows the server's date at midnight | OD `The_boundary_follows_the_servers_date_at_midnight`; LOS and API, same name (23:59:59 then 00:00:00 UTC) |
+| A date with no opening balance is still refused | API `A_date_with_no_opening_balance_is_still_refused_as_in_341`; the #341 theory `Invalid_input_is_refused_with_a_generic_validation_error_and_nothing_is_stored` |
+| The limit is a setting of the server, default 180 | API `The_limit_is_a_setting_of_the_server_with_a_default_of_180_days` (30 set: day 30 accepted, day 31 refused naming 30; a header, a body member, a trial change nothing); LOS same name; OD `The_default_is_180_days_and_the_bounds_are_1_to_366`, `The_limit_set_to_30_names_30_in_its_boundary`; LR `The_limit_resolves_from_the_root_with_scope_validation_on_and_holds_the_hosts_value`, `No_request_type_has_a_member_named_for_today_a_clock_a_zone_or_the_limit`; ARC `A_red_fixture_that_names_the_setting_key_in_the_module_fails_the_scan` |
+| A bad setting stops the server from starting | API `A_bad_setting_stops_the_server_from_starting` (sixteen values: empty, spaces, `abc`, `12.5`, `+30`, `-5`, `0`, `367`, `100000`, overflow, padded, `1e2`, hex, comma, full-width digits); API `A_bad_settings_value_is_quoted_in_no_exception_and_no_log_record` (distinctive `98765x`); OD `A_limit_outside_the_bounds_throws_with_a_fixed_message_that_never_holds_the_value`; LR `A_host_value_outside_the_bounds_fails_at_first_resolution_rather_than_running_on_a_default` |
+| A valid setting at the bounds starts the server | API `A_valid_setting_at_the_bounds_starts_the_server_and_the_boundary_follows_it` (1, 366, `0180`); OD `A_limit_inside_the_bounds_is_kept` |
+| A stored date beyond the limit is never rechecked by a rename or a read | LOS and API `A_stored_date_beyond_the_limit_is_never_rechecked_by_a_rename_or_a_read` |
+| Currency change restating a date beyond the limit is refused (D9) | LOS and API `A_currency_change_that_restates_a_date_beyond_the_limit_is_refused`; OD `A_restated_date_beyond_the_limit_that_differs_from_the_stored_one_is_refused` |
+| Currency change restating the unchanged stored date is accepted | LOS and API `A_currency_change_that_restates_the_unchanged_stored_date_is_accepted_even_beyond_the_limit`; OD `A_restated_date_equal_to_the_stored_one_is_accepted_even_beyond_the_limit` |
+| Currency change restating a different date inside the limit is accepted | LOS and API `A_currency_change_that_restates_a_different_date_inside_the_limit_is_accepted`; OD `A_restated_date_that_differs_but_lies_inside_the_limit_is_accepted` |
+| Correction restating the unchanged stored date beyond the limit is accepted | LCS and API `A_correction_that_restates_the_unchanged_stored_date_beyond_the_limit_is_accepted` |
+| Extras (D9 and R-393-8): a restated null is never refused; a create always applies the rule | OD `A_restated_null_date_is_never_refused_whatever_is_stored`; LOS `A_currency_change_that_restates_neither_balance_nor_date_is_never_refused_by_the_limit`, `A_create_always_applies_the_limit_even_for_a_date_a_stored_account_already_holds` |
+
+### Story 2: correct the opening balance and date
+
+| Scenario | Tests |
+| --- | --- |
+| The owner corrects the opening balance and date | ACD `The_owner_corrects_the_opening_balance_and_date`; LCS and API, same name (one audit record, action `ledger.account.opening_balance_correct`, subject the account id) |
+| The corrected date follows the future-date rule | LCS and API `The_corrected_date_follows_the_future_date_rule` (30 days ahead accepted; beyond refused with `maxDaysAhead`, account unchanged, no record) |
+| A negative opening balance is allowed | ACD, LCS, API `A_negative_opening_balance_is_allowed` (API: `..._in_a_correction`) |
+| Both or neither | API `Both_or_neither_in_a_correction` (one member null: `opening_pair_invalid`; both null: cleared, one record); LCS `Restating_neither_clears_the_opening_balance_to_zero_with_no_date_and_writes_one_audit_record`; ACD `Restating_neither_clears_the_opening_balance_to_zero_with_no_date`, `A_balance_without_a_date_or_a_date_without_a_balance_is_a_programming_error` |
+| Invalid input gives a generic validation error (range, decimal, other currency, not a calendar date, unknown field, not JSON) | API `Invalid_input_to_a_correction_is_refused_with_a_generic_validation_error_and_the_account_is_unchanged` (eleven rows); API `A_correction_with_a_wrong_content_type_or_charset_is_refused_and_nothing_is_stored`; the #341 theories `A_request_that_is_not_JSON...`, `A_body_over_4_KiB...`, `A_charset_other_than_utf_8...` extended with the `opening-balance` route; LCS `A_correction_in_another_currency_than_the_accounts_is_refused_and_the_account_is_unchanged` |
+| S393-04: `{}` and a missing member never clear the balance | API `A_correction_body_with_a_member_missing_is_refused_and_never_clears_the_balance` (five bodies, `body_invalid`) |
+| A correction that changes nothing is refused | ACD `A_correction_that_changes_nothing_is_recognised_as_unchanged` and its `not_unchanged` theory; LCS and API `A_correction_that_changes_nothing_is_refused` |
+| An account that holds a transaction cannot be corrected here | LCS `An_account_that_holds_a_transaction_cannot_be_corrected_here` and `The_refusals_follow_the_order_of_the_architecture_note` (through `IAccountActivity`, A6); ACD `An_account_that_holds_a_transaction_cannot_be_corrected_and_nothing_changes`. **HTTP 409: handler-level until EP-04, Marco 2026-12-07 ("409: handler-level until EP-04"; no `InternalsVisibleTo` for `Decisya.Api.Tests`), see Notes 1** |
+| A member cannot correct | API `A_member_cannot_correct_and_the_refusal_runs_before_any_ledger_query` (403, zero ledger commands, non-vacuous capture); E2E `a member sees the list, the use and the statement, and no control in the page or the tab order` |
+| A request without antiforgery is refused | BFF `A_ledger_write_without_the_antiforgery_header_is_refused_and_the_api_receives_nothing` (new row `PUT .../opening-balance`) and the forwarding case with a valid pair; E2E `a save sends both members with the header, shows the new balance and returns focus to the control` |
+
+### Story 3: delete an account that holds no transaction (NFR-91, NFR-92)
+
+| Scenario | Tests |
+| --- | --- |
+| The owner deletes an account with no transaction | LDS and API `The_owner_deletes_an_account_with_no_transaction` (204 with no body and `no-store`, read 404, list used 1 of 2, other account unchanged, one audit record `ledger.account.delete`); LDS `The_last_account_of_a_space_can_be_deleted_when_it_holds_no_transaction` (decision 5); JNY (real stack) `delete-204` |
+| The freed place can be used at once | LDS and API `The_freed_place_can_be_used_at_once`; JNY `freed-place-used` |
+| A deletion and a create at the limit never pass it | LDR `A_deletion_that_holds_the_lock_first_lets_exactly_one_of_16_creates_succeed` (**ordered**, 20 rounds, exactly 1 success and 15 refusals); LDR `A_deletion_and_16_creates_at_the_limit_never_pass_it_in_any_order` (**unordered**, 20 rounds, at most 2 accounts, successes in {0, 1}, audit = 3 + successes); API `A_deletion_that_holds_the_lock_first_lets_exactly_one_of_16_creates_succeed_through_the_real_host` and `A_deletion_and_16_creates_at_the_limit_never_pass_it_in_any_order_through_the_real_host` (one round each, no 5xx); LDR `A_deletion_racing_a_write_to_the_same_row_leaves_a_stable_outcome_and_a_matching_audit_count` (rename, correction, currency change; M393-03 (b)) |
+| An account that holds a transaction cannot be deleted here | LDS `An_account_that_holds_a_transaction_cannot_be_deleted_here_even_when_it_is_the_last_one` (M393-03 (c); account kept, no record, lock row rolled back); LDS `The_has_transactions_check_runs_after_the_row_is_deleted_and_while_its_row_lock_is_held` (answers true after the delete, `FOR UPDATE NOWAIT` proves the row lock, delete rolled back); LCI `A_foreign_id_learns_nothing_whatever_the_request_would_otherwise_answer`. **HTTP 409: handler-level until EP-04, Marco 2026-12-07 ("409: handler-level until EP-04"; no `InternalsVisibleTo` for `Decisya.Api.Tests`), see Notes 1** |
+| A transaction that arrives while the deletion runs is never lost | **Carried to EP-04** (G2 "Carried to EP-04", five hard rules; NFR-92 says "through the seam until EP-04"). Proved through the seam: LDS `The_has_transactions_check_runs_after_the_row_is_deleted_and_while_its_row_lock_is_held`; ARC `AccountCascadeRuleTests` (no cascading key onto `Account`, red and green fixtures) |
+| A member cannot delete | API `A_member_cannot_delete_and_the_refusal_runs_before_any_ledger_query`; E2E `a 403 shows the owner-only message and reads the role again` (delete) and the member case above |
+| A deletion is not repeatable | LDS and API `A_deletion_is_not_repeatable` (second is 404, no second record); LDS `A_space_that_never_held_an_account_gets_the_generic_not_found_and_writes_nothing` |
+| A request without antiforgery is refused | BFF same theory, new row `DELETE /api/ledger/accounts/{id}`; JNY observes the `DELETE` with `X-XSRF-TOKEN` and 204 |
+| The ledger role can delete accounts and nothing else new | MIG-I `Decisya_ledger_can_delete_from_the_accounts_table_and_from_no_other_ledger_or_audit_table`; `Decisya_ledger_holds_exactly_SELECT_INSERT_and_UPDATE_on_the_ledger_tables_and_the_same_after_a_second_RunAsync` (exact ACL, G4 fix-up); `A_table_added_to_ledger_later_gets_SELECT_INSERT_and_UPDATE_but_no_DELETE_and_the_accounts_grant_stays` (M393-02 (c), two passes); `Tenancy_and_Entitlements_get_no_per_table_grant_from_the_ledger_step`; `A_run_that_finds_the_ledger_grants_widened_narrows_them_again_and_never_widens_anything`; MIG-U (R-393-9 validation: privilege outside the list, table with quote, upper case, dot, space, newline, over 63 characters, the history table, null; message never names the value); ARC `BulkStatementCallSiteRuleTests` (no `ExecuteDelete`, one `ExecuteUpdate` site, `AccountBookLock.TakeAsync`) |
+
+### Story 4: the screen shows and explains the future date
+
+| Scenario | Tests (all E2E rows: mapped, binding run pending) |
+| --- | --- |
+| Warning after saving a future date; one day in the singular; stays on the list; text not colour | E2E `owner and member see the count the server sent, as text, singular and plural, and none for a past date`, `a saved future date is announced once in the polite region and the next write empties it`; VT `alert-view.test.ts` `writes the warning in the singular and the plural`; VT `ledger.test.ts` `keeps the server day count %i as it is` |
+| A date beyond the limit is refused next to the field, with the server number (45 in a test), no limit in the page source | E2E `a date beyond the limit is refused next to the field with the number of the server`, `a refusal without a usable number uses the fixed text, and the account limit member is never read as days`; VT `alert-view.test.ts` `maps the date refusal with the server number, never a number of the page`; VT `accounts-boundary.test.ts` R-W18 `has no numeric literal beyond 0 and 1 on a line that mentions days`, `builds the day texts from their argument only`; VT `ledger.test.ts` `parseOpeningDateRefusal (R-W19) reads only code and maxDaysAhead` |
+| Another 400 keeps the fixed message of #342 | E2E `another 400 on create keeps the fixed message of #342`, `a 400 shows one fixed message and keeps what was typed` |
+| The page does not decide today | E2E `a browser clock moved far away changes nothing: the page shows the server count`; VT R-W17 `finds no Date, Temporal, getTime, toISOString or Date.now`, `keeps the lint rule that bans the globals` |
+
+### Story 5: the screen corrects the opening balance and date (E2E: mapped, binding run pending)
+
+| Scenario | Tests |
+| --- | --- |
+| The owner corrects an account from the list (prefill in the currency's notation, request with the header, focus back) | E2E `a form opens with the stored values in the currency notation, focus on the balance, the currency as text`, `a save sends both members with the header, shows the new balance and returns focus to the control`; JNY `correct-put-200`, `correct-listed`, `future-warning` |
+| Each correction control names its account | E2E `each delete control names its account and opens a native modal with focus on Cancel` and the tab-order case; VT `accounts-boundary.test.ts` S393-02 `sends the request with the id bound when the control was activated` |
+| The form follows the amount rules of #342 | E2E `the amount is read with the exponent of the account currency: decimals in JPY are refused`, `... is refused next to the field and sends nothing` (each row); VT `form-model.test.ts` `validateCorrection (R-W20)` (`trims the typed text and converts it with the exponent...`, `puts focus on the balance before the date`, `knows no date limit`) |
+| Clearing the opening balance | E2E `emptying both fields clears the opening balance: both members are sent as null`; VT `ledger.test.ts` `sends both members as null to clear`; VT `form-model.test.ts` `treats both fields empty as a clear`; API `Both_or_neither_in_a_correction` |
+| A correction can be cancelled with the keyboard | E2E `Escape and Cancel close the form with focus on the control and send nothing`, `only one inline form is open at a time across the list`; JNY `correct-cancelled` |
+| An account that holds a transaction offers no correction | E2E `an account that holds a transaction offers no correction or deletion, for the owner and the member`, `a member sees the sentence for an account with transactions and no control`; AXE state `accounts-has-transactions-owner` |
+| The server refuses because a transaction exists | E2E `a 409 "has transactions" closes the form, shows one fixed message and the control is gone after the reload` (stubbed; the real 409 waits for EP-04); VT `alert-view.test.ts` `maps the correction outcomes (D5 of #393)` |
+| Other refusals use fixed messages (404, 403, unchanged, 429 / 5xx / none) | E2E `a 404 closes the form, reloads the list, shows the fixed message and focuses "Your accounts"`, `a 403 keeps the form, shows the owner-only message and reads the role again`, `"unchanged" and another 400 stay in the form with a fixed message`, `a 500 shows one generic message, no server text, and reloads the list once` |
+| A double submit sends one request | E2E `a double submit sends one request and exposes the unavailable state` (correction) |
+| The currency is shown as text only | E2E `a form opens with the stored values in the currency notation, focus on the balance, the currency as text` |
+| A member sees no correction control; role unknown shows none | E2E `a member sees the list, the use and the statement, and no control in the page or the tab order`; `an unknown role (%s) shows the list and neither the correction nor the delete control` (rows) |
+
+### Story 6: the screen deletes an account after a confirmation (E2E: mapped, binding run pending)
+
+| Scenario | Tests |
+| --- | --- |
+| The owner deletes after confirming (names the account, 0 transactions, cannot be undone; the count falls; focus and status) | E2E `a confirm deletes the account the dialog names, the second of the list included, with one DELETE and no body`; JNY `delete-204`; VT `alert-view.test.ts` `writes the deletion text with the name` |
+| Cancelling changes nothing (Escape, Cancel; focus back on Delete) | E2E `Escape and Cancel close the dialog, send nothing and return focus to that account's Delete control`; JNY `delete-cancelled` |
+| Each delete control names its account | E2E `each delete control names its account and opens a native modal with focus on Cancel`; JNY (exact accessible name) `locates the delete control by its exact accessible name and never by substring` (VT) |
+| The freed place is visible and usable | JNY `freed-place-used`; E2E `a confirm deletes the account...` (the limit sentence goes) |
+| An account that holds a transaction offers no deletion | E2E `an account that holds a transaction offers no correction or deletion, for the owner and the member` |
+| The server refuses because a transaction exists | E2E `a 409 "has transactions" shows one fixed message, reloads, and focus goes to that account's Rename control` |
+| Other refusals use fixed messages | E2E `a 404 closes the dialog, reloads the list, shows the fixed message and focuses "Your accounts"`, `a 403 shows the owner-only message and reads the role again`, `... shows one generic message, keeps the account listed and reloads the list once` (rows) |
+| A double confirm sends one request | E2E `a double confirm sends one request and exposes the unavailable state` |
+| A member sees no delete control; the role is unknown | E2E member and `an unknown role (%s)` cases above; VT `alert-view.test.ts` `says add, change or delete in the owner-only texts` |
+
+### Story 7: isolation and audit (invariant 1, BOLA, ADR-0013; NFR-91)
+
+| Scenario | Tests |
+| --- | --- |
+| Another space's account cannot be corrected or deleted (generic 404 equal to a missing id, nothing written) | LCI `Another_spaces_account_cannot_be_corrected_or_deleted_and_the_answer_is_the_one_for_a_missing_id`, `A_foreign_id_learns_nothing_whatever_the_request_would_otherwise_answer`; API `Another_spaces_account_cannot_be_corrected_or_deleted_and_the_answer_is_the_generic_404_for_a_missing_id` (five bodies that would otherwise give each code, plus a malformed id, on both routes; M393-01 (b)) |
+| A deletion in one space leaves another space's count alone (only its own lock row taken) | LDS and API `A_deletion_in_one_space_leaves_another_spaces_count_and_lock_row_alone` |
+| A deletion cannot reach another tenant's row through the global filter | LCI `A_deletion_cannot_reach_another_tenants_row_through_the_global_filter` (stub with B's id under A: no row), `A_stub_row_that_carries_tenant_B_deleted_under_tenant_A_throws_the_tenant_guard_before_any_SQL`, `Both_spaces_correct_and_delete_their_own_accounts_and_never_each_others` (the two-tenant matrix); API `Both_spaces_correct_and_delete_their_own_accounts_and_never_each_others`; LDS `The_delete_predicate_holds_both_the_account_id_and_the_tenant` (SQL capture, M393-01 (c)) |
+| A correction and a deletion each write one audit record in the same transaction (closed set, subject the account id, actor, time, trace id, no name, amount, date) | LCS `The_owner_corrects_the_opening_balance_and_date`, `The_audit_record_of_a_correction_holds_no_name_amount_or_date`; LDS `The_deletion_record_keeps_no_name_amount_or_date`; API `Each_correction_and_deletion_leaves_one_audit_record_with_the_account_id_and_no_name_amount_or_date`; LAU (sixteen rows, eight codes, catalog text of the two checks, a raw insert of `ledger.account.purge` refused); `AuditWriterTests`, `AuditModuleBoundaryTests` (eight values), ARC `AuditActionFamilyScanTests` (G4 fix-up); ARC `ExplicitTransactionRule` (the two handlers) |
+| The deletion record keeps no name | LDS `The_deletion_record_keeps_no_name_amount_or_date` (canary name; the id survives and points at nothing) |
+| A failed audit write rolls the change back | LCS `A_failed_audit_write_rolls_the_correction_back`; LDS `A_failed_audit_write_rolls_the_deletion_back_and_the_account_still_exists`; API `A_failed_audit_write_rolls_a_correction_and_a_deletion_back_and_the_request_does_not_report_success` (500) |
+| A failed account write leaves no audit record | LCS `A_failed_account_write_leaves_no_audit_record`, `A_commit_that_fails_leaves_the_correction_undone_and_no_audit_record`; LDS `A_failed_account_write_leaves_no_audit_record`, `A_commit_that_fails_leaves_the_account_and_no_audit_record`; API `A_failed_account_write_leaves_no_audit_record_for_a_correction_or_a_deletion` (a check constraint and a delete trigger as the database owner) |
+| Refusals write no audit record; no name, amount or user id in a log line or a metric | every refusal row above asserts the audit count unchanged; API `The_name_the_amount_and_the_date_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body_on_the_correction_and_deletion_paths` (success, too far, unchanged, mismatch, 404s, the two 500 paths; metric tags carry no id or tenant); the #341 canary test (operations and reasons lists now include the new values) |
+| No tenant means no rows | LCS `No_tenant_means_no_rows_and_a_refused_correction_runs_no_query`; LDS `No_tenant_means_no_rows_and_a_refused_delete_runs_no_query` (zero commands); API `A_caller_with_no_tenant_or_no_membership_cannot_correct_or_delete` (also anonymous 401) |
+
+### Story 8: keyboard, screen reader, nothing on the device (NFR-93)
+
+| Scenario | Tests (E2E rows: mapped, binding run pending) |
+| --- | --- |
+| Zero axe violations in every new state (six states, both browsers) | AXE `axe.spec.ts` for `accounts-future-warning-owner`, `accounts-correct-open`, `accounts-correct-errors`, `accounts-delete-confirm-open`, `accounts-has-transactions-owner`, `accounts-two-member-warning`; VT `audited-pages.test.ts` `names the six states of #393 (R-W21)`, `names thirteen distinct states` |
+| Every new step by keyboard alone | E2E `the whole correction is done with the keyboard alone`, `the whole deletion is done with the keyboard alone`, `Enter on the opened dialog does not delete: it activates Cancel`, `the tab order is skip link, header, navigation, each account's three controls, the four fields, submit` |
+| Outcomes and warnings are announced once | E2E `a saved future date is announced once in the polite region and the next write empties it`, `a create and a rename announce nothing; the limit refusal is announced once, also after the reload` |
+| No account data on the device | JNY storage step (cookies, `localStorage`, `sessionStorage`, IndexedDB, title, address; before any deletion); E2E `an open delete dialog holds no name after pagehide`, `a deletion outcome in the status region holds no name after pagehide`; VT `accounts-boundary.test.ts` `renders the dialog and the status region inside the page: no portal, no document.body`. E2E `G1 Story 8 (NFR-89): correction and deletion leave nothing on the device` / `the correction form, a refused date, a warning and the delete dialog keep no value in the url, title, cookies, storage or IndexedDB` (`accounts.spec.ts` 2210-2326, read by G5: canary name, amounts `4321.98` in three notations, a refused and an accepted date, the server's limit 4567 and day count 7321 as numbers and as texts; checked after the list, the open form, the refusal, the saved warning, the open dialog and the deleted account against url, title, cookie values, `localStorage`, `sessionStorage` and IndexedDB, with the three stores asserted empty; it proves Story 8 for the correction and delete states) (mapped, binding run pending: CI `e2e`) |
+| Static rules hold | VT `accounts-boundary.test.ts` R-W17, R-W18, R-W10 (`keeps the two new components to the ledger client, the money module and their own folder (R-W10)`), `wraps every inline name in bdi`, `opens the dialog as a native modal with focus on Cancel, never on the confirm button` |
+| The new audited states are in the list | VT `audited-pages.test.ts` `audits /accounts in the state %s`, `audits no other state of /accounts` |
+| (NFR-93) a screen reader announces the outcomes | **manual**: no assistive-technology run is possible in this pipeline. Reasoned check: the live region (`role="status"`) is always in the DOM, the dialog is a native `<dialog>` opened with `showModal()` with `aria-labelledby` and `aria-describedby`, focus moves to named places (asserted in the E2E rows above), and axe reports no violation. Marco may run NVDA on Firefox once before release |
+
+### Non-functional rows and the security MUSTs
+
+| Id | Tests |
+| --- | --- |
+| NFR-90 | OD (days 0, 1, limit, limit + 1; midnight UTC; every limit 1 to 366), LOS, API (boundary, setting, bad values, no client input), LR, ARC source scan; VT R-W17 and R-W18 |
+| NFR-91 | LCI, LDS, LCS, API (403 before any query, generic 404, two-tenant matrix, audit one-to-one, fault paths), MIG-I and MIG-U (grants), LAU |
+| NFR-92 | LDR (ordered and unordered, 20 rounds each, plus the three interleavings), API (one round each), LDS (the row lock under the check). The "first transaction racing a deletion" half waits for EP-04 (Gaps 2) |
+| NFR-93 | AXE, E2E keyboard and focus rows, VT audited pages; screen reader `manual` (above) |
+| M393-01 (a)-(e) | (a) `EntitlementMarkerTests` (seven endpoints, owner policy on every non-GET, G4 fix-up) and `HealthEndpointTests` route lists; (b) API generic 404 test above, LCI; (c) LDS `The_delete_predicate_holds_both_the_account_id_and_the_tenant`, LCI stub tests, ARC `BulkStatementCallSiteRuleTests`; (d) API member tests with the zero-command capture, LCS and LDS no-tenant tests; (e) BFF two new rows |
+| M393-02 (a)-(d) | MIG-U (a), MIG-I (b, c), the migrator's code and `LedgerModule.DatabaseRole` doc comment (d, read at G6) |
+| M393-03 (a)-(e) | (a) LDS lock-held test, ARC `BulkStatementCallSiteRuleTests`, ARC `ExplicitTransactionRule`; (b) LDR; (c) LDS last-account test; (d) ARC `AccountCascadeRuleTests` (red `CascadeFixture`, `SetNullFixture`; green `RestrictFixture`, `NoActionFixture`; live Ledger model); (e) orchestrator at G7 |
+| M393-04 (a)-(d) | (a) `AuditWriterTests` (enumerates the enum); (b) LAU catalog text and raw-insert refusals; (c) the migration and script headers (read at G6); (d) LCS, LDS, API fault tests and canary tests |
+| M393-05 (a)-(d) | (a, b) API bad-setting tests, OD bounds; (c) LR, ARC source scan (key in one file, no environment form in source); (d) OD, API `The_server_decides_today`, ARC source scan (one `InUtc(`) |
+| S393-03 | OD `The_largest_and_smallest_dates_give_a_day_count_or_none_and_never_throw`; LOS `A_stored_date_of_9999_12_31_gives_a_real_day_count_on_a_list_a_read_and_a_rename`; API `A_stored_date_of_9999_12_31_gives_a_real_day_count_and_no_5xx_on_a_list_a_read_and_a_rename` |
+| S393-04 | API `A_correction_body_with_a_member_missing_is_refused_and_never_clears_the_balance` |
+| S393-01, S393-02 (frontend) | JNY Vitest `deletableNames` and `every DELETE addresses an account of this run (S393-01 a)`; VT `accounts-boundary.test.ts` `S393-02` group |
+| R-393-1 to R-393-11 | R-393-1, R-393-2, R-393-10 at G4 fix-up (`BulkStatementCallSiteRuleTests`, `ExplicitTransactionRule`, `AuditActionFamilyScanTests`, `AuditWriterTests`); R-393-3 LR and ARC `LedgerOpeningDateSourceRuleTests` (red and green rows); R-393-4 OD, LR and ARC; R-393-5 `EntitlementMarkerTests`; R-393-6 LR `The_exported_types_of_the_module_are_still_exactly_three`, `The_public_members_of_LedgerModule_are_exactly_the_ones_G2_lists`, `The_contracts_export_the_341_types_plus_the_correction_request_and_thirteen_codes`, `AccountDto_ends_with_the_day_count...`; R-393-7 LR `The_two_new_handlers_are_scoped_and_the_limit_is_a_singleton_built_by_a_factory` (`ValidateScopes` and `ValidateOnBuild` with the real Api host: every API test here builds that host); R-393-8 LR `The_domain_types_hold_no_DateTime_DateTimeOffset_TimeZoneInfo_double_or_float`; R-393-9 MIG-U, MIG-I; R-393-11 CON (G4 run: 9 of 9); R-W17 to R-W22 VT (G4 run: 675) |
+
+### Gaps and notes for the caller
+
+1. **HTTP 409 `account_has_transactions` (both routes): proved at handler level until EP-04 (Marco, 2026-12-07: "409: handler-level until EP-04").** `IAccountActivity` is `internal` to `Decisya.Modules.Ledger`, whose only `InternalsVisibleTo` is `Decisya.Modules.Ledger.Tests`, and Marco decided against adding one for `Decisya.Api.Tests`. G1 A6 and G2 accept the seam-level proof until EP-04; the endpoint's mapping line `LedgerOutcome.AccountHasTransactions => 409 + code` is covered by the outcome tests and the OpenAPI contract only. The HTTP proof arrives with EP-04's real transactions. Not a missing test for this gate.
+2. **A first transaction racing a deletion** is EP-04's (carried rules in the G2 note); until then proved through the seam and the model rule.
+3. **Run locally, with the results in the status table.** The build is clean, unit 2607 (all pass after the one fix), Integration green except the five 53300 rows of `Decisya.Api.Tests`.
+4. **Story 8 "no account data on the device"** is now covered by the stubbed E2E test added after G4 (mapped in Story 8 above); no frontend test is missing.
+5. **Local connection limit.** The Api Integration lane stops at 53300 on this host (also on `main`); the five failing rows (three parallel creates, two HTTP races) are "binding run: CI (local 53300 limit)".
+
+### What remains (not missing tests; runs and checks that are not local)
+
+- CI `e2e` in Firefox and Chromium: every E2E row above passes, zero axe violations in the thirteen `/accounts` states (six new), the journey's path line `full` in both browsers.
+- CI Integration step for `Decisya.Api.Tests`: the five rows named above, with no 53300.
+- Manual screen-reader check (NFR-93 outcome announcements): a reasoned check is recorded under Story 8; an NVDA run on Firefox is Marco's, optional before release.
+- At G7: the EP-04 carried rules (G2) and the #243 items (G3 S393-05 to S393-07) are the orchestrator's.
+
+<!-- gate: G5 | verdict: PASS-WITH-NOTES | issue: #393 -->

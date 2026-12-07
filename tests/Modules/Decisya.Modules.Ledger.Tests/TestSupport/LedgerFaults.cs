@@ -65,6 +65,33 @@ internal sealed class ThrowAfterAppendWriter(IAuditWriter inner) : IAuditWriter
     }
 }
 
+/// <summary>A switch for <see cref="GatedThrowAfterAppendWriter"/>: seed with it off, arm it for the write under test.</summary>
+internal sealed class FaultGate
+{
+    private volatile bool _armed;
+
+    public bool Armed
+    {
+        get => _armed;
+        set => _armed = value;
+    }
+
+    public IAuditWriter Wrap(IAuditWriter inner) => new GatedThrowAfterAppendWriter(inner, this);
+}
+
+/// <summary>Runs the real append, then throws while its gate is armed (issue #393 fault matrix: the audit write fails after the account write).</summary>
+internal sealed class GatedThrowAfterAppendWriter(IAuditWriter inner, FaultGate gate) : IAuditWriter
+{
+    public async Task AppendAsync(AuditEntry entry, DbTransaction transaction, CancellationToken cancellationToken = default)
+    {
+        await inner.AppendAsync(entry, transaction, cancellationToken);
+        if (gate.Armed)
+        {
+            throw new InjectedFaultException("Injected fault after a real audit append.");
+        }
+    }
+}
+
 /// <summary>"The account write fails": throws before the handler's own SaveChanges reaches the database, while armed.</summary>
 internal sealed class ThrowOnSaveInterceptor : SaveChangesInterceptor
 {
