@@ -8,7 +8,7 @@ Issue #334 decides how Decisya names a person in the records it keeps. It makes 
 - the caller every module sees.
 
 - Requirements: [`docs/requirements/334-person-id.md`](../requirements/334-person-id.md) (G1 PASS-WITH-NOTES): P-1 to P-11, Stories 1 to 7, Marco's decisions D-1 to D-3 of 2026-12-08, notes N-2 to N-5; NFR-94 to NFR-96 in `docs/requirements/nfr.md`.
-- Decision: **[ADR-0028](../adr/0028-pseudonymous-internal-person-id.md)** (Proposed). It decides:
+- Decision: **[ADR-0028](../adr/0028-pseudonymous-internal-person-id.md)**, Accepted (Marco, 2026-12-08), with residuals R-LOGPAIR, R-CLOSURE-TAIL and R-INTERIM accepted at their full scope. The dated pointers it names under "Changes to earlier decisions" were written on 2026-12-08, into ADR-0012, ADR-0024 and ADR-0026. ADR-0028 decides:
   - a random version-4 `PersonId`, minted only by `Decisya.Modules.IdentityOps` at the first authenticated Api request;
   - one link row per person in `identity_ops.identity_links`, unique in both directions;
   - per-request resolution in the Api's caller context;
@@ -437,7 +437,7 @@ Marco chose two issues of size M, split at the `ICurrentCaller` seam (2026-12-08
   - The listed rules pass, and `dotnet test` passes in full with every existing test unchanged in meaning.
   - Nothing existing breaks: the PR body says "additive; no breaking change".
 - **Order and dependencies:**
-  - Starts once ADR-0028 is accepted. Q-1 to Q-3 and Q334-1 and Q334-2 are already answered.
+  - Can start now: ADR-0028 was accepted on 2026-12-08, and Q-1 to Q-3, Q334-1 and Q334-2 are answered.
   - First of the two.
   - Size M (3 to 5 working days).
   - **Real-user gate (Q334-2 (a)):** EP-13#8's release-blocker list for the invite-only beta names "I-1a and I-1b merged". No real user signs up before both have merged.
@@ -545,7 +545,7 @@ G1 says stories 1 to 3 are the minimum before EP-04's G4, each a PR of its own.
   - the BFF keeping identity-id hashes in its logs;
   - the interim state between I-1a and I-1b, where message scopes have no person id.
 
-  G3 rated them in `docs/security/threat-models/334-person-id.md` (PASS-WITH-NOTES). This note and ADR-0028 carry what G3 asked to change before acceptance:
+  G3 rated them in `docs/security/threat-models/334-person-id.md` (PASS-WITH-NOTES). This note and ADR-0028 carry what G3 asked to change, made before Marco accepted the ADR on 2026-12-08:
   - M334-01 (a) to (d): rules R-P12, R-P20, R-P21 and the new R-P24, and ADR decisions 1, 6 and 7;
   - M334-02: ADR decisions 2 and 9, and the constraint on ADR-0026 D-4 and EP-12 in the list above;
   - F334-01 and F334-02: ADR decision 7;
@@ -555,7 +555,7 @@ G1 says stories 1 to 3 are the minimum before EP-04's G4, each a PR of its own.
   G3's SHOULDs S334-01 to S334-06 are acceptance inputs for the G2 of I-1a, EP-13#8, EP-14#3, EP-28 or #243, as the threat model places them. They are not repeated here.
 - **N-B.** EP-10's ADR inherits decision 3's constraint: the link follows the identity's scope attribute, and moving it is one audited IdentityOps transaction. EP-18's G2 inherits decision 9's constraint: no person id in the identity change log. The G2 of ADR-0026 D-4 and of EP-12 inherits decision 9's link-removal order (M334-02).
 - **N-C.** ADR-0026's D-4 now starts from an existing module. Its scope shrinks by the module pair, schema, role and composition that I-1a delivers.
-- **N-D (dates).** If Marco accepts the ADR on 2027-01-08, I-1a and I-1b (M + M, about 6 to 10 working days, plus a second G1 to G7 cycle) fit before EP-04's G4 only if G4 starts about two weeks after 2027-01-17. Earlier acceptance lowers that risk. Otherwise EP-04's G4 waits for I-1b.
+- **N-D (dates).** Marco accepted the ADR on 2026-12-08, a month before the 2027-01-08 deadline. I-1a and I-1b (M + M, about 6 to 10 working days, plus a second G1 to G7 cycle) can therefore start well before EP-04's planned start of 2027-01-17. If they slip anyway, EP-04's G4 waits for I-1b.
 - **N-E.** No question for Marco remains open in this note. That includes G3's Q334-1 and Q334-2: Marco answered both on 2026-12-08 ("Q334-1 (a), Q334-2 (a)"), and ADR-0028's "Decided" section records them. The verdict stays PASS-WITH-NOTES because three residuals remain: R-LOGPAIR, R-CLOSURE-TAIL and R-INTERIM (ADR-0028 Consequences), plus the date risk N-D.
 
 <!-- gate: G2 | verdict: PASS-WITH-NOTES | issue: #334 -->

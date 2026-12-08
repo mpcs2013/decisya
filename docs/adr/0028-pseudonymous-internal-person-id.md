@@ -1,6 +1,7 @@
 # 0028. A pseudonymous internal person id: minted by Decisya at the first sign-in, tied to the sign-in identity only by IdentityOps' link, and the "who" in every record Decisya keeps
 
-- Status: Proposed
+- Status: Accepted (Marco, 2026-12-08)
+- Accepted residual risks (Marco, 2026-12-08): R-LOGPAIR, R-CLOSURE-TAIL and R-INTERIM, each at its full scope as stated in Consequences. The "Accepted" line at the end of "Decided (Marco, 2026-12-08)" quotes his words.
 - Date: 2026-12-08
 - Deciders: Marco
 - Tags: security, data, module
@@ -150,7 +151,7 @@ Chosen option: **1 with format (f1)**. It is the only option in which:
   **The resolver extends ADR-0012 point 6 to one write (G3 F334-04; citation corrected for G6-334-03).**
   - Point 6, together with ADR-0012's Consequences, says a Contracts query that takes a `TenantResolution` "must follow point 6 exactly (refuse non-`Tenant`, return only a fact)". The same sentence adds that "G2 reviews each new one". That sentence is in ADR-0012's Consequences, not in point 6.
   - The resolver also inserts the link, so it departs from "exactly" in one place: one insert, under the passed scope only.
-  - This paragraph is the G2 review that sentence asks for. It is also an extension of ADR-0012, named in "Changes to earlier decisions", with a dated pointer into ADR-0012 at acceptance.
+  - This paragraph is the G2 review that sentence asks for. It is also an extension of ADR-0012, named in "Changes to earlier decisions". A dated pointer was written into ADR-0012 on 2026-12-08.
 
   How the resolver keeps to that scope:
   - It builds its own short-lived context, with a module-internal `ICurrentTenant` fixed to the passed resolution, as point 6 prescribes.
@@ -331,12 +332,12 @@ Every lookup is an audited admin command at `/api/admin`'s device-bound level (E
   - Lanes: backend-dev for SharedKernel, the modules, Persistence and the Migrator; identity-dev for `Decisya.Api/Authentication`; platform-dev for the AppHost parameter and role; devops for the stack's Compose secret and the runbook; the main session for the two new project files and the solution.
   - No Ostium dependency, no new package, no durable messaging.
 - **Order:**
-  1. Marco accepts this ADR, by 2027-01-08 at the latest. Earlier acceptance gives I-1a and I-1b room.
+  1. Marco accepted this ADR on 2026-12-08, a month before the 2027-01-08 deadline. That gives I-1a and I-1b room.
   2. I-1a, then I-1b. The interim state, with `UserId` and `PersonId` side by side, ends when I-1b merges.
   3. Both land before EP-04's G4 (EP-04 planned start 2027-01-17).
   4. EP-04#5 adds the creator and last editor (decision 5 c).
   5. Then EP-14, EP-17, EP-12, EP-28, EP-25 or EP-18 as the plan orders them.
-- **Date risk.** If the ADR is accepted on 2027-01-08, two M issues (about 6 to 10 working days, plus a second G1 to G7 cycle of about a day) fit before EP-04's G4 only if G4 starts about two weeks after 2027-01-17. Otherwise EP-04's G4 waits for I-1b. EP-04 must not store a person in any other form in the meantime.
+- **Date risk.** The ADR was accepted on 2026-12-08, so I-1a and I-1b (two M issues, about 6 to 10 working days, plus a second G1 to G7 cycle of about a day) can start well before EP-04's planned start of 2027-01-17. If they still slip, EP-04's G4 waits for I-1b. EP-04 must not store a person in any other form in the meantime.
 - **Greenlight (D-024 thread):** the effort is two M issues (about L), and the carriers are I-1a and I-1b.
 
 ### Consequences
@@ -380,11 +381,11 @@ Every lookup is an audited admin command at `/api/admin`'s device-bound level (E
     - The wait's value is set with EP-12 and needs no decision now. Until then, no closure exists to trigger the case.
   - **Residual R-INTERIM (Q334-2 (a)).** Until I-1b merges, NFR-94 does not hold, and the real-user gate is procedural only (decision 13). Message scopes have no person id in the interim; `PersonId` throws there, so it fails closed.
 - Changes to earlier decisions:
-  - ADR-0024 points 3 and 4: the caller id's value and its check (decision 8). A dated pointer goes into ADR-0024 when this ADR is accepted.
+  - ADR-0024 points 3 and 4: the caller id's value and its check (decision 8). Dated pointer written into ADR-0024 on 2026-12-08.
   - ADR-0026's architecture note: the link is created by IdentityOps' resolver at the first authenticated request (decision 2). IdentityOps' Contracts gain the resolver, whose input names the identity (`IdentitySubject`): the one exception to "no public member carries an identity id", used only by the Api's caller context.
   - ADR-0013: its text is unchanged. The actor column's type and name change (decision 5 b).
-  - ADR-0026 decision 10 step 4 (G6-334-01): the link removal also waits for the second session end and the token-lifetime wait (decision 9). This applies on both the confirmed-deletion path and the recorded-manual-step path of option (d). A dated pointer goes into ADR-0026 when this ADR is accepted.
-  - ADR-0012 point 6 and its Consequences (G6-334-03): `IPersonResolver` is the one Contracts member that takes a `TenantResolution` and also writes (decision 4). A dated pointer goes into ADR-0012 when this ADR is accepted.
+  - ADR-0026 decision 10 step 4 (G6-334-01): the link removal also waits for the second session end and the token-lifetime wait (decision 9). This applies on both the confirmed-deletion path and the recorded-manual-step path of option (d). Dated pointer written into ADR-0026 on 2026-12-08.
+  - ADR-0012 point 6 and its Consequences (G6-334-03): `IPersonResolver` is the one Contracts member that takes a `TenantResolution` and also writes (decision 4). Dated pointer written into ADR-0012 on 2026-12-08.
 - Invariants: no `CLAUDE.md` invariant changes. Every link row carries a `tenant_id`, and the platform scope is a tenant id with no tenant. The "hashed `user_id`" observability rule keeps its field name; its input becomes the person id (decision 7).
 - Enforced by (rules and test classes in the architecture note, "Architecture-test rules to add"):
   - `Decisya.ArchitectureTests`:
@@ -408,7 +409,7 @@ Every lookup is an audited admin command at `/api/admin`'s device-bound level (E
 
 ## Decided (Marco, 2026-12-08)
 
-Marco answered the architecture note's open questions on 2026-12-08. His words, as relayed by the coordinator: "Q-1 (a), Q-2 split into two, Q-3 (a)". The ADR itself is still Proposed: Marco accepts it separately, by 2027-01-08.
+Marco answered the architecture note's open questions on 2026-12-08. His words, as relayed by the coordinator: "Q-1 (a), Q-2 split into two, Q-3 (a)". He accepted the ADR itself separately, on the same day (the "Accepted" line at the end of this section).
 
 - **Q-1 (a). Platform admins' links live in a reserved platform scope.** End users keep home-tenant links (decisions 3 and 4).
   - Not chosen: (b), the platform scope for every link; (c), an exception to invariant 1.
@@ -432,6 +433,8 @@ G3's threat delta (`docs/security/threat-models/334-person-id.md`) asked two mor
 - **Q334-2 (a). The real-user gate is procedural:** EP-13#8's release-blocker list names I-1a and I-1b merged (decision 13, residual R-INTERIM).
   - Not chosen: (b), an Api that refuses to start with the beta sign-up setting on unless the person-id migrations are applied. It would have prevented the case instead of detecting it, at the cost of code, a test and a start-up refusal for a state that ends when I-1b merges.
   - Risk accepted with it: if the beta opened before I-1b by mistake, the migration guard only detects it, and real identity ids stay in append-only audit rows until D-2's retention job exists.
+
+**Accepted (Marco, 2026-12-08):** ADR-0028, together with residuals **R-LOGPAIR**, **R-CLOSURE-TAIL** and **R-INTERIM**, each by name and at its full scope as stated in Consequences. Marco's words, verbatim as relayed by the coordinator (his message ends "ADR-002"): "I accept ADR-0028, and accept R-LOGPAIR, R-CLOSURE-TAIL and R-INTERIM at their full scope as stated in ADR-002"
 
 ## Amendments
 

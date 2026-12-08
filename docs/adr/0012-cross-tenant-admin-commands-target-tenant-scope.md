@@ -96,3 +96,7 @@ Why option 1 is safe: a `TenantResolution` for an arbitrary tenant can only be m
   - `Decisya.ArchitectureTests`: only `Decisya.Modules.Admin` and `Decisya.Modules.Entitlements` depend on `Decisya.Modules.Entitlements.Contracts.Admin`; `Decisya.Modules.Admin` has no `[AllowCrossTenant]` type and references no `TenantResolution` minting member.
   - Tenancy module tests: `TenantExistence` is not attributed, references no bypass-list member, throws `ArgumentException` for `None` and `Invalid` before any SQL, returns `false` for an unknown tenant and `true` for an existing one, and reads only the named tenant's row (isolation test).
   - `Decisya.SharedKernel.Tests`: `ICurrentCaller.IsPlatformAdmin` exists and its default implementation returns `false`.
+
+## Pointer (2026-12-08, #334)
+
+(2026-12-08) Point 6 and the Consequences sentence "must follow point 6 exactly … G2 reviews each new one" are extended to one write by [ADR-0028](0028-pseudonymous-internal-person-id.md) (Accepted, Marco, 2026-12-08). `IPersonResolver` is the one Contracts member that takes a `TenantResolution` and also inserts, under the passed scope only. See ADR-0028 decision 4.
