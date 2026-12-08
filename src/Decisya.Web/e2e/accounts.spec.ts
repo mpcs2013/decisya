@@ -1726,13 +1726,24 @@ test.describe('deleting an account after a confirmation (#393 Stories 6 and 8)',
     await expect(cancelDelete(page)).toBeFocused();
     await expect(confirmDelete(page)).not.toBeFocused();
     expect(await page.evaluate(() => document.querySelector('dialog')?.matches(':modal') === true)).toBe(true);
-    // Focus stays inside the dialog however far the user tabs.
+    // A modal dialog does not trap Tab: focus may leave to the browser's own UI, where no element of the
+    // page is focused. It never lands on an element of the page behind the dialog (G3 S393-02).
+    const focusIsInDialogOrNowhere = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return (
+          active === null ||
+          active === document.body ||
+          !document.hasFocus() ||
+          active.closest('dialog') !== null
+        );
+      });
     for (let index = 0; index < 4; index += 1) {
       await page.keyboard.press('Tab');
-      expect(await page.evaluate(() => document.activeElement?.closest('dialog') !== null)).toBe(true);
+      expect(await focusIsInDialogOrNowhere()).toBe(true);
     }
     await page.keyboard.press('Shift+Tab');
-    expect(await page.evaluate(() => document.activeElement?.closest('dialog') !== null)).toBe(true);
+    expect(await focusIsInDialogOrNowhere()).toBe(true);
   });
 
   test('Enter on the opened dialog does not delete: it activates Cancel', async ({ page, baseURL }) => {

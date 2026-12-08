@@ -54,4 +54,25 @@ public class PostgresFixtureEmptyDatabaseTests
 
         firstDatabase.Should().NotBe(secondDatabase);
     }
+
+    [Fact]
+    public async Task The_started_container_allows_300_connections()
+    {
+        // #393: the shared container is started with max_connections=300 (default 100 ran out under parallel test classes).
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var fixture = new PostgresFixture();
+
+        var connectionString = await fixture.CreateEmptyDatabaseAsync(cancellationToken);
+
+        var options = new DbContextOptionsBuilder().UseNpgsql(connectionString).Options;
+        await using var context = new DbContext(options);
+
+        await context.Database.OpenConnectionAsync(cancellationToken);
+        await using var command = context.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SHOW max_connections";
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+
+        Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture).Should().Be("300");
+    }
 }

@@ -137,8 +137,13 @@ public sealed class PostgresFixture : IAsyncDisposable
             // never leaves the fixture as anything but part of a context's connection.
             var password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
 
+            // #393: the shared container serves test classes in parallel, and a request blocked on
+            // a book lock holds its connection, so Postgres's default max_connections (100) ran out
+            // (53300). WithCommand appends to the module's own pre-set arguments (Testcontainers
+            // 4.16.0 docs), so its defaults stay. A test-container setting only, never a product one.
             _container = new PostgreSqlBuilder(image)
                 .WithPassword(password)
+                .WithCommand("-c", "max_connections=300")
                 .Build();
 
             using var timeoutCts = new CancellationTokenSource(StartTimeout);
