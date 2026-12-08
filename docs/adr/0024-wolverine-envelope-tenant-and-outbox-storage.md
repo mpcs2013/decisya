@@ -165,3 +165,7 @@ Marco answered "amendment 3 yes" on 2026-11-19, to be written from the G4 eviden
      - `Messaging/WolverineSurfaceTests` (the interface map and the exact pins, the hosted-service types included);
      - `Messaging/EnvelopeStampTests` (the refusal tests for broadcast, `PublishAllAsync` and both `ScheduleAsync` extensions);
    - in `Decisya.ArchitectureTests`: `MessagingBoundaryTests`, with the `System.Linq.Dynamic.Core` ban (G4-326-06).
+
+### Pointer (2026-12-08, #334)
+
+(2026-12-08) Points 3 and 4: the envelope's caller id becomes the canonical person id, which replaces the identity id. The receive side accepts only a canonical person id, in place of "1 to 128 characters, no control characters". See [ADR-0028](0028-pseudonymous-internal-person-id.md) (Accepted, Marco, 2026-12-08) decision 8.
