@@ -6,7 +6,8 @@
 - Tags: security, data, module
 - Issue: #334 (OQ-39). Requirements: [`docs/requirements/334-person-id.md`](../requirements/334-person-id.md) (G1 PASS-WITH-NOTES: P-1 to P-11, Stories 1 to 7, Marco's decisions D-1 to D-3 of 2026-12-08, notes N-2 to N-5) and NFR-94 to NFR-96 in [`docs/requirements/nfr.md`](../requirements/nfr.md). Architecture note: [`docs/architecture/334-person-id.md`](../architecture/334-person-id.md). Threat delta: [`docs/security/threat-models/334-person-id.md`](../security/threat-models/334-person-id.md) (G3, PASS-WITH-NOTES). Its MUSTs M334-01 and M334-02 and its fix-now items F334-01 to F334-04 are carried in the text below, each marked with its id.
 - Applies: [ADR-0026](0026-admin-path-to-the-identity-service.md). IdentityOps owns the link from the person id to the identity id. ADR-0026's architecture note left "how the link is created at first sign-in" to OQ-39's design. This ADR decides it.
-- Applies [ADR-0005](0005-modular-monolith-wolverine.md), [ADR-0012](0012-cross-tenant-admin-commands-target-tenant-scope.md) point 6 (a scope passed into a Contracts query) and [ADR-0013](0013-audit-records-in-the-audited-command-transaction.md). The writer still reads the actor itself. Only the actor's value changes.
+- Extends ADR-0026 decision 10 step 4: the link removal waits for a second session end and a token-lifetime wait, on both the confirmed-deletion path and the option (d) recorded-step path (decision 9).
+- Applies [ADR-0005](0005-modular-monolith-wolverine.md), [ADR-0012](0012-cross-tenant-admin-commands-target-tenant-scope.md) point 6 (a scope passed into a Contracts query; extended to one write, decision 4) and [ADR-0013](0013-audit-records-in-the-audited-command-transaction.md). The writer still reads the actor itself. Only the actor's value changes.
 - Refines [ADR-0024](0024-wolverine-envelope-tenant-and-outbox-storage.md) points 3 and 4: the envelope's caller id becomes the canonical person id (decision 8).
 - Marco answered the architecture note's questions Q-1 to Q-3 on 2026-12-08 ("Q-1 (a), Q-2 split into two, Q-3 (a)"), and G3's questions Q334-1 and Q334-2 ("Q334-1 (a), Q334-2 (a)"). See "Decided (Marco, 2026-12-08)" below. The text follows those answers.
 
@@ -146,11 +147,15 @@ Chosen option: **1 with format (f1)**. It is the only option in which:
 
   The middleware stays the only type in `Decisya.Api` that mints a `TenantResolution` (ADR-0012 point 4, `ApiBoundaryTests`). IdentityOps receives the scope as a parameter, following ADR-0012 point 6: it refuses any kind other than `Tenant` and returns only the person. It mints nothing, so it needs no `[AllowCrossTenant]` type.
 
-  **The resolver extends ADR-0012 point 6 to one write (G3 F334-04).** Point 6 allows a Contracts query that returns a fact; the resolver also inserts the link.
+  **The resolver extends ADR-0012 point 6 to one write (G3 F334-04; citation corrected for G6-334-03).**
+  - Point 6, together with ADR-0012's Consequences, says a Contracts query that takes a `TenantResolution` "must follow point 6 exactly (refuse non-`Tenant`, return only a fact)". The same sentence adds that "G2 reviews each new one". That sentence is in ADR-0012's Consequences, not in point 6.
+  - The resolver also inserts the link, so it departs from "exactly" in one place: one insert, under the passed scope only.
+  - This paragraph is the G2 review that sentence asks for. It is also an extension of ADR-0012, named in "Changes to earlier decisions", with a dated pointer into ADR-0012 at acceptance.
+
+  How the resolver keeps to that scope:
   - It builds its own short-lived context, with a module-internal `ICurrentTenant` fixed to the passed resolution, as point 6 prescribes.
   - It reads and inserts only under that scope, and it never calls `IgnoreQueryFilters`.
   - R-P17 (two-tenant isolation of links) is its proof.
-  - ADR-0012 needs no new text: point 6 says that "G2 reviews each new one", and this paragraph is that review.
 - **What fails, and how.**
   - The identity id may already be linked under another scope. The filtered read then finds nothing and the insert hits the global unique index. The resolver answers `Refused`, and the middleware returns the generic 403 used today. No second person is minted.
     - Each `Refused` adds one to a tagless counter, `decisya.identity_ops.persons.refused`, and writes one fixed-text warning log line with no identity or tenant value (G3 F334-03).
@@ -178,7 +183,13 @@ Also in I-1b: the envelope caller id (decision 8), the log field (decision 7) an
 - **The HTTP boundary fails closed, for the value as well as the type (G3 M334-01).**
   - **The typed form.** Every HTTP serializer options instance holds a converter that throws on writing or reading a `PersonId`. A response that would carry one fails with the generic 500. Rule R-P12 keeps it that way:
     - no `[JsonConverter]` attribute on any property or field of type `PersonId` or `PersonId?`;
-    - in an endpoint namespace, no use of `JsonSerializerOptions.Default` or `JsonSerializerOptions.Web`, and no `JsonSerializer`, `Results.Json` or `TypedResults.Json` call with explicit options, unless those options hold the refusing converter.
+    - in an endpoint namespace, none of the following, unless the options involved hold the refusing converter:
+      - a use of `JsonSerializerOptions.Default` or `JsonSerializerOptions.Web`;
+      - a `JsonSerializer`, `Results.Json` or `TypedResults.Json` call with explicit options;
+      - a `JsonSerializer` call with **no options argument**, which uses `JsonSerializerOptions.Default` implicitly (G6-334-02);
+      - a `JsonSerializer` call that passes a source-generated `JsonTypeInfo` or a `JsonSerializerContext`, where the type's own converter applies (G6-334-02).
+
+      `Results.Json` and `TypedResults.Json` with no options use the configured HTTP options, so they are safe.
   - **The `Guid` and `string` forms.** `PersonId.Value` and `PersonId.ToCanonicalString()` may be referenced only by a pinned list (rule R-P24, an IL method-reference scan):
     - `PersonId` itself and `PersonIdJsonConverter`;
     - `PersonIdValueConverter`;
@@ -240,7 +251,7 @@ The moment of completion is ADR-0026 decision 10 step 4 and EP-12#5. "Kept" mean
 | What | At completion | Why |
 | --- | --- | --- |
 | The profile (EP-01, EP-24) | Deleted, after the identity service confirms the deletion (or the recorded manual step) | EP-12#5 (3). If the profile holds a sign-in email for the operator's lookup (decision 12), that copy goes with it |
-| The link (`identity_links`) | Deleted last, and only once all of these hold (G3 M334-02 (a)): (1) the identity service has confirmed the deletion; (2) after that confirmation, the person's BFF sessions have been ended **again** (OP-4), because a support closure's grace period leaves the identity enabled and the person can sign in during it; (3) at least the longest lifetime of any token the Api accepts, plus the allowed clock skew, has passed since that second session end. That wait is a Decisya option with no default in shared code; EP-12 sets its value. IdentityOps refuses an earlier removal, as it refuses one without a confirmed deletion | ADR-0026 decision 10, and decision 2's property: no link may be missing while a token for its identity can still be used. Afterwards no record in Decisya links the person id to an identity or an email (EP-12#9). **Constraint on the G2 of ADR-0026 D-4 and of EP-12**, which implement it. I-1a and I-1b do not change |
+| The link (`identity_links`) | Deleted last, and only once all of these hold (G3 M334-02 (a), G6-334-01): (1) the identity service has confirmed the deletion, **or**, under ADR-0026 option (d) (the beta stopgap), the manual step is recorded by its audited admin command; (2) after that confirmation or record, the person's BFF sessions have been ended **again** (OP-4), because a support closure's grace period leaves the identity enabled and the person can sign in during it, and under (d) the manual deletion can come days after the closure took effect; (3) at least the longest lifetime of any token the Api accepts, plus the allowed clock skew, has passed since that second session end. That wait is a Decisya option with no default in shared code; EP-12 sets its value. IdentityOps refuses an earlier removal on either path, as it refuses one without a confirmed deletion or a recorded manual step | ADR-0026 decision 10 step 4, which this row extends (see "Changes to earlier decisions"), and decision 2's property: no link may be missing while a token for its identity can still be used. Afterwards no record in Decisya links the person id to an identity or an email (EP-12#9). **Constraint on the G2 of ADR-0026 D-4, of EP-12 and of ADR-0026's D-9 (the manual-step switch)**, which implement it. I-1a and I-1b do not change |
 | The person's membership rows | Deleted no later than completion, before the link. When the closure takes effect they may go earlier, as a leave (EP-10, EP-12#3). During a support closure's grace period they stay, with the account blocked, so a restore brings them back | A membership is live access data, not a record the privacy notice keeps (EP-13#5). "Former member" comes from the creator not being a current member |
 | The person id on entries in a household space | Kept, shown as "former member" | EP-12#6, EP-21 |
 | The person id in audit and measurement records | Kept until their retention ends (decision 10, EP-14#5) | EP-13#5, NFR-05 |
@@ -372,6 +383,8 @@ Every lookup is an audited admin command at `/api/admin`'s device-bound level (E
   - ADR-0024 points 3 and 4: the caller id's value and its check (decision 8). A dated pointer goes into ADR-0024 when this ADR is accepted.
   - ADR-0026's architecture note: the link is created by IdentityOps' resolver at the first authenticated request (decision 2). IdentityOps' Contracts gain the resolver, whose input names the identity (`IdentitySubject`): the one exception to "no public member carries an identity id", used only by the Api's caller context.
   - ADR-0013: its text is unchanged. The actor column's type and name change (decision 5 b).
+  - ADR-0026 decision 10 step 4 (G6-334-01): the link removal also waits for the second session end and the token-lifetime wait (decision 9). This applies on both the confirmed-deletion path and the recorded-manual-step path of option (d). A dated pointer goes into ADR-0026 when this ADR is accepted.
+  - ADR-0012 point 6 and its Consequences (G6-334-03): `IPersonResolver` is the one Contracts member that takes a `TenantResolution` and also writes (decision 4). A dated pointer goes into ADR-0012 when this ADR is accepted.
 - Invariants: no `CLAUDE.md` invariant changes. Every link row carries a `tenant_id`, and the platform scope is a tenant id with no tenant. The "hashed `user_id`" observability rule keeps its field name; its input becomes the person id (decision 7).
 - Enforced by (rules and test classes in the architecture note, "Architecture-test rules to add"):
   - `Decisya.ArchitectureTests`:
