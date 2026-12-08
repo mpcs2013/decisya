@@ -46,6 +46,9 @@ export default tseslint.config(
         { name: 'parseFloat', message: 'No floating point on amounts (R-W1).' },
         { name: 'parseInt', message: 'No floating point on amounts (R-W1).' },
         { name: 'Math', message: 'No floating point on amounts (R-W1).' },
+        // R-W17 (#393): the server decides today. No browser clock in the screen, the client or the money code.
+        { name: 'Date', message: 'No browser clock: the server decides today (R-W17).' },
+        { name: 'Temporal', message: 'No browser clock: the server decides today (R-W17).' },
       ],
       'no-restricted-properties': [
         'error',

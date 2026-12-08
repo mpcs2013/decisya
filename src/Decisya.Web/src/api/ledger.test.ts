@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFetchLike } from './bff';
 import {
+  correctOpeningBalance,
   createAccount,
+  deleteAccount,
   listAccounts,
   parseAccount,
   parseAccountList,
   parseLimitRefusal,
+  parseOpeningDateRefusal,
   renameAccount,
   type LedgerDeps,
   type WireAccount,
@@ -26,6 +29,7 @@ function wireAccount(overrides: Record<string, unknown> = {}): Record<string, un
     openingDate: '2026-12-01',
     balance: { amountMinor: 125000, currency: 'EUR' },
     currencyLocked: false,
+    openingDateDaysAhead: null,
   };
   return { ...base, ...overrides };
 }
@@ -66,6 +70,8 @@ describe('parseAccount', () => {
       openingBalance: { minor: 100000n, currency: 'EUR' },
       openingDate: '2026-12-01',
       balance: { minor: 125000n, currency: 'EUR' },
+      holdsTransaction: false,
+      openingDateDaysAhead: null,
     });
   });
 
@@ -74,6 +80,33 @@ describe('parseAccount', () => {
     expect(account?.openingDate).toBeNull();
     expect(account).not.toHaveProperty('extra');
     expect(account).not.toHaveProperty('currencyLocked');
+  });
+
+  it('reads the wire currencyLocked as holdsTransaction', () => {
+    expect(parseAccount(wireAccount({ currencyLocked: true }))?.holdsTransaction).toBe(true);
+    expect(parseAccount(wireAccount({ currencyLocked: false }))?.holdsTransaction).toBe(false);
+  });
+
+  it.each([1, 12, 180, 9_999_999])('keeps the server day count %i as it is', (days) => {
+    expect(parseAccount(wireAccount({ openingDateDaysAhead: days }))?.openingDateDaysAhead).toBe(days);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['zero days', { openingDateDaysAhead: 0 }],
+    ['negative days', { openingDateDaysAhead: -1 }],
+    ['fractional days', { openingDateDaysAhead: 1.5 }],
+    ['days as a string', { openingDateDaysAhead: '3' }],
+    ['days beyond the safe range', { openingDateDaysAhead: 2 ** 53 }],
+    ['days as a boolean', { openingDateDaysAhead: true }],
+    ['days that are not a number', { openingDateDaysAhead: Number.NaN }],
+    ['a missing day count', { openingDateDaysAhead: undefined }],
+  ])('refuses %s as a whole (fail closed)', (_name, overrides) => {
+    const body = wireAccount(overrides);
+    if (!('openingDateDaysAhead' in overrides) || overrides.openingDateDaysAhead === undefined) {
+      delete body.openingDateDaysAhead;
+    }
+    expect(parseAccount(body)).toBeNull();
+    expect(parseAccountList(wireList([wireAccount(), body]))).toBeNull();
   });
 
   it('accepts a negative balance and a currency with another exponent', () => {
@@ -124,7 +157,7 @@ describe('M342-02 a: hostile members never reach a prototype', () => {
   it('parses a list whose account and body carry __proto__ and constructor members', () => {
     const text = `{"accounts":[{"id":"${ID_A}","name":"Everyday","currency":"EUR",
       "openingBalance":{"amountMinor":0,"currency":"EUR"},"openingDate":null,
-      "balance":{"amountMinor":0,"currency":"EUR","__proto__":{"x":1}},"currencyLocked":false,
+      "balance":{"amountMinor":0,"currency":"EUR","__proto__":{"x":1}},"currencyLocked":false,"openingDateDaysAhead":null,
       "__proto__":{"x":1},"constructor":{"prototype":{"x":1}}}],
       "usage":{"used":1,"limit":2,"__proto__":{"x":1}},"__proto__":{"x":1},"constructor":{"x":1}}`;
     const parsed = parseAccountList(JSON.parse(text) as unknown);
@@ -375,5 +408,173 @@ describe('renameAccount', () => {
       fetch: () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
     });
     expect(result).toEqual({ kind: 'failed' });
+  });
+});
+
+describe('parseOpeningDateRefusal (R-W19)', () => {
+  it('reads only code and maxDaysAhead', () => {
+    expect(
+      parseOpeningDateRefusal({ code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 45, detail: 'SECRET', limit: 9 }),
+    ).toEqual({ maxDaysAhead: 45 });
+  });
+
+  it.each([
+    ['a missing number', { code: 'ledger.opening_date_too_far_ahead' }],
+    ['zero', { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 0 }],
+    ['a negative number', { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: -1 }],
+    ['a fraction', { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 1.5 }],
+    ['a string', { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: '45' }],
+    ['the account limit member instead', { code: 'ledger.opening_date_too_far_ahead', limit: 45 }],
+  ])('gives no number for %s', (_name, body) => {
+    expect(parseOpeningDateRefusal(body)).toEqual({ maxDaysAhead: null });
+  });
+
+  it.each([null, 'x', [], {}, { code: 'ledger.name_invalid', maxDaysAhead: 45 }, { code: 5 }])(
+    'is "other" for %j',
+    (body) => {
+      expect(parseOpeningDateRefusal(body)).toBe('other');
+    },
+  );
+});
+
+describe('createAccount and the date refusal (R-W19)', () => {
+  it.each([
+    [400, { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 45 }, { kind: 'date-too-far', maxDaysAhead: 45 }],
+    [400, { code: 'ledger.opening_date_too_far_ahead' }, { kind: 'date-too-far', maxDaysAhead: null }],
+    [400, { code: 'ledger.opening_pair_invalid' }, { kind: 'invalid' }],
+    [400, 'not json', { kind: 'invalid' }],
+  ])('maps %i %j to %j', async (status, body, expected) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await createAccount({ name: 'Trip', currency: 'EUR', opening: null }, deps)).toEqual(expected);
+  });
+
+  it('reads a created account with a day count', async () => {
+    const { deps } = fakeDeps(() => json(201, wireAccount({ openingDateDaysAhead: 12 })));
+    const result = await createAccount({ name: 'Trip', currency: 'EUR', opening: null }, deps);
+    expect(result.kind === 'created' ? result.account.openingDateDaysAhead : 'no').toBe(12);
+  });
+});
+
+describe('correctOpeningBalance (R-W19)', () => {
+  const corrected = wireAccount({ openingBalance: { amountMinor: 98000, currency: 'EUR' } });
+
+  it('puts both members with the JSON content type to the fixed path', async () => {
+    const { deps, calls } = fakeDeps(() => json(200, corrected));
+    const result = await correctOpeningBalance(ID_A, { minor: 98000n, currency: 'EUR', date: '2026-11-15' }, deps);
+    expect(result.kind).toBe('corrected');
+    const call = calls[0];
+    expect(call?.path).toBe(`/api/ledger/accounts/${ID_A}/opening-balance`);
+    expect(call?.init.method).toBe('PUT');
+    expect(call?.init.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(call?.init.body).toBe('{"openingBalance":{"amountMinor":98000,"currency":"EUR"},"openingDate":"2026-11-15"}');
+    expect(call?.init.signal).toBeInstanceOf(AbortSignal);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('sends both members as null to clear', async () => {
+    const { deps, calls } = fakeDeps(() => json(200, wireAccount({ openingDate: null })));
+    await correctOpeningBalance(ID_A, null, deps);
+    expect(calls[0]?.init.body).toBe('{"openingBalance":null,"openingDate":null}');
+  });
+
+  it('writes a negative amount in the account currency as an integer', async () => {
+    const { deps, calls } = fakeDeps(() => json(200, corrected));
+    await correctOpeningBalance(ID_A, { minor: -4550n, currency: 'JPY', date: '2026-12-01' }, deps);
+    const body = calls[0]?.init.body;
+    expect(typeof body === 'string' ? body : '').toContain('"amountMinor":-4550,');
+  });
+
+  it('fails without a request when the amount is outside the wire range', async () => {
+    const { deps, calls } = fakeDeps(() => json(200, corrected));
+    const result = await correctOpeningBalance(ID_A, { minor: 9_007_199_254_740_992n, currency: 'EUR', date: '2026-12-01' }, deps);
+    expect(result).toEqual({ kind: 'failed' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(['..', '%2e%2e', 'a/b', ID_A.toUpperCase(), '', `${ID_A}/../x`, `${ID_A}?x=1`])(
+    'makes no request for the id "%s"',
+    async (id) => {
+      const { deps, calls } = fakeDeps(() => json(200, corrected));
+      expect(await correctOpeningBalance(id, null, deps)).toEqual({ kind: 'failed' });
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    [400, { code: 'ledger.opening_date_too_far_ahead', maxDaysAhead: 45 }, { kind: 'date-too-far', maxDaysAhead: 45 }],
+    [400, { code: 'ledger.opening_date_too_far_ahead' }, { kind: 'date-too-far', maxDaysAhead: null }],
+    [400, { code: 'ledger.opening_balance_unchanged' }, { kind: 'unchanged' }],
+    [400, { code: 'ledger.currency_mismatch' }, { kind: 'invalid' }],
+    [400, 'not json', { kind: 'invalid' }],
+    [404, {}, { kind: 'not-found' }],
+    [409, { code: 'ledger.account_has_transactions' }, { kind: 'has-transactions' }],
+    [409, { code: 'ledger.currency_locked' }, { kind: 'failed' }],
+    [409, 'not json', { kind: 'failed' }],
+    [403, {}, { kind: 'forbidden' }],
+    [401, {}, { kind: 'session-ended' }],
+    [429, {}, { kind: 'rate-limited' }],
+    [500, { title: 'boom' }, { kind: 'failed' }],
+    [503, {}, { kind: 'failed' }],
+    [201, {}, { kind: 'failed' }],
+    [200, { id: 'nope' }, { kind: 'failed' }],
+  ])('maps %i %j to %j', async (status, body, expected) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await correctOpeningBalance(ID_A, null, deps)).toEqual(expected);
+  });
+
+  it('returns the corrected account with its day count', async () => {
+    const { deps } = fakeDeps(() => json(200, wireAccount({ openingDateDaysAhead: 30 })));
+    const result = await correctOpeningBalance(ID_A, { minor: 100000n, currency: 'EUR', date: '2027-01-06' }, deps);
+    expect(result.kind === 'corrected' ? result.account.openingDateDaysAhead : 'no').toBe(30);
+  });
+
+  it('maps a thrown fetch to a failure', async () => {
+    const result = await correctOpeningBalance(ID_A, null, {
+      fetch: () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
+    });
+    expect(result).toEqual({ kind: 'failed' });
+  });
+});
+
+describe('deleteAccount (R-W19)', () => {
+  it('sends DELETE to the fixed path with no body and no content type', async () => {
+    const { deps, calls } = fakeDeps(() => new Response(null, { status: 204 }));
+    expect(await deleteAccount(ID_A, deps)).toEqual({ kind: 'deleted' });
+    const call = calls[0];
+    expect(call?.path).toBe(`/api/ledger/accounts/${ID_A}`);
+    expect(call?.init.method).toBe('DELETE');
+    expect(call?.init.body).toBeUndefined();
+    expect(call?.init.headers).toBeUndefined();
+    expect(call?.init.signal).toBeInstanceOf(AbortSignal);
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each(['..', '%2e%2e', 'a/b', ID_A.toUpperCase(), '', ' ', `${ID_A}/../x`, `${ID_A}?x=1`])(
+    'makes no request for the id "%s"',
+    async (id) => {
+      const { deps, calls } = fakeDeps(() => new Response(null, { status: 204 }));
+      expect(await deleteAccount(id, deps)).toEqual({ kind: 'failed' });
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    [404, {}, { kind: 'not-found' }],
+    [409, { code: 'ledger.account_has_transactions' }, { kind: 'has-transactions' }],
+    [409, { code: 'ledger.account_limit_reached', limit: 2 }, { kind: 'failed' }],
+    [409, 'not json', { kind: 'failed' }],
+    [403, {}, { kind: 'forbidden' }],
+    [401, {}, { kind: 'session-ended' }],
+    [429, {}, { kind: 'rate-limited' }],
+    [500, { title: 'boom' }, { kind: 'failed' }],
+    [400, {}, { kind: 'failed' }],
+    [200, {}, { kind: 'failed' }],
+  ])('maps %i %j to %j', async (status, body, expected) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await deleteAccount(ID_A, deps)).toEqual(expected);
+  });
+
+  it('maps a thrown fetch to a failure', async () => {
+    expect(await deleteAccount(ID_A, { fetch: () => Promise.reject(new TypeError('network')) })).toEqual({ kind: 'failed' });
   });
 });

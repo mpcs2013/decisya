@@ -30,8 +30,18 @@ public static partial class MigrationRunner
 
     private static readonly string[] AllTablePrivileges = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 
-    /// <summary>Ledger has no delete story (G2 D1): no <c>DELETE</c> until EP-04 adds one.</summary>
+    /// <summary>Ledger: SELECT, INSERT and UPDATE on every table; <c>DELETE</c> only where <see cref="LedgerTableGrants"/> lists it (issue #393, M393-02).</summary>
     private static readonly string[] LedgerTablePrivileges = ["SELECT", "INSERT", "UPDATE"];
+
+    /// <summary>The one per-table <c>DELETE</c> of the ledger role: the accounts table. A table added later gets none unless listed here.</summary>
+    internal static readonly TableGrant[] LedgerTableGrants = [new TableGrant(LedgerModule.AccountsTable, "DELETE")];
+
+    /// <summary>A privilege granted on one named table of the module's schema, on top of the schema-wide list.</summary>
+    internal sealed record TableGrant(string Table, string Privilege);
+
+    /// <summary>A table name is a plain lower-case identifier; no quote, upper case or schema dot can pass.</summary>
+    [GeneratedRegex(@"\A[a-z][a-z0-9_]{0,62}\z")]
+    private static partial Regex TableNameShapeRegex();
 
     /// <summary>G3 G4-21-05: validated before the password is used for anything. Never the value, only the key, appears in a failure message.</summary>
     [GeneratedRegex(@"\A[A-Za-z0-9]{32,}\z")]
@@ -72,7 +82,7 @@ public static partial class MigrationRunner
 
         // Each module's grants run after that module's own migration, so ON ALL TABLES sees its tables.
         await ProvisionModuleRoleAsync(
-            ownerConnectionString, TenancyModule.DatabaseRole, TenancyModule.Schema, tenancyRolePassword!, AllTablePrivileges, cancellationToken)
+            ownerConnectionString, TenancyModule.DatabaseRole, TenancyModule.Schema, tenancyRolePassword!, AllTablePrivileges, [], cancellationToken)
             .ConfigureAwait(false);
 
         var entitlementsOptions = new DbContextOptionsBuilder<EntitlementsDbContext>();
@@ -84,7 +94,7 @@ public static partial class MigrationRunner
         }
 
         await ProvisionModuleRoleAsync(
-            ownerConnectionString, EntitlementsModule.DatabaseRole, EntitlementsModule.Schema, entitlementsRolePassword!, AllTablePrivileges, cancellationToken)
+            ownerConnectionString, EntitlementsModule.DatabaseRole, EntitlementsModule.Schema, entitlementsRolePassword!, AllTablePrivileges, [], cancellationToken)
             .ConfigureAwait(false);
 
         // Issue #341: Ledger migrates, then its role (SELECT, INSERT, UPDATE only), before Audit, whose grant
@@ -98,7 +108,7 @@ public static partial class MigrationRunner
         }
 
         await ProvisionModuleRoleAsync(
-            ownerConnectionString, LedgerModule.DatabaseRole, LedgerModule.Schema, ledgerRolePassword!, LedgerTablePrivileges, cancellationToken)
+            ownerConnectionString, LedgerModule.DatabaseRole, LedgerModule.Schema, ledgerRolePassword!, LedgerTablePrivileges, LedgerTableGrants, cancellationToken)
             .ConfigureAwait(false);
 
         // ADR-0013: Audit has no login role of its own. Its table is created after the roles above
@@ -146,11 +156,13 @@ public static partial class MigrationRunner
         string schema,
         string password,
         IReadOnlyList<string> tablePrivileges,
+        IReadOnlyList<TableGrant> tableGrants,
         CancellationToken cancellationToken)
     {
         const string migrationsHistoryTable = "__EFMigrationsHistory";
 
         ValidateTablePrivileges(tablePrivileges);
+        ValidateTableGrants(tableGrants, migrationsHistoryTable);
 
         var verifier = ScramSha256Verifier.Compute(password);
 
@@ -205,6 +217,18 @@ public static partial class MigrationRunner
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection, $"REVOKE ALL ON ALL TABLES IN SCHEMA {quotedSchema} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"GRANT {grantList} ON ALL TABLES IN SCHEMA {quotedSchema} TO {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
+
+        // M393-02: per-table grants, in the same transaction, after the schema-wide revoke and grant, so a re-run
+        // converges to exactly the schema-wide list plus these. A table added later gets none unless listed.
+        foreach (var grant in tableGrants)
+        {
+            await ExecuteAsync(
+                connection,
+                $"GRANT {grant.Privilege} ON {quotedSchema}.{QuoteIdentifier(grant.Table)} TO {quotedRole}",
+                cancellationToken,
+                transaction).ConfigureAwait(false);
+        }
+
         await ExecuteAsync(connection, $"REVOKE ALL ON {quotedHistoryTable} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -228,6 +252,30 @@ public static partial class MigrationRunner
             {
                 throw new ArgumentException(
                     "Table privileges must be distinct members of SELECT, INSERT, UPDATE, DELETE.", nameof(tablePrivileges));
+            }
+        }
+    }
+
+    /// <summary>
+    /// M393-02: each per-table grant is checked before any connection opens. The privilege must be a member of the
+    /// allow-list, the table a plain lower-case identifier other than the migrations history table. A failure throws
+    /// <see cref="ArgumentException"/> naming the parameter, never the value.
+    /// </summary>
+    internal static void ValidateTableGrants(IReadOnlyList<TableGrant> tableGrants, string migrationsHistoryTable)
+    {
+        ArgumentNullException.ThrowIfNull(tableGrants);
+
+        foreach (var grant in tableGrants)
+        {
+            if (grant is null
+                || grant.Privilege is null
+                || !AllowedTablePrivileges.Contains(grant.Privilege)
+                || grant.Table is null
+                || !TableNameShapeRegex().IsMatch(grant.Table)
+                || string.Equals(grant.Table, migrationsHistoryTable, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    "A table grant needs an allowed privilege and a plain lower-case table name.", nameof(tableGrants));
             }
         }
     }

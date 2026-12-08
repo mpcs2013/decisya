@@ -27,9 +27,22 @@ describe('the axe audited-page list', () => {
 });
 
 describe('the audited list covers the accounts screen in every state (#342, R-W14)', () => {
-  it('names seven distinct states', () => {
-    expect(ACCOUNTS_STATES).toHaveLength(7);
-    expect(new Set(ACCOUNTS_STATES).size).toBe(7);
+  it('names thirteen distinct states', () => {
+    expect(ACCOUNTS_STATES).toHaveLength(13);
+    expect(new Set(ACCOUNTS_STATES).size).toBe(13);
+  });
+
+  it('names the six states of #393 (R-W21)', () => {
+    for (const state of [
+      'accounts-future-warning-owner',
+      'accounts-correct-open',
+      'accounts-correct-errors',
+      'accounts-delete-confirm-open',
+      'accounts-has-transactions-owner',
+      'accounts-two-member-warning',
+    ] as const) {
+      expect(ACCOUNTS_STATES, state).toContain(state);
+    }
   });
 
   it.each(ACCOUNTS_STATES)('audits /accounts in the state %s', (state) => {

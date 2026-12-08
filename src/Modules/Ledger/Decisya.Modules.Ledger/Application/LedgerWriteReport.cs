@@ -42,6 +42,10 @@ internal static class LedgerWriteReport
         LedgerOutcome.LimitReached => LedgerTelemetry.ReasonLimitReached,
         LedgerOutcome.CurrencyLocked => LedgerTelemetry.ReasonCurrencyLocked,
         LedgerOutcome.CurrencyUnchanged => LedgerTelemetry.ReasonCurrencyUnchanged,
+        LedgerOutcome.OpeningDateTooFarAhead => LedgerTelemetry.ReasonOpeningDateTooFar,
+        LedgerOutcome.OpeningBalanceUnchanged => LedgerTelemetry.ReasonOpeningBalanceUnchanged,
+        LedgerOutcome.AccountHasTransactions => LedgerTelemetry.ReasonHasTransactions,
+        LedgerOutcome.CurrencyMismatch => LedgerTelemetry.ReasonInvalid,
         _ => throw new InvalidOperationException("The ledger outcome has no refusal reason."),
     };
 }

@@ -150,13 +150,14 @@ public class AuditModuleBoundaryTests
     }
 
     [Fact]
-    public void AuditAction_has_exactly_the_six_values_1_to_6()
+    public void AuditAction_has_exactly_the_eight_values_1_to_8()
     {
         Enum.GetValues<AuditAction>().Select(v => (v.ToString(), (int)v)).Should().BeEquivalentTo(
             new (string, int)[]
             {
                 ("EntitlementsTrialStart", 1), ("EntitlementsOverrideGrant", 2), ("EntitlementsOverrideRevoke", 3),
                 ("LedgerAccountCreate", 4), ("LedgerAccountRename", 5), ("LedgerAccountCurrencyChange", 6),
+                ("LedgerAccountOpeningBalanceCorrect", 7), ("LedgerAccountDelete", 8),
             });
     }
 

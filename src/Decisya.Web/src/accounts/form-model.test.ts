@@ -4,7 +4,9 @@ import {
   validateBalance,
   validateCreate,
   validateName,
+  validateCorrection,
   validateRename,
+  type CorrectValues,
   type CreateValues,
 } from './form-model';
 import {
@@ -179,5 +181,71 @@ describe('the currency re-check (G1 Story 2a)', () => {
     expect(validateBalance('', 'EUR')).toBeNull();
     expect(validateBalance('   ', 'JPY')).toBeNull();
     expect(validateBalance('abc', '')).toBeNull();
+  });
+});
+
+describe('validateCorrection (R-W20)', () => {
+  it.each<[string, string, string, bigint]>([
+    ['EUR', '980.00', '2026-11-15', 98000n],
+    ['EUR', '0.07', '2026-12-01', 7n],
+    ['EUR', '-45.50', '2026-12-01', -4550n],
+    ['JPY', '5000', '2026-12-01', 5000n],
+    ['KWD', '1500.000', '2026-12-01', 1500000n],
+    ['CLF', '1.2345', '2026-12-01', 12345n],
+    ['EUR', '90071992547409.91', '2026-12-01', 9007199254740991n],
+  ])('%s %s becomes %s minor units in the account currency', (currency, balance, date, minor) => {
+    expect(validateCorrection({ balance, date }, currency)).toEqual({
+      ok: true,
+      opening: { minor, currency, date },
+    });
+  });
+
+  it('trims the typed text and converts it with the exponent of the account currency', () => {
+    expect(validateCorrection({ balance: ' 5000.50 ', date: ' 2026-12-01 ' }, 'EUR')).toEqual({
+      ok: true,
+      opening: { minor: 500050n, currency: 'EUR', date: '2026-12-01' },
+    });
+    expect(validateCorrection({ balance: '5000.50', date: '2026-12-01' }, 'JPY').ok).toBe(false);
+  });
+
+  it('treats both fields empty as a clear', () => {
+    expect(validateCorrection({ balance: '', date: '' }, 'EUR')).toEqual({ ok: true, opening: null });
+    expect(validateCorrection({ balance: '  ', date: '   ' }, 'JPY')).toEqual({ ok: true, opening: null });
+  });
+
+  it.each<[string, CorrectValues, string, string, string]>([
+    ['an amount with no date', { balance: '10.00', date: '' }, 'EUR', 'date', FIELD_DATE_NEEDED],
+    ['a date with no amount', { balance: '', date: '2026-12-01' }, 'EUR', 'balance', FIELD_AMOUNT_NEEDED],
+    ['an amount that is not a number', { balance: 'abc', date: '2026-12-01' }, 'EUR', 'balance', FIELD_AMOUNT_NOT_A_NUMBER],
+    ['a comma as decimal mark', { balance: '12,50', date: '2026-12-01' }, 'EUR', 'balance', FIELD_AMOUNT_NOT_A_NUMBER],
+    ['too many decimals in EUR', { balance: '12.505', date: '2026-12-01' }, 'EUR', 'balance', 'EUR allows at most 2 decimal places.'],
+    ['decimals in JPY', { balance: '5000.5', date: '2026-12-01' }, 'JPY', 'balance', 'JPY allows at most 0 decimal places.'],
+    ['four decimals in KWD', { balance: '1.0005', date: '2026-12-01' }, 'KWD', 'balance', 'KWD allows at most 3 decimal places.'],
+    ['an amount beyond the range', { balance: '90071992547409.92', date: '2026-12-01' }, 'EUR', 'balance', FIELD_AMOUNT_TOO_LARGE],
+    ['a date in the wrong format', { balance: '10.00', date: '01/12/2026' }, 'EUR', 'date', FIELD_DATE_FORMAT],
+    ['a date that does not exist', { balance: '10.00', date: '2026-02-30' }, 'EUR', 'date', FIELD_DATE_FORMAT],
+    ['a date alone in the wrong format', { balance: '', date: 'tomorrow' }, 'EUR', 'date', FIELD_DATE_FORMAT],
+  ])('refuses %s', (_name, values, currency, field, message) => {
+    const result = validateCorrection(values, currency);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors[field as keyof typeof result.errors]).toBe(message);
+    }
+  });
+
+  it('puts focus on the balance before the date', () => {
+    const both = validateCorrection({ balance: 'x', date: 'y' }, 'EUR');
+    expect(both.ok).toBe(false);
+    if (!both.ok) {
+      expect(both.first).toBe('balance');
+      expect(Object.keys(both.errors).sort()).toEqual(['balance', 'date']);
+    }
+  });
+
+  it('knows no date limit: a far future date is as valid as any other', () => {
+    expect(validateCorrection({ balance: '1.00', date: '9999-12-31' }, 'EUR')).toEqual({
+      ok: true,
+      opening: { minor: 100n, currency: 'EUR', date: '9999-12-31' },
+    });
   });
 });

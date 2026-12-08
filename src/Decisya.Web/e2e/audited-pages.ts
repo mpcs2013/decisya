@@ -19,9 +19,16 @@ export type AuditedState =
   | 'accounts-form-errors'
   | 'accounts-rename-open'
   | 'accounts-limit-refused'
-  | 'accounts-list-failed';
+  | 'accounts-list-failed'
+  // #393: the warning, the correction form, the delete confirmation and the transaction sentence.
+  | 'accounts-future-warning-owner'
+  | 'accounts-correct-open'
+  | 'accounts-correct-errors'
+  | 'accounts-delete-confirm-open'
+  | 'accounts-has-transactions-owner'
+  | 'accounts-two-member-warning';
 
-/** The seven states of /accounts that axe audits (G1 Story 6, G2 D9). */
+/** The thirteen states of /accounts that axe audits (#342 G1 Story 6 and D9, plus six from #393 G2). */
 export const ACCOUNTS_STATES = [
   'accounts-empty-owner',
   'accounts-two-owner',
@@ -30,6 +37,12 @@ export const ACCOUNTS_STATES = [
   'accounts-rename-open',
   'accounts-limit-refused',
   'accounts-list-failed',
+  'accounts-future-warning-owner',
+  'accounts-correct-open',
+  'accounts-correct-errors',
+  'accounts-delete-confirm-open',
+  'accounts-has-transactions-owner',
+  'accounts-two-member-warning',
 ] as const satisfies readonly AuditedState[];
 
 export type AuditedKind = 'route' | 'denied' | 'not-found' | 'legal';
@@ -75,6 +88,12 @@ export const auditedPages: readonly AuditedPage[] = [
   { name: 'accounts, rename form open', path: '/accounts', state: 'accounts-rename-open', kind: 'route' },
   { name: 'accounts, limit refusal shown', path: '/accounts', state: 'accounts-limit-refused', kind: 'route' },
   { name: 'accounts, list request failed', path: '/accounts', state: 'accounts-list-failed', kind: 'route' },
+  { name: 'accounts, future-date warning, owner', path: '/accounts', state: 'accounts-future-warning-owner', kind: 'route' },
+  { name: 'accounts, correction form open', path: '/accounts', state: 'accounts-correct-open', kind: 'route' },
+  { name: 'accounts, correction field errors and date refusal', path: '/accounts', state: 'accounts-correct-errors', kind: 'route' },
+  { name: 'accounts, delete confirmation open', path: '/accounts', state: 'accounts-delete-confirm-open', kind: 'route' },
+  { name: 'accounts, account with transactions, owner', path: '/accounts', state: 'accounts-has-transactions-owner', kind: 'route' },
+  { name: 'accounts, two accounts with warning, member', path: '/accounts', state: 'accounts-two-member-warning', kind: 'route' },
   { name: 'transactions, capability true', path: '/transactions', state: 'alice', kind: 'route' },
   {
     name: 'scenarios, capability true (stubbed Pro manifest)',

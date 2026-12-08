@@ -92,6 +92,34 @@ internal sealed class Account : ITenantScoped
         return true;
     }
 
+    /// <summary>
+    /// True when the restated pair equals the stored one: (balance, or zero in the account's currency, date) against
+    /// (<see cref="OpeningBalanceMinor"/>, <see cref="OpeningDate"/>).
+    /// </summary>
+    public bool OpeningEquals(Money? openingBalance, LocalDate? openingDate)
+    {
+        var minor = OpeningMinor(Currency, openingBalance, openingDate);
+        return minor == OpeningBalanceMinor && openingDate == OpeningDate;
+    }
+
+    /// <summary>
+    /// Corrects the opening balance and date. Returns <see langword="false"/> and changes nothing when the account
+    /// holds a transaction. A currency mismatch or a broken pair is a programming error (the endpoint and the
+    /// handler have refused both).
+    /// </summary>
+    public bool TryCorrectOpening(Money? openingBalance, LocalDate? openingDate, bool holdsTransaction)
+    {
+        if (holdsTransaction)
+        {
+            return false;
+        }
+
+        var minor = OpeningMinor(Currency, openingBalance, openingDate);
+        OpeningBalanceMinor = minor;
+        OpeningDate = openingDate;
+        return true;
+    }
+
     /// <summary>The opening balance plus the net of the account's transactions, both in the account's currency.</summary>
     public Money BalanceWith(long netTransactionsMinor) =>
         OpeningBalance + Money.FromMinorUnits(netTransactionsMinor, Currency);

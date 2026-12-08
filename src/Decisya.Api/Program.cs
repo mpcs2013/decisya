@@ -11,6 +11,7 @@
 using Decisya.Api.Authentication;
 using Decisya.Api.Authorization;
 using Decisya.Api.Capabilities;
+using Decisya.Api.Configuration;
 using Decisya.Api.Errors;
 using Decisya.Api.Messaging;
 using Decisya.Api.OpenApi;
@@ -48,7 +49,10 @@ builder.AddDecisyaMessaging();
 builder.Services.AddTenancyModule(builder.Configuration.GetConnectionString("tenancy")!);
 builder.Services.AddAuditModule();
 builder.Services.AddEntitlementsModule(builder.Configuration.GetConnectionString("entitlements")!);
-builder.Services.AddLedgerModule(builder.Configuration.GetConnectionString("ledger")!);
+builder.Services.AddLedgerOpeningDateOptions();
+builder.Services.AddLedgerModule(
+    builder.Configuration.GetConnectionString("ledger")!,
+    LedgerOpeningDateOptionsExtensions.MaxDaysAheadFrom);
 builder.Services.AddEntitlementPolicies();
 builder.Services.AddLedgerOpenApi();
 builder.Services.AddAdminModule();

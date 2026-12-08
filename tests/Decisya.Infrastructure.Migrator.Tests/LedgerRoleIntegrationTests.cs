@@ -11,7 +11,7 @@ namespace Decisya.Infrastructure.Migrator.Tests;
 /// <summary>
 /// Issue #341, G1 Story 8 (NFR-84), G2 R-L17 and G3 M341-04 / M341-03 (c), against a real Postgres 18 database
 /// migrated by <c>MigrationRunner.RunAsync</c>. The <c>decisya_ledger</c> role holds exactly SELECT, INSERT and
-/// UPDATE on the ledger tables (never DELETE, TRUNCATE or any DDL), nothing in other modules' schemas, and,
+/// UPDATE on the ledger tables, plus DELETE on ledger.accounts only since #393 (never TRUNCATE or any DDL), nothing in other modules' schemas, and,
 /// as an audit writer under ADR-0013 amendment 1, exactly USAGE on <c>audit</c> and INSERT on
 /// <c>audit.audit_records</c>. The grants are asserted as exact ACLs, and are the same after a second run, and
 /// after a run that finds them widened (the revoke-then-grant step converges and never widens). These sit beside
@@ -149,11 +149,14 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             }
         }
 
+        // #393 (R-393-9, NFR-91): the one per-table grant, DELETE on the accounts table only.
+        expected.Add($"ledger.accounts|{LedgerModule.DatabaseRole}|DELETE|false");
+
         return expected;
     }
 
     [Fact]
-    public async Task Decisya_ledger_holds_exactly_SELECT_INSERT_and_UPDATE_on_the_ledger_tables_and_the_same_after_a_second_RunAsync()
+    public async Task Decisya_ledger_holds_exactly_SELECT_INSERT_UPDATE_and_DELETE_on_accounts_only_and_the_same_after_a_second_RunAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provisioned = await ProvisionAsync(cancellationToken);
@@ -170,14 +173,16 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             // The exact ACL of everything the issue touches: nothing more, nothing for PUBLIC, no column grants.
             var snapshot = await AclSnapshotAsync(owner, cancellationToken);
             snapshot.Should().BeEquivalentTo(
-                ExpectedAclSnapshot(), $"pass {pass}: decisya_ledger's whole ACL, exactly (no DELETE, no history table, nothing for PUBLIC)");
+                ExpectedAclSnapshot(), $"pass {pass}: decisya_ledger's whole ACL, exactly (DELETE on accounts only, no history table, nothing for PUBLIC)");
 
             foreach (var table in LedgerTables)
             {
                 foreach (var privilege in TablePrivileges)
                 {
                     (await ScalarAsync(owner, $"SELECT has_table_privilege('{LedgerModule.DatabaseRole}', '{table}', '{privilege}')", cancellationToken))
-                        .Should().Be(privilege is "SELECT" or "INSERT" or "UPDATE", $"pass {pass}: {LedgerModule.DatabaseRole} {privilege} on {table}");
+                        .Should().Be(
+                            privilege is "SELECT" or "INSERT" or "UPDATE" || (privilege == "DELETE" && table == "ledger.accounts"),
+                            $"pass {pass}: {LedgerModule.DatabaseRole} {privilege} on {table}");
                 }
             }
 
@@ -188,7 +193,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task Decisya_ledger_can_select_insert_and_update_but_cannot_delete_truncate_or_run_any_DDL()
+    public async Task Decisya_ledger_can_select_insert_and_update_but_cannot_delete_from_account_books_truncate_or_run_any_DDL()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provisioned = await ProvisionAsync(cancellationToken);
@@ -245,7 +250,6 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
 
         string[] forbiddenStatements =
         [
-            "DELETE FROM ledger.accounts",
             "DELETE FROM ledger.account_books",
             "TRUNCATE ledger.accounts",
             "TRUNCATE ledger.account_books",
@@ -272,6 +276,114 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         // The forbidden statements changed nothing.
         await using var owner = await OpenAsync(provisioned.Owner, cancellationToken);
         (await CountAsync(owner, $"SELECT count(*) FROM ledger.accounts WHERE id = '{accountId}' AND name = 'Renamed'", cancellationToken)).Should().Be(1);
+    }
+
+    /// <summary>Issue #393, G2 R-393-9, G3 M393-02 (c): the one per-table grant, as the role itself.</summary>
+    [Fact]
+    public async Task Decisya_ledger_can_delete_from_the_accounts_table_and_from_no_other_ledger_or_audit_table()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provisioned = await ProvisionAsync(cancellationToken);
+
+        await using var connection = await OpenAsync(provisioned.AsLedger, cancellationToken);
+        var tenantId = Guid.CreateVersion7();
+        var accountId = Guid.CreateVersion7();
+
+        await using (var insert = new NpgsqlCommand(
+            "INSERT INTO ledger.account_books (id, tenant_id, lock_version, created_at) VALUES (@id, @tenant, 0, now())", connection))
+        {
+            insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+            insert.Parameters.AddWithValue("tenant", tenantId);
+            (await insert.ExecuteNonQueryAsync(cancellationToken)).Should().Be(1);
+        }
+
+        await using (var insert = new NpgsqlCommand(
+            "INSERT INTO ledger.accounts (id, tenant_id, name, currency, opening_balance_minor, opening_date, created_at) " +
+            "VALUES (@id, @tenant, 'Everyday', 'EUR', 125000, '2026-11-01', now())", connection))
+        {
+            insert.Parameters.AddWithValue("id", accountId);
+            insert.Parameters.AddWithValue("tenant", tenantId);
+            (await insert.ExecuteNonQueryAsync(cancellationToken)).Should().Be(1);
+        }
+
+        string[] forbidden =
+        [
+            "DELETE FROM ledger.account_books",
+            "TRUNCATE ledger.accounts",
+            "TRUNCATE ledger.account_books",
+            "DELETE FROM audit.audit_records",
+            "UPDATE audit.audit_records SET action = 'ledger.account.delete'",
+            "TRUNCATE audit.audit_records",
+            "ALTER TABLE ledger.accounts ADD COLUMN probe int",
+            "DROP TABLE ledger.accounts",
+            "CREATE TABLE ledger.probe_table (id int)",
+        ];
+
+        foreach (var statement in forbidden)
+        {
+            await AssertInsufficientPrivilegeAsync(connection, statement, cancellationToken);
+        }
+
+        await using (var delete = new NpgsqlCommand("DELETE FROM ledger.accounts WHERE id = @id AND tenant_id = @tenant", connection))
+        {
+            delete.Parameters.AddWithValue("id", accountId);
+            delete.Parameters.AddWithValue("tenant", tenantId);
+            (await delete.ExecuteNonQueryAsync(cancellationToken)).Should().Be(1, "the one table the role may delete from");
+        }
+
+        await using var owner = await OpenAsync(provisioned.Owner, cancellationToken);
+        (await CountAsync(owner, $"SELECT count(*) FROM ledger.accounts WHERE id = '{accountId}'", cancellationToken)).Should().Be(0);
+        (await CountAsync(owner, $"SELECT count(*) FROM ledger.account_books WHERE tenant_id = '{tenantId}'", cancellationToken))
+            .Should().Be(1, "the book row is still there");
+    }
+
+    /// <summary>Issue #393, G3 M393-02 (c): EP-04's tables must not inherit <c>DELETE</c> from the accounts grant.</summary>
+    [Fact]
+    public async Task A_table_added_to_ledger_later_gets_SELECT_INSERT_and_UPDATE_but_no_DELETE_and_the_accounts_grant_stays()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provisioned = await ProvisionAsync(cancellationToken);
+
+        await using (var owner = await OpenAsync(provisioned.Owner, cancellationToken))
+        {
+            await ExecuteAsync(owner, "CREATE TABLE ledger.later_table (id uuid PRIMARY KEY, tenant_id uuid NOT NULL)", cancellationToken);
+        }
+
+        foreach (var pass in new[] { 1, 2 })
+        {
+            await RunAsync(provisioned, cancellationToken);
+
+            await using var owner = await OpenAsync(provisioned.Owner, cancellationToken);
+            foreach (var privilege in TablePrivileges)
+            {
+                (await ScalarAsync(owner, $"SELECT has_table_privilege('{LedgerModule.DatabaseRole}', 'ledger.later_table', '{privilege}')", cancellationToken))
+                    .Should().Be(privilege is "SELECT" or "INSERT" or "UPDATE", $"pass {pass}: {privilege} on the later table");
+            }
+
+            (await ScalarAsync(owner, $"SELECT has_table_privilege('{LedgerModule.DatabaseRole}', 'ledger.accounts', 'DELETE')", cancellationToken))
+                .Should().Be(true, $"pass {pass}: accounts keeps its DELETE");
+            (await ScalarAsync(owner, $"SELECT has_table_privilege('{LedgerModule.DatabaseRole}', 'ledger.account_books', 'DELETE')", cancellationToken))
+                .Should().Be(false, $"pass {pass}: account_books never gets it");
+
+            await using var ledger = await OpenAsync(provisioned.AsLedger, cancellationToken);
+            await AssertInsufficientPrivilegeAsync(ledger, "DELETE FROM ledger.later_table", cancellationToken);
+            (await CountAsync(ledger, "SELECT count(*) FROM ledger.later_table", cancellationToken)).Should().Be(0);
+        }
+    }
+
+    /// <summary>Issue #393, G3 M393-02 (b): Tenancy and Entitlements pass no per-table grant, so their effective privileges are what they were.</summary>
+    [Fact]
+    public async Task Tenancy_and_Entitlements_get_no_per_table_grant_from_the_ledger_step()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var provisioned = await ProvisionAsync(cancellationToken);
+
+        await using var owner = await OpenAsync(provisioned.Owner, cancellationToken);
+        foreach (var role in new[] { TenancyModule.DatabaseRole, EntitlementsModule.DatabaseRole })
+        {
+            (await ScalarAsync(owner, $"SELECT has_table_privilege('{role}', 'ledger.accounts', 'DELETE')", cancellationToken)).Should().Be(false, role);
+            (await ScalarAsync(owner, $"SELECT has_table_privilege('{role}', 'ledger.accounts', 'SELECT')", cancellationToken)).Should().Be(false, role);
+        }
     }
 
     [Fact]
@@ -474,7 +586,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         (await AclSnapshotAsync(ownerAfter, cancellationToken)).Should().BeEquivalentTo(ExpectedAclSnapshot());
 
         await using var ledger = await OpenAsync(provisioned.AsLedger, cancellationToken);
-        await AssertInsufficientPrivilegeAsync(ledger, "DELETE FROM ledger.accounts", cancellationToken);
+        await AssertInsufficientPrivilegeAsync(ledger, "DELETE FROM ledger.account_books", cancellationToken);
         await AssertInsufficientPrivilegeAsync(ledger, "TRUNCATE ledger.accounts", cancellationToken);
         await AssertInsufficientPrivilegeAsync(ledger, "UPDATE audit.audit_records SET action = 'ledger.account.rename'", cancellationToken);
         await AssertInsufficientPrivilegeAsync(ledger, "CREATE TABLE ledger.probe_table (id int)", cancellationToken);

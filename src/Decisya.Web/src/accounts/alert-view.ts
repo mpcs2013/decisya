@@ -2,10 +2,22 @@
 // server value used is the limit number of a limit refusal.
 
 import { TOO_MANY_REQUESTS_MESSAGE } from '../api/bff';
-import type { CreateResult, LedgerFailure, RenameResult } from '../api/ledger';
+import type {
+  CorrectResult,
+  CreateResult,
+  DeleteResult,
+  LedgerFailure,
+  RenameResult,
+} from '../api/ledger';
 import {
+  CORRECT_FAILED,
+  CORRECT_HAS_TRANSACTIONS,
+  CORRECT_INVALID,
+  CORRECT_UNCHANGED,
   CREATE_FAILED,
   CREATE_INVALID,
+  DELETE_FAILED,
+  DELETE_HAS_TRANSACTIONS,
   LIST_FAILED,
   LIST_FORBIDDEN,
   RENAME_FAILED,
@@ -14,6 +26,7 @@ import {
   SESSION_ENDED,
   WRITE_FORBIDDEN,
   limitRefusedText,
+  openingDateTooFarText,
 } from './messages';
 
 export interface AlertView {
@@ -51,8 +64,41 @@ export function createFailureView(result: Exclude<CreateResult, { kind: 'created
       return view(CREATE_INVALID);
     case 'limit-reached':
       return view(limitRefusedText(result.limit));
+    case 'date-too-far':
+      // The form shows this as a field error; the text is the same.
+      return view(openingDateTooFarText(result.maxDaysAhead));
     default:
       return commonFailure(result, CREATE_FAILED, WRITE_FORBIDDEN);
+  }
+}
+
+/** The alert in the correction form (or on the page, for a 404 or a 409) for any result but a correction. */
+export function correctFailureView(result: Exclude<CorrectResult, { kind: 'corrected' }>): AlertView {
+  switch (result.kind) {
+    case 'invalid':
+      return view(CORRECT_INVALID);
+    case 'date-too-far':
+      return view(openingDateTooFarText(result.maxDaysAhead));
+    case 'unchanged':
+      return view(CORRECT_UNCHANGED);
+    case 'has-transactions':
+      return view(CORRECT_HAS_TRANSACTIONS);
+    case 'not-found':
+      return view(RENAME_NOT_FOUND);
+    default:
+      return commonFailure(result, CORRECT_FAILED, WRITE_FORBIDDEN);
+  }
+}
+
+/** The page alert for any result of a deletion but the deletion itself. */
+export function deleteFailureView(result: Exclude<DeleteResult, { kind: 'deleted' }>): AlertView {
+  switch (result.kind) {
+    case 'has-transactions':
+      return view(DELETE_HAS_TRANSACTIONS);
+    case 'not-found':
+      return view(RENAME_NOT_FOUND);
+    default:
+      return commonFailure(result, DELETE_FAILED, WRITE_FORBIDDEN);
   }
 }
 

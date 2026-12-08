@@ -56,7 +56,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
         services.AddScoped(_ => new TestCurrentCaller { Id = CallerUserId });
         services.AddScoped<ICurrentCaller>(sp => sp.GetRequiredService<TestCurrentCaller>());
         services.AddAuditModule();
-        services.AddLedgerModule(serviceConnectionString);
+        services.AddLedgerModule(serviceConnectionString, _ => LedgerModule.OpeningDateMaxDaysAheadDefault);
         configure?.Invoke(services);
 
         // ValidateOnBuild stays off: the Ledger.Owner handler needs Tenancy's ICallerTenantRole, which the
@@ -174,6 +174,60 @@ internal sealed class LedgerHarness : IAsyncDisposable
     public Task<AccountCommandResult> ChangeCurrencyAsync(
         TenantId tenant, Guid accountId, string currency, long? openingMinor, CancellationToken cancellationToken) =>
         ChangeCurrencyAsync(TenantResolution.For(tenant), accountId, currency, openingMinor, cancellationToken);
+
+    /// <summary>A create with any opening date (the issue #393 limit tests); a null balance means no opening balance and no date.</summary>
+    public async Task<AccountCommandResult> CreateDatedAccountAsync(
+        TenantId tenant, LocalDate? date, long? openingMinor, CancellationToken cancellationToken, string name = "Everyday", string currency = "EUR")
+    {
+        var code = Currency.FromCode(currency);
+        Money? opening = openingMinor is { } minor ? Money.FromMinorUnits(minor, code) : null;
+
+        using var scope = Scope(tenant);
+        return await scope.ServiceProvider.GetRequiredService<CreateAccountHandler>()
+            .HandleAsync(new CreateAccount(NewName(name), code, opening, date), cancellationToken);
+    }
+
+    /// <summary>A currency change that restates the opening balance with any opening date (the issue #393 D9 tests).</summary>
+    public async Task<AccountCommandResult> ChangeCurrencyDatedAsync(
+        TenantResolution ambient, Guid accountId, string currency, long? openingMinor, LocalDate? date, CancellationToken cancellationToken)
+    {
+        var code = Currency.FromCode(currency);
+        Money? opening = openingMinor is { } minor ? Money.FromMinorUnits(minor, code) : null;
+
+        using var scope = Scope(ambient);
+        return await scope.ServiceProvider.GetRequiredService<ChangeAccountCurrencyHandler>()
+            .HandleAsync(new ChangeAccountCurrency(accountId, code, opening, date), cancellationToken);
+    }
+
+    public Task<AccountCommandResult> ChangeCurrencyDatedAsync(
+        TenantId tenant, Guid accountId, string currency, long? openingMinor, LocalDate? date, CancellationToken cancellationToken) =>
+        ChangeCurrencyDatedAsync(TenantResolution.For(tenant), accountId, currency, openingMinor, date, cancellationToken);
+
+    /// <summary>A correction of the opening balance and date; a null <paramref name="openingMinor"/> restates neither (clears both).</summary>
+    public async Task<AccountCommandResult> CorrectAsync(
+        TenantResolution ambient, Guid accountId, string currency, long? openingMinor, LocalDate? date, CancellationToken cancellationToken)
+    {
+        var code = Currency.FromCode(currency);
+        Money? opening = openingMinor is { } minor ? Money.FromMinorUnits(minor, code) : null;
+
+        using var scope = Scope(ambient);
+        return await scope.ServiceProvider.GetRequiredService<CorrectOpeningBalanceHandler>()
+            .HandleAsync(new CorrectOpeningBalance(accountId, opening, date), cancellationToken);
+    }
+
+    public Task<AccountCommandResult> CorrectAsync(
+        TenantId tenant, Guid accountId, string currency, long? openingMinor, LocalDate? date, CancellationToken cancellationToken) =>
+        CorrectAsync(TenantResolution.For(tenant), accountId, currency, openingMinor, date, cancellationToken);
+
+    public async Task<AccountCommandResult> DeleteAsync(TenantResolution ambient, Guid accountId, CancellationToken cancellationToken)
+    {
+        using var scope = Scope(ambient);
+        return await scope.ServiceProvider.GetRequiredService<DeleteAccountHandler>()
+            .HandleAsync(new DeleteAccount(accountId), cancellationToken);
+    }
+
+    public Task<AccountCommandResult> DeleteAsync(TenantId tenant, Guid accountId, CancellationToken cancellationToken) =>
+        DeleteAsync(TenantResolution.For(tenant), accountId, cancellationToken);
 
     public async Task<AccountListResponse> ListAsync(TenantId tenant, CancellationToken cancellationToken)
     {

@@ -4,6 +4,7 @@ using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using NodaTime;
 
 namespace Decisya.Modules.Ledger.Application;
 
@@ -18,6 +19,7 @@ internal sealed class RenameAccountHandler(
     ICurrentTenant tenant,
     IAuditWriter audit,
     IAccountActivity activity,
+    IClock clock,
     ILogger<RenameAccountHandler> logger)
 {
     public async Task<AccountCommandResult> HandleAsync(RenameAccount command, CancellationToken cancellationToken)
@@ -50,6 +52,7 @@ internal sealed class RenameAccountHandler(
     private async Task<AccountCommandResult> ExecuteAsync(RenameAccount command, CancellationToken cancellationToken)
     {
         var tenantId = tenant.Resolution.TenantId;
+        var today = LedgerToday.From(clock.GetCurrentInstant());
 
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -70,7 +73,7 @@ internal sealed class RenameAccountHandler(
             cancellationToken).ConfigureAwait(false);
 
         var summaries = await activity.SummarizeAsync([account.Id], cancellationToken).ConfigureAwait(false);
-        var dto = AccountMapper.ToDto(account, summaries.GetValueOrDefault(account.Id));
+        var dto = AccountMapper.ToDto(account, summaries.GetValueOrDefault(account.Id), today);
 
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 

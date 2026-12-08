@@ -5,8 +5,12 @@ import { describe, expect, it } from 'vitest';
 import {
   choosePath,
   compareFacts,
+  deletableNames,
+  deletesOutsideRun,
   expectedCreates,
+  foreignNames,
   FRESH_STACK_MESSAGE,
+  idOfDeletePath,
   NEEDS_LIMITED_PLAN_MESSAGE,
   pathReport,
   REQUIRED_FACTS,
@@ -79,16 +83,54 @@ describe('the proof sets', () => {
     'storage-clean',
     'no-client-cache',
     'isolation',
+    'correct-put-200',
+    'correct-listed',
+    'future-warning',
+    'correct-cancelled',
+    'delete-cancelled',
+    'delete-204',
+    'freed-place-used',
+    'journey-accounts-removed',
   ];
 
-  it('pins the three sets exactly', () => {
+  it('pins the three sets exactly (R-W22)', () => {
     expect([...REQUIRED_FACTS.full].sort()).toEqual(all.filter((f) => f !== 'rename-restored').sort());
-    expect([...REQUIRED_FACTS['topped-up']].sort()).toEqual(all.filter((f) => f !== 'empty-state').sort());
+    expect([...REQUIRED_FACTS['topped-up']].sort()).toEqual(
+      all.filter((f) => !['empty-state', 'rename-restored'].includes(f)).sort(),
+    );
     expect([...REQUIRED_FACTS['at-limit']].sort()).toEqual(
       all
-        .filter((f) => !['empty-state', 'create-request-exact', 'create-listed'].includes(f))
+        .filter(
+          (f) =>
+            ![
+              'empty-state',
+              'create-request-exact',
+              'create-listed',
+              'correct-put-200',
+              'correct-listed',
+              'future-warning',
+              'delete-204',
+              'freed-place-used',
+              'journey-accounts-removed',
+            ].includes(f),
+        )
         .sort(),
     );
+  });
+
+  it('lets the at-limit path prove only the two cancellations of the new writes', () => {
+    const atLimit = REQUIRED_FACTS['at-limit'];
+    expect(atLimit).toContain('correct-cancelled');
+    expect(atLimit).toContain('delete-cancelled');
+    expect(atLimit).not.toContain('delete-204');
+    expect(atLimit).not.toContain('correct-put-200');
+    expect(atLimit).toContain('rename-restored');
+  });
+
+  it('does not restore Marco\'s name on topped-up: the rename targets the journey\'s own account', () => {
+    expect(REQUIRED_FACTS['topped-up']).not.toContain('rename-restored');
+    expect(REQUIRED_FACTS['topped-up']).toContain('journey-accounts-removed');
+    expect(REQUIRED_FACTS.full).toContain('journey-accounts-removed');
   });
 
   it.each<JourneyPath>(['full', 'topped-up', 'at-limit'])('accepts exactly the %s set', (path) => {
@@ -115,10 +157,10 @@ describe('the proof sets', () => {
     },
   );
 
-  it('counts the creates each path must observe', () => {
-    expect(expectedCreates('full', 0, 2)).toBe(2);
-    expect(expectedCreates('topped-up', 1, 2)).toBe(1);
-    expect(expectedCreates('topped-up', 2, 5)).toBe(3);
+  it('counts the creates each path must observe, the create into the freed place included', () => {
+    expect(expectedCreates('full', 0, 2)).toBe(3);
+    expect(expectedCreates('topped-up', 1, 2)).toBe(2);
+    expect(expectedCreates('topped-up', 2, 5)).toBe(4);
     expect(expectedCreates('at-limit', 2, 2)).toBe(0);
   });
 
@@ -129,6 +171,99 @@ describe('the proof sets', () => {
     expect(pathReport('at-limit', 'chromium', 2, 2, false)).toBe(
       'at-limit (chromium, used 2 of 2 at start, full path required: false)',
     );
+  });
+});
+
+describe('deletableNames: only what this run created (S393-01 c, e; R-W22)', () => {
+  const run = ['Journey EUR abc12345', 'Canary-abc12345', 'Journey Again abc12345'];
+
+  it('returns the listed names that this run created, in the order of the list', () => {
+    expect(deletableNames(run, ['Journey Again abc12345', 'Canary-abc12345', 'Journey EUR abc12345'])).toEqual([
+      'Journey Again abc12345',
+      'Canary-abc12345',
+      'Journey EUR abc12345',
+    ]);
+  });
+
+  it('never returns a name of Marco\'s, of an earlier run or of another space', () => {
+    const listed = ['Everyday', 'Savings', 'Journey EUR 0badc0de', 'Journey JPY 0badc0de', ...run];
+    expect(deletableNames(run, listed)).toEqual(run);
+    expect(deletableNames(run, ['Everyday', 'Savings', 'Journey EUR 0badc0de'])).toEqual([]);
+  });
+
+  it('never returns a name that is only a prefix or an extension of a journey name', () => {
+    expect(deletableNames(run, ['Journey EUR abc1234', 'Journey EUR abc123456', 'Journey', 'Journey EUR abc12345 '])).toEqual([]);
+    expect(deletableNames(['Journey'], ['Journey EUR abc12345', 'Journey'])).toEqual(['Journey']);
+    expect(deletableNames(run, ['journey eur abc12345'])).toEqual([]);
+  });
+
+  it('returns nothing when the run created nothing, and nothing from an empty list', () => {
+    expect(deletableNames([], ['Everyday', 'Journey EUR abc12345'])).toEqual([]);
+    expect(deletableNames(run, [])).toEqual([]);
+  });
+
+  it('names the foreign accounts of a space, which fail the full path instead of being deleted', () => {
+    expect(foreignNames(run, ['Everyday', ...run, 'Journey EUR 0badc0de'])).toEqual(['Everyday', 'Journey EUR 0badc0de']);
+    expect(foreignNames(run, run)).toEqual([]);
+    expect(foreignNames([], ['Everyday'])).toEqual(['Everyday']);
+  });
+});
+
+describe('every DELETE addresses an account of this run (S393-01 a)', () => {
+  const own = ['3f2b8c1e-9a4d-4e6f-8b1a-0c5d7e9f1a2b', 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'];
+
+  it('reads the id of an account\'s own address only', () => {
+    expect(idOfDeletePath(`/api/ledger/accounts/${own[0] ?? ''}`)).toBe(own[0]);
+    expect(idOfDeletePath('/api/ledger/accounts')).toBeNull();
+    expect(idOfDeletePath(`/api/ledger/accounts/${own[0] ?? ''}/name`)).toBeNull();
+    expect(idOfDeletePath(`/api/ledger/accounts/${(own[0] ?? '').toUpperCase()}`)).toBeNull();
+    expect(idOfDeletePath('/api/ledger/accounts/..')).toBeNull();
+  });
+
+  it('accepts addresses whose ids this run took from its own 201 answers', () => {
+    expect(deletesOutsideRun(own, own.map((id) => `/api/ledger/accounts/${id}`))).toEqual([]);
+    expect(deletesOutsideRun(own, [])).toEqual([]);
+  });
+
+  it('reports an id of another account, an odd address, and any DELETE when the run created nothing', () => {
+    const foreign = '00000000-0000-4000-8000-000000000001';
+    expect(deletesOutsideRun(own, [`/api/ledger/accounts/${own[0] ?? ''}`, `/api/ledger/accounts/${foreign}`])).toEqual([
+      `/api/ledger/accounts/${foreign}`,
+    ]);
+    expect(deletesOutsideRun(own, ['/api/ledger/accounts'])).toEqual(['/api/ledger/accounts']);
+    expect(deletesOutsideRun([], [`/api/ledger/accounts/${foreign}`])).toEqual([`/api/ledger/accounts/${foreign}`]);
+  });
+});
+
+describe('the journey deletes only its own accounts, found by exact name (S393-01 b, d)', () => {
+  const spec = readFileSync(join(webRoot, 'e2e/accounts.spec.ts'), 'utf8');
+  const journey = spec.slice(spec.indexOf("test('accounts journey on the real stack'"), spec.indexOf('// Layer 2: stubbed API answers.'));
+
+  it('locates the delete control by its exact accessible name and never by substring', () => {
+    expect(spec).toContain("name: `${DELETE_ACTION} ${name}`, exact: true");
+    expect(journey).not.toMatch(/getByRole\('button',\s*\{\s*name:\s*DELETE_ACTION\s*\}/);
+    expect(journey).not.toMatch(/getByText\([^)]*Delete/);
+  });
+
+  it('deletes through deletableNames and fails on a foreign name on the full path', () => {
+    expect(journey).toContain('deletableNames(ownNames, listed)');
+    expect(journey).toContain('foreignNames(ownNames, listed)');
+    expect(journey).toContain('deletesOutsideRun(everCreatedIds, observedDeletes)');
+  });
+
+  it('sends no DELETE and no correction on the at-limit path, and says so', () => {
+    expect(journey).toContain("the at-limit path sends no DELETE");
+    expect(journey).toContain('expect(observedDeletes, ');
+  });
+
+  it('takes each id from the 201 answer of its own create', () => {
+    expect(journey).toContain('everCreatedIds.push(id)');
+    expect(spec).toContain("status === 201 ? ((await response.json()) as { id: string }).id : null");
+  });
+
+  it('does not delete in a loop over every listed account', () => {
+    expect(journey).not.toMatch(/\.locator\('\.account'\)\.(all|nth)\(/);
+    expect(journey).not.toMatch(/for \(const [a-z]+ of listed\)/);
   });
 });
 

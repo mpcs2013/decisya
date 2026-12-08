@@ -18,13 +18,15 @@ export interface RenameAccountFormProps {
   readonly deps: LedgerDeps;
   /** Escape or Cancel: the page closes the form and puts focus back on the rename control. */
   readonly onCancel: () => void;
+  /** A write is about to be sent (after validation): the page empties its status region. */
+  readonly onSubmitStart: () => void;
   /** Every answer of the server; the page closes the form, reloads and so on. */
   readonly onOutcome: (result: RenameResult) => void;
 }
 
 /** One inline form: the name field only. The currency is plain text in the list item. */
 export function RenameAccountForm(props: RenameAccountFormProps): ReactElement {
-  const { account, deps, onCancel, onOutcome } = props;
+  const { account, deps, onCancel, onSubmitStart, onOutcome } = props;
   const baseId = useId();
   const inputId = `${baseId}-name`;
   const errorId = `${baseId}-error`;
@@ -52,6 +54,7 @@ export function RenameAccountForm(props: RenameAccountFormProps): ReactElement {
     }
     setError(null);
     setAlert(null);
+    onSubmitStart();
     inFlight.current = true;
     setBusy(true);
     let result: RenameResult;
