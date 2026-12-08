@@ -153,7 +153,9 @@ public sealed class PersonIdJsonConverter : JsonConverter<PersonId>;
 /// The HTTP boundary (ADR-0028 decision 6): Write and Read throw InvalidOperationException with a
 /// fixed message. Added to the Converters of every HTTP JsonSerializerOptions: the Api's
 /// ConfigureHttpJsonOptions and every endpoint group's own options (today Modules.Admin's
-/// AdminJson.Options). Options converters take precedence over the type's [JsonConverter].
+/// AdminJson.Options). Precedence in System.Text.Json: a property-level [JsonConverter] first,
+/// then the options' converters, then the type's [JsonConverter]. So this converter beats the
+/// type's, and R-P12 bans a property-level [JsonConverter] on any PersonId member (G3 M334-01 (a)).
 public sealed class PersonIdRefusingJsonConverter : JsonConverter<PersonId>;
 ```
 
@@ -307,7 +309,11 @@ public interface ITenantMemberSet
   - the deployable stack gets a Compose file secret for the same password.
 
   The pattern is #341's `decisya_ledger`.
-- **Telemetry:** `ActivitySource` and `Meter` `Decisya.IdentityOps`, and one counter, `decisya.identity_ops.persons.provisioned`, with no tags. No person id, identity id or tenant id goes in any attribute.
+- **Telemetry:** `ActivitySource` and `Meter` `Decisya.IdentityOps`, with two tagless counters:
+  - `decisya.identity_ops.persons.provisioned`;
+  - `decisya.identity_ops.persons.refused` (G3 F334-03). Each `Refused` also writes one fixed-text warning log line, with no identity or tenant value. The hashed `user_id` is absent at that point, which is correct.
+
+  No person id, identity id or tenant id goes in any attribute.
 - Everything above lands in **I-1a**. Everything below lands in **I-1b**.
 - **`tenancy.memberships`:** `user_id` is dropped and `person_id uuid not null` added. `ux_memberships_tenant_user` becomes `ux_memberships_tenant_person` on (`tenant_id`, `person_id`).
 - **`audit.audit_records`:** `actor_user_id` is dropped and `actor_person_id uuid not null` added. The grants are unchanged (ADR-0013 point 2 and amendment 1 point 6).
@@ -334,7 +340,9 @@ All rows except `ICurrentCaller`'s addition change in I-1b; I-1a breaks nothing.
 - Option 1 of ADR-0028: Decisya mints the id, IdentityOps holds the only link, and the Api resolves per request. Rejected: an identity-service attribute or claim, a keyed hash, a link in Tenancy, a per-space id, rewriting audit rows. **ADR-0028.**
 - Format (f1), a random version-4 UUID, because a version-7 id reveals the sign-up instant (P-3). **ADR-0028.**
 - `ICurrentCaller.UserId` is removed, so no module can read the identity id. **ADR-0028 decision 4.**
-- The HTTP boundary refuses `PersonId` through an options converter that takes precedence over the type's converter. **ADR-0028 decisions 1 and 6.**
+- The HTTP boundary refuses `PersonId` through an options converter, which beats the type's converter. A property-level `[JsonConverter]` would beat both, so R-P12 bans it. R-P24 pins every reader of `Value` and `ToCanonicalString()`, and R-P20 sweeps every tenant-facing route. **ADR-0028 decisions 1 and 6 (G3 M334-01).**
+- Before a link is removed, the person's BFF sessions are ended again after the deletion is confirmed, and the removal then waits at least the longest accepted token lifetime plus clock skew. IdentityOps refuses an earlier removal. This is a constraint on the G2 of ADR-0026 D-4 and of EP-12; I-1a and I-1b do not change. **ADR-0028 decisions 2 and 9 (G3 M334-02).**
+- The BFF keeps its hashed `user_id`, and the log pairing is stated at full scope (Q334-1 (a)). The real-user gate is procedural, through EP-13#8's release-blocker list (Q334-2 (a)). **ADR-0028 decisions 7 and 13, "Decided".**
 - The closure table, pseudonymous and not anonymous, no audit row changed, and room for D-2's retention role. **ADR-0028 decisions 9 and 10.**
 - The relink is defined, but built by the first issue that needs it. **ADR-0028 decision 11.**
 - The envelope caller id becomes the person id. **ADR-0028 decision 8, refining ADR-0024.**
@@ -363,7 +371,7 @@ Test classes are proposed names, except where marked existing. I-1a and I-1b are
 | R-P09 | Every IdentityOps entity is `ITenantScoped`, and its `TenantId` is immutable | IdentityOps | `TenantModelRule`, `TenantIdImmutabilityRule` (existing, scope gains the module) | I-1a |
 | R-P10 | `IdentityOps.Contracts` exports exactly `IPersonResolver`, `PersonResolution`, `PersonResolutionStatus`, `IdentitySubject` and `IdentityOpsScopes`; enums have no zero value | IdentityOps.Contracts | `IdentityOpsContractsTests` (new) | I-1a |
 | R-P11 | The platform scope (Q-1 (a)): a token whose `tenant_id` claim equals `IdentityOpsScopes.Platform` gets the generic 403 before routing. Only `CallerContextMiddleware` mints `TenantResolution.For(IdentityOpsScopes.Platform)`, and only for a platform admin. A platform admin's person is linked under the platform scope; an end user's never is | Api | `CallerContextTests` (existing, amended), `ApiBoundaryTests` (existing; still one minting type) | I-1a |
-| R-P12 | The HTTP boundary: serializing any object that holds a `PersonId` through the Api's configured HTTP JSON options throws, and so does reading one. The same holds for `AdminJson.Options`. A source scan fails on any `new JsonSerializerOptions` in an endpoint namespace whose converters lack `PersonIdRefusingJsonConverter` | Api composition, `src/Modules/**/Endpoints` | `PersonIdHttpBoundaryTests` (new, `Decisya.Api.Tests`, Unit) | I-1a |
+| R-P12 | The HTTP boundary (G3 M334-01 (a)). (1) Serializing any object that holds a `PersonId` through the Api's configured HTTP JSON options throws, and so does reading one; the same holds for `AdminJson.Options`. (2) No property or field of type `PersonId` or `PersonId?` carries a `[JsonConverter]` attribute, in any `Decisya.*` assembly. (3) A source scan of every endpoint namespace fails on: any `new JsonSerializerOptions` whose converters lack `PersonIdRefusingJsonConverter`; any use of `JsonSerializerOptions.Default` or `JsonSerializerOptions.Web`; and any `JsonSerializer`, `Results.Json` or `TypedResults.Json` call with explicit options, unless those options hold `PersonIdRefusingJsonConverter`. Each of (1) to (3) has a red fixture | Api composition, all `Decisya.*` assemblies (reflection, for (2)), `src/Modules/**/Endpoints` and `src/Decisya.Api/**` (source scan, for (3)) | `PersonIdHttpBoundaryTests` (new, `Decisya.Api.Tests`, Unit) | I-1a |
 | R-P13 | Envelope: the stamp writes the caller's canonical person id. The receive middleware refuses a non-canonical, upper-case, padded or empty caller id as `no-caller`, and sets the scope's `PersonId` on the valid path | Api messaging | `EnvelopeStampTests`, `EnvelopeTenantMiddlewareTests` (existing, amended) | I-1b |
 | R-P14 | Story 7, logs: under a request and a message, with a canary person id and a canary identity id, no captured log line contains either value. `user_id` equals the keyed hash of the person id | Api with the real logging pipeline | `PersonIdLoggingTests` (new, `Decisya.Api.Tests`) | I-1b |
 | R-P15 | Story 7, metrics and traces: with a `MeterListener` and an `ActivityListener` over all `Decisya.*` sources during a canary request, no tag value contains the canary person id or identity id | Api | `PersonIdTelemetryTests` (new) | I-1b |
@@ -371,17 +379,24 @@ Test classes are proposed names, except where marked existing. I-1a and I-1b are
 | R-P17 | Two tenants: an identity linked under tenant A that presents a token for tenant B gets the generic 403. No second person or link is created, and tenant A's link is unchanged. A tenant B caller's lookup never returns tenant A's person. In I-1b: no membership is created either | IdentityOps and Api on real Postgres | `IdentityLinkIsolationTests` (new, Integration, two tenants) | I-1a, I-1b |
 | R-P18 | Roles: `decisya_identity_ops` holds exactly `USAGE` on `identity_ops` and `SELECT` and `INSERT` on `identity_links`. Its `UPDATE`, `DELETE` and `TRUNCATE` fail with `42501`. No other application role holds anything in `identity_ops`. Same before and after an idempotent re-run. The audit grants are unchanged | Migrator on real Postgres | `IdentityOpsRoleIntegrationTests` (new), `AuditGrantsIntegrationTests` (existing, re-run) | I-1a |
 | R-P19 | The migration guards (Q-3 (a)): the Tenancy and Audit migrations throw their fixed message on a table with one synthetic row and change nothing. On empty tables they apply | Migrator on real Postgres | `PersonIdMigrationGuardTests` (new, Integration) | I-1b |
-| R-P20 | NFR-95: with two synthetic tenants and canary person ids, no response body, header or URL of any tenant-facing endpoint (`/api/tenancy/*`, `/api/ledger/*`, `/api/whoami`, and each later module's) contains any person id. `GET /api/tenancy/members` returns `{ role, isCaller }` only | Api host with real Postgres | `PersonIdExposureTests` (new, Integration). Every later tenant-facing module adds its endpoints to it (EP-04 first) | I-1b; extended by EP-04 and later |
-| R-P21 | Personal-data catalogue under `user-identifier`. I-1a's G2 adds the types `PersonId` and `IdentitySubject` and the member name `PersonId`. I-1b's G2 adds `ActorPersonId`. EP-04's G2 adds `CreatedBy` and `LastEditedBy`. Each step comes with red fixtures that log the new type or member | `docs/security/personal-data-catalogue.json`, `PersonalDataLogRule` | `PersonalDataLogRuleTests`, `PersonalDataCatalogueTests` (existing) | I-1a, I-1b, EP-04#5 |
+| R-P20 | NFR-95, enumerated (G3 M334-01 (d)). The test reads every route from the Api's `EndpointDataSource`. It fails on any tenant-facing route (every route outside `/api/admin`, `/health` and `/alive`) that has no canary scenario. With two synthetic tenants and canary person ids, no response body, header or URL of any of those routes contains any person id. `GET /api/tenancy/members` returns `{ role, isCaller }` only. A new endpoint is therefore covered by default: it fails the test until its scenario exists | Api host with real Postgres | `PersonIdExposureTests` (new, Integration) | I-1b; every later tenant-facing issue adds its scenarios (EP-04#5 first) |
+| R-P21 | Personal-data catalogue under `user-identifier` (G3 M334-01 (c)). I-1a's G2 adds the types `PersonId` and `IdentitySubject`; the members `PersonId::Value`, `PersonId::ToCanonicalString`, `IdentitySubject::Value` and the link entity's identity-id property; and the member name `PersonId`. I-1b's G2 adds `ActorPersonId`. EP-04's G2 adds `CreatedBy` and `LastEditedBy`. Each step comes with red fixtures. One of them logs `p.ToCanonicalString()` and fails the rule | `docs/security/personal-data-catalogue.json`, `PersonalDataLogRule` | `PersonalDataLogRuleTests`, `PersonalDataCatalogueTests` (existing) | I-1a, I-1b, EP-04#5 |
 | R-P22 | EP-04: the entry's creator and editor come only from `ICurrentCaller.PersonId`. No request DTO of the Ledger has a creator or editor member. The wire values are exactly `you`, `member` and `formerMember`. A closed member's entry shows `formerMember` | Ledger | `LedgerActorViewTests` (new; Unit and Integration) | EP-04#5 |
 | R-P23 | The interim freeze: until I-1b removes it, `ICurrentCaller.UserId` is read only by the members pinned at I-1a's merge (Tenancy, Audit, Entitlements, the Api). Any new reader fails. I-1b deletes the rule together with the member | all `Decisya.*` assemblies (IL method-reference scan) | `UserIdReaderFreezeTests` (new) | I-1a (removed in I-1b) |
+| R-P24 | Pinned readers of the value (G3 M334-01 (b)). `PersonId.Value` and `PersonId.ToCanonicalString()` are referenced only by: `PersonId` itself and `PersonIdJsonConverter`; `PersonIdValueConverter`; the envelope stamp (`EnvelopeTenantStamp`); the log enrichment's hash input; and the named admin handlers that display the id (EP-14#3, EP-28), each added under its own G3. Any other reader fails. Red fixtures: a DTO member set from `Value`, and one set from `ToCanonicalString()` | all `Decisya.*` assemblies (IL method-reference scan, like R-P01) | `PersonIdValueReaderRuleTests` (new, `Decisya.ArchitectureTests`) | I-1a pins the first three entries. I-1b adds the envelope stamp and the log hash input. EP-14#3 and EP-28 add their admin handlers |
 
-New NetArchTest boundaries: the IdentityOps module pair (R-P08 to R-P10), the mint and resolver reachability (R-P01, R-P02), the HTTP refusal (R-P12), the interim `UserId` freeze (R-P23) and the identity-column rule (R-P05, R-P06). The rest are unit, integration and migrator tests.
+New NetArchTest boundaries: the IdentityOps module pair (R-P08 to R-P10), the mint and resolver reachability (R-P01, R-P02), the HTTP refusal (R-P12), the pinned readers of the value (R-P24), the interim `UserId` freeze (R-P23) and the identity-column rule (R-P05, R-P06). The rest are unit, integration and migrator tests.
 
 **Not in I-1a or I-1b, carried as acceptance inputs to their own issues (Marco, 2026-12-08, Q-2):**
 - Story 3 and R-P22: EP-04#5;
 - the relink, Story 5 and NFR-96's replacement half: EP-18 or EP-25 (decision 11);
-- the link removal and Story 4: ADR-0026 D-4 and EP-12;
+- the link removal and Story 4: ADR-0026 D-4 and EP-12. Their G2 takes ADR-0028 decision 9's link row as a constraint (G3 M334-02):
+  - after the deletion is confirmed, the person's BFF sessions are ended again;
+  - the removal then waits at least the longest lifetime of any token the Api accepts, plus the allowed clock skew (a Decisya option with no default in shared code, whose value EP-12 sets);
+  - IdentityOps refuses an earlier removal;
+  - EP-12#9's test sends a request with a token issued before the deletion after completion, and checks that it creates no link.
+
+  This changes nothing in I-1a or I-1b;
 - the operator lookups and Story 6: EP-28 and EP-14#3;
 - the measurement week: EP-14.
 
@@ -404,13 +419,14 @@ Marco chose two issues of size M, split at the `ICurrentCaller` seam (2026-12-08
   2. **The module pair** `Decisya.Modules.IdentityOps` and `Decisya.Modules.IdentityOps.Contracts`, with:
      - schema `identity_ops`, table `identity_links`, role `decisya_identity_ops` (`SELECT` and `INSERT` only), migration and grant step;
      - `IPersonResolver`, `IdentitySubject`, `PersonResolution`, `PersonResolutionStatus`, and `IdentityOpsScopes.Platform` for platform admins' links only (Q-1 (a));
-     - the telemetry of "Schema, roles and composition";
+     - the resolver's own short-lived context, with a module-internal `ICurrentTenant` fixed to the passed resolution and no `IgnoreQueryFilters` (ADR-0028 decision 4, G3 F334-04);
+     - the telemetry of "Schema, roles and composition", including the `persons.refused` counter and its fixed-text warning (G3 F334-03);
      - the Migrator role and password, the AppHost `identity-ops-db-password` parameter, the Api's `ConnectionStrings__identity_ops`, and the stack's Compose secret.
   3. **`ICurrentCaller.PersonId` added beside `UserId`.**
      - `RequestCaller.Set` gains the person, as in "the interim state" above.
      - `CallerContextMiddleware` resolves the person: the claim tenant, or the platform scope for a platform admin, with the 403 for a claim equal to that scope.
   4. **The HTTP refusing converter** in `ConfigureHttpJsonOptions` and `AdminJson.Options`.
-  5. **Rules** R-P01, R-P02, R-P04, R-P08 to R-P12, R-P16 and R-P17 (link half), R-P18, R-P21 (I-1a step) and R-P23. `ICurrentCallerShapeTests` is amended to the interim shape.
+  5. **Rules** R-P01, R-P02, R-P04, R-P08 to R-P11, R-P12 (all three parts), R-P16 and R-P17 (link half), R-P18, R-P21 (I-1a step), R-P23, and R-P24 (I-1a step: `PersonId`, `PersonIdJsonConverter`, `PersonIdValueConverter`). `ICurrentCallerShapeTests` is amended to the interim shape.
 - **Out of scope:** every change to Tenancy, Audit, Entitlements, the envelope, the log field and the members endpoint (I-1b), and everything ADR-0028 leaves to EP-04, EP-12, EP-14, EP-18, EP-25, EP-28 and ADR-0026 D-4.
 - **Done when:**
   - A first authenticated request mints exactly one person id and one link. The link holds the identity id and no email or name (Story 1 scenario 1, link part).
@@ -420,9 +436,11 @@ Marco chose two issues of size M, split at the `ICurrentCaller` seam (2026-12-08
   - The listed rules pass, and `dotnet test` passes in full with every existing test unchanged in meaning.
   - Nothing existing breaks: the PR body says "additive; no breaking change".
 - **Order and dependencies:**
-  - Starts once ADR-0028 is accepted. Q-1 to Q-3 are already answered.
+  - Starts once ADR-0028 is accepted. Q-1 to Q-3 and Q334-1 and Q334-2 are already answered.
   - First of the two.
   - Size M (3 to 5 working days).
+  - **Real-user gate (Q334-2 (a)):** EP-13#8's release-blocker list for the invite-only beta names "I-1a and I-1b merged". No real user signs up before both have merged.
+  - From I-1a on, every authenticated request depends on `identity_ops`. The PR body says so (G3 S334-03, an acceptance input for I-1a's G2).
 - **Lanes:**
   - backend-dev: SharedKernel, Persistence, IdentityOps, the Migrator, Admin's `AdminJson`, and their tests;
   - identity-dev: `src/Decisya.Api/Authentication/**` and `Program.cs`;
@@ -443,10 +461,12 @@ Marco chose two issues of size M, split at the `ICurrentCaller` seam (2026-12-08
      - `ITenantMemberSet`.
   2. **Audit:** `actor_person_id`. The writer reads `ICurrentCaller.PersonId`.
   3. **Entitlements:** `CallerActor` checks `PersonId.IsInitialized`.
-  4. **The envelope:** the stamp writes the canonical person id, and the receive middleware accepts only that. The log enrichment hashes the person id.
+  4. **The envelope:** the stamp writes the canonical person id, and the receive middleware accepts only that.
+     - The log enrichment hashes the person id under its own domain label, `decisya.person_id.v1`, with the same key (G3 F334-02).
+     - The BFF keeps its hashed `user_id` (Q334-1 (a)).
   5. **`ICurrentCaller.UserId` removed,** with the `userId` parameter of `RequestCaller.Set`. R-P23 is deleted with it.
   6. **The migration guards** on `tenancy.memberships` and `audit.audit_records` (Q-3 (a)). A runbook step recreates the development database empty, in both forms (VS 2026 and CLI).
-  7. **Rules** R-P03, R-P05 to R-P07, R-P13 to R-P15, R-P16 and R-P17 (membership half), R-P19, R-P20 and R-P21 (I-1b step).
+  7. **Rules** R-P03, R-P05 to R-P07, R-P13 to R-P15, R-P16 and R-P17 (membership half), R-P19, R-P20 (enumerated from `EndpointDataSource`), R-P21 (I-1b step), and R-P24 (I-1b step: the envelope stamp and the log hash input).
 - **Out of scope:** the Ledger creator and editor (EP-04#5, R-P22); the relink, the link removal, the identity operations, the operator commands and the admin console display; the measurement events; audit retention (D-2).
 - **Done when:**
   - Stories 1, 2 and 7 of `docs/requirements/334-person-id.md` pass as written. In Story 1, scenario 3 ("a person in two spaces has one person id") is shown at the model level: one person, two membership rows. The admin read of it comes with EP-14#3.
@@ -461,6 +481,7 @@ Marco chose two issues of size M, split at the `ICurrentCaller` seam (2026-12-08
   - Size M (3 to 5 working days).
   - EP-04's G4 waits for it.
   - Before running the new migrations, Marco recreates the development database empty. No deployed stack exists yet.
+  - **Real-user gate (Q334-2 (a)):** EP-13#8's release-blocker list names "I-1a and I-1b merged". The gate is procedural: if the beta opened first by mistake, this issue's migration guard would only detect it (residual R-INTERIM, ADR-0028).
 - **Lanes:**
   - backend-dev: Tenancy, Audit, Entitlements, the Api messaging and ServiceDefaults logging, and their tests;
   - identity-dev: `src/Decisya.Api/Authentication/**`;
@@ -522,9 +543,18 @@ G1 says stories 1 to 3 are the minimum before EP-04's G4, each a PR of its own.
   - the HTTP converter as a fail-closed 500 rather than a compile-time block;
   - the BFF keeping identity-id hashes in its logs;
   - the interim state between I-1a and I-1b, where message scopes have no person id.
-- **N-B.** EP-10's ADR inherits decision 3's constraint: the link follows the identity's scope attribute, and moving it is one audited IdentityOps transaction. EP-18's G2 inherits decision 9's constraint: no person id in the identity change log.
+
+  G3 rated them in `docs/security/threat-models/334-person-id.md` (PASS-WITH-NOTES). This note and ADR-0028 carry what G3 asked to change before acceptance:
+  - M334-01 (a) to (d): rules R-P12, R-P20, R-P21 and the new R-P24, and ADR decisions 1, 6 and 7;
+  - M334-02: ADR decisions 2 and 9, and the constraint on ADR-0026 D-4 and EP-12 in the list above;
+  - F334-01 and F334-02: ADR decision 7;
+  - F334-03: "Telemetry";
+  - F334-04: ADR decision 4 and I-1a's scope.
+
+  G3's SHOULDs S334-01 to S334-06 are acceptance inputs for the G2 of I-1a, EP-13#8, EP-14#3, EP-28 or #243, as the threat model places them. They are not repeated here.
+- **N-B.** EP-10's ADR inherits decision 3's constraint: the link follows the identity's scope attribute, and moving it is one audited IdentityOps transaction. EP-18's G2 inherits decision 9's constraint: no person id in the identity change log. The G2 of ADR-0026 D-4 and of EP-12 inherits decision 9's link-removal order (M334-02).
 - **N-C.** ADR-0026's D-4 now starts from an existing module. Its scope shrinks by the module pair, schema, role and composition that I-1a delivers.
 - **N-D (dates).** If Marco accepts the ADR on 2027-01-08, I-1a and I-1b (M + M, about 6 to 10 working days, plus a second G1 to G7 cycle) fit before EP-04's G4 only if G4 starts about two weeks after 2027-01-17. Earlier acceptance lowers that risk. Otherwise EP-04's G4 waits for I-1b.
-- **N-E.** No question for Marco remains open in this note. The verdict stays PASS-WITH-NOTES for N-A (G3's residuals) and N-D (the date risk).
+- **N-E.** No question for Marco remains open in this note. That includes G3's Q334-1 and Q334-2: Marco answered both on 2026-12-08 ("Q334-1 (a), Q334-2 (a)"), and ADR-0028's "Decided" section records them. The verdict stays PASS-WITH-NOTES because three residuals remain: R-LOGPAIR, R-CLOSURE-TAIL and R-INTERIM (ADR-0028 Consequences), plus the date risk N-D.
 
 <!-- gate: G2 | verdict: PASS-WITH-NOTES | issue: #334 -->
