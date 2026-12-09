@@ -24,6 +24,15 @@ public interface ICurrentCaller
     string UserId { get; }
 
     /// <summary>
+    /// The resolved person of the current caller (ADR-0028 decision 4). Interim shape of #401: a default
+    /// interface member that throws, so every existing test double and fixture still compiles and no code
+    /// reads it yet; <c>RequestCaller</c> implements it. #402 makes it abstract when <see cref="UserId"/> is
+    /// removed. Throws <see cref="InvalidOperationException"/> when no person is resolved for the caller
+    /// (a tenant-less caller that is not a platform admin never has one).
+    /// </summary>
+    Identity.PersonId PersonId => throw new InvalidOperationException("No person is resolved for this caller.");
+
+    /// <summary>
     /// <see langword="true"/> only for the exact realm role <c>platform-admin</c> in the validated
     /// access token's <c>roles</c> claim <b>and</b> no <c>tenant_id</c> claim (issue #25, G2 D2).
     /// A default interface member returning <see langword="false"/>: every implementation that does
