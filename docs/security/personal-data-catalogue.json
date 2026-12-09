@@ -27,11 +27,18 @@
         "Decisya.Bff.MeResponse::Sub",
         "Decisya.Bff.Security.LogoutTokenValidationResult::Subject",
         "Decisya.Bff.Session.AuthEvents::SubjectOf",
+        "Decisya.SharedKernel.Identity.PersonId::Value",
+        "Decisya.SharedKernel.Identity.PersonId::ToCanonicalString",
+        "Decisya.Modules.IdentityOps.Contracts.IdentitySubject::Value",
+        "Decisya.Modules.IdentityOps.Domain.IdentityLink::IdentityId",
         "System.Security.Principal.IIdentity::Name",
         "Microsoft.IdentityModel.JsonWebTokens.JsonWebToken::Subject"
       ],
-      "memberNames": ["UserId", "ActorUserId", "CallerId", "SubjectId", "UserName", "Username"],
-      "types": [],
+      "memberNames": ["UserId", "ActorUserId", "CallerId", "SubjectId", "UserName", "Username", "PersonId"],
+      "types": [
+        "Decisya.SharedKernel.Identity.PersonId",
+        "Decisya.Modules.IdentityOps.Contracts.IdentitySubject"
+      ],
       "claimTypes": [
         "sub",
         "preferred_username",

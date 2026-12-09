@@ -201,8 +201,9 @@ class SecretGenerationTests(unittest.TestCase):
         self.assertEqual(sorted(produced), sorted(set(produced)), "a file has two generators")
         self.assertEqual(set(produced), set(stackctl.SECRET_FILE_NAMES))
         self.assertEqual(set(stackctl.SECRET_FILE_NAMES), set(guards.ALL_SECRETS))
-        # 17 + 2 (#341: Migrator__LedgerRolePassword and ConnectionStrings__ledger, both from ledger_db).
-        self.assertEqual(len(produced), 19)
+        # 17 + 2 (#341: Migrator__LedgerRolePassword and ConnectionStrings__ledger, both from ledger_db)
+        # + 2 (#401: Migrator__IdentityOpsRolePassword and ConnectionStrings__identity_ops, both from identity_ops_db).
+        self.assertEqual(len(produced), 21)
 
     def test_credential_forms(self):
         for logical in stackctl.LOGICAL_SECRETS:
@@ -214,7 +215,7 @@ class SecretGenerationTests(unittest.TestCase):
         self.assertNotEqual(stackctl.generate_password(), stackctl.generate_password())
 
     def test_connection_strings_never_carry_error_detail_or_persisted_security_info(self):
-        for logical in ("migrator_db", "tenancy_db", "entitlements_db", "ledger_db", "redis"):
+        for logical in ("migrator_db", "tenancy_db", "entitlements_db", "ledger_db", "identity_ops_db", "redis"):
             for name, content in stackctl.files_for(logical, "x" * 48).items():
                 if name.startswith("ConnectionStrings__"):
                     self.assertNotRegex(content.lower(), r"include error detail|persist security info")
@@ -346,6 +347,7 @@ class SecretsCommandTests(unittest.TestCase):
             ("tenancy_db", {"Migrator__TenancyRolePassword", "ConnectionStrings__tenancy"}),
             ("entitlements_db", {"Migrator__EntitlementsRolePassword", "ConnectionStrings__entitlements"}),
             ("ledger_db", {"Migrator__LedgerRolePassword", "ConnectionStrings__ledger"}),
+            ("identity_ops_db", {"Migrator__IdentityOpsRolePassword", "ConnectionStrings__identity_ops"}),
             ("redis", {"redis_acl", "ConnectionStrings__redis"}),
             ("bff_client", {"Bff__Oidc__ClientSecret"}),
             ("user_id_hash_key", {"Decisya__Observability__UserIdHashKey"}),
@@ -438,6 +440,33 @@ class SecretsCommandTests(unittest.TestCase):
             self.assertTrue(has(problems, "secret Migrator__LedgerRolePassword: missing"))
             self.assertTrue(has(problems, "secret ConnectionStrings__ledger: missing"))
 
+    def test_a_stack_that_predates_the_identity_ops_role_fails_closed(self):
+        # #401: the identity_ops secrets are required, so an older secrets folder is reported by name.
+        with scratch_dir() as parent:
+            stack = make_stack(parent)
+            secrets = stack / "secrets"
+            unlink_force(secrets / "Migrator__IdentityOpsRolePassword")
+            unlink_force(secrets / "ConnectionStrings__identity_ops")
+            problems = stackctl.secret_problems(secrets)
+            self.assertTrue(has(problems, "secret Migrator__IdentityOpsRolePassword: missing"))
+            self.assertTrue(has(problems, "secret ConnectionStrings__identity_ops: missing"))
+
+    def test_an_identity_ops_connection_string_with_error_detail_is_flagged(self):
+        with scratch_dir() as parent:
+            stack = make_stack(parent)
+            secrets = stack / "secrets"
+            write_force(secrets / "ConnectionStrings__identity_ops", ("Host=postgres;Port=5432;Database=decisya;Username=decisya_identity_ops;Password=" + "a" * 48 + ";Include Error Detail=true").encode())
+            self.assertTrue(has(stackctl.secret_problems(secrets), "secret ConnectionStrings__identity_ops: must be the generated"))
+
+    def test_the_identity_ops_secrets_go_to_the_migrator_and_the_api_respectively(self):
+        self.assertIn("Migrator__IdentityOpsRolePassword", guards.SECRET_CONSUMERS["migrator"])
+        self.assertIn("ConnectionStrings__identity_ops", guards.SECRET_CONSUMERS["api"])
+        for service, names in guards.SECRET_CONSUMERS.items():
+            if service != "migrator":
+                self.assertNotIn("Migrator__IdentityOpsRolePassword", names, service)
+            if service != "api":
+                self.assertNotIn("ConnectionStrings__identity_ops", names, service)
+
     def test_a_ledger_connection_string_with_error_detail_is_flagged(self):
         with scratch_dir() as parent:
             stack = make_stack(parent)
@@ -451,6 +480,8 @@ class SecretsCommandTests(unittest.TestCase):
             secrets = stack / "secrets"
             write_force(secrets / "ConnectionStrings__ledger", stackctl.connection_string("decisya_ledger", "z" * 48).encode())
             self.assertTrue(has(stackctl.secret_problems(secrets), "ConnectionStrings__ledger does not carry"))
+            write_force(secrets / "ConnectionStrings__identity_ops", stackctl.connection_string("decisya_identity_ops", "z" * 48).encode())
+            self.assertTrue(has(stackctl.secret_problems(secrets), "ConnectionStrings__identity_ops does not carry"))
             write_force(secrets / "ConnectionStrings__tenancy", stackctl.connection_string("decisya_tenancy", "z" * 48).encode())
             write_force(secrets / "ConnectionStrings__redis", stackctl.redis_connection_string("y" * 48).encode())
             problems = stackctl.secret_problems(secrets)
