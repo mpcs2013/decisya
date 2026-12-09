@@ -25,9 +25,20 @@ public class NoSensitiveEfSwitchesTests
     /// <summary>The Npgsql connection-string keyword (G3): case-insensitive, and spelled with a space in a connection string.</summary>
     private const string BannedConnectionStringKeyword = "Include Error Detail";
 
+    /// <summary>
+    /// #401 (G3 S401-01, the orchestrator's recorded call at G4): the one narrow exception. Exactly this file
+    /// forces the Npgsql error-detail redaction on by code, so it may assign the switch, and only the value
+    /// <c>false</c>. Any other value in this file, and the switch in any other file, still fails.
+    /// </summary>
+    private const string IdentityOpsConnectionRelativePath =
+        "src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/IdentityOpsConnection.cs";
+
+    private const string AllowedErrorDetailAssignment = @"\bIncludeErrorDetail\s*=(?!=)\s*false\s*[,;]";
+
     [Fact]
     public void No_file_under_src_enables_a_sensitive_EF_or_Npgsql_diagnostic_switch()
     {
+        var repoRoot = RepoPaths.Find(string.Empty);
         var srcRoot = RepoPaths.Find("src");
         var violations = new List<string>();
 
@@ -46,6 +57,13 @@ public class NoSensitiveEfSwitchesTests
             // AddDbContextPool). Only executable text is checked; .json has no comments to
             // strip.
             var text = file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) ? StripComments(rawText) : rawText;
+
+            // Only an assignment of false, and only in the one exempt file, is taken out of the scanned text.
+            var relative = Path.GetRelativePath(repoRoot, file).Replace('\\', '/');
+            if (string.Equals(relative, IdentityOpsConnectionRelativePath, StringComparison.Ordinal))
+            {
+                text = Regex.Replace(text, AllowedErrorDetailAssignment, string.Empty);
+            }
 
             foreach (var identifier in BannedIdentifiers)
             {

@@ -192,7 +192,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
     {
         using var scope = Host.Services.CreateScope();
         var (middleware, requestCaller, _) = Build(scope);
-        requestCaller.Set(TenantResolution.For(TenantId.Parse(TenantAText)), Caller, isPlatformAdmin: false);
+        requestCaller.Set(TenantResolution.For(TenantId.Parse(TenantAText)), Caller, person: null, isPlatformAdmin: false);
 
         middleware.Before(Envelope(TenantAText, Caller)).Should().Be(HandlerContinuation.Continue);
 
@@ -216,7 +216,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         {
             using var scope = Host.Services.CreateScope();
             var (middleware, requestCaller, enrichment) = Build(scope);
-            requestCaller.Set(preset.Resolution, preset.User, preset.Admin, preset.Mfa);
+            requestCaller.Set(preset.Resolution, preset.User, person: null, preset.Admin, preset.Mfa);
             using var metrics = new RefusalMetrics();
 
             middleware.Before(Envelope(TenantAText, Caller)).Should().Be(HandlerContinuation.Stop);

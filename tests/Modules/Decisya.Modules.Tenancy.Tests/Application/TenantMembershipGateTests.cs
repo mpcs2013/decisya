@@ -21,7 +21,7 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
     private static readonly Instant Now = SystemClock.Instance.GetCurrentInstant();
 
     private static TenantMembershipGate CreateGate(TenancyDbContext db, TenantId t, string userId) =>
-        new(db, new TestCurrentTenant { Resolution = TenantResolution.For(t) }, new StubCurrentCaller(userId), SystemClock.Instance, NullLogger<TenantMembershipGate>.Instance);
+        new(db, new TestCurrentTenant { Resolution = TenantResolution.For(t) }, new StubCurrentCaller(userId), SystemClock.Instance, new ReservedTenantIds([]), NullLogger<TenantMembershipGate>.Instance);
 
     /// <summary>Story 1 Scenario 4: "A caller whose tenant already exists but who has no membership of her own is not silently added to it."</summary>
     [Fact]
@@ -96,7 +96,7 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
 
         var currentTenant = new TestCurrentTenant { Resolution = TenantResolution.NoTenant };
         await using var ctx = db.CreateContext(currentTenant);
-        var gate = new TenantMembershipGate(ctx, currentTenant, new StubCurrentCaller("dev-admin"), SystemClock.Instance, NullLogger<TenantMembershipGate>.Instance);
+        var gate = new TenantMembershipGate(ctx, currentTenant, new StubCurrentCaller("dev-admin"), SystemClock.Instance, new ReservedTenantIds([]), NullLogger<TenantMembershipGate>.Instance);
 
         var act = () => gate.EnsureAsync(cancellationToken);
 

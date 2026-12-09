@@ -39,6 +39,11 @@ public class TracingTests
             builder.UseSetting(
                 Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderLedgerConnectionStringKey,
                 Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderLedgerConnectionString);
+            // #401 (G2 "Test hosts"): identity_ops placeholder plus the in-memory IPersonResolver.
+            builder.UseSetting(
+                Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderIdentityOpsConnectionStringKey,
+                Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderIdentityOpsConnectionString);
+            builder.ConfigureTestServices(Decisya.Api.Tests.Authentication.ApiTestFactory.UseInMemoryPersonResolver);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
             [
                 new(DecisyaObservabilityOptions.UserIdHashKeyPath, Canaries.HashKey()),
@@ -92,6 +97,11 @@ public class TracingTests
             builder.UseSetting(
                 Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderLedgerConnectionStringKey,
                 Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderLedgerConnectionString);
+            // #401 (G2 "Test hosts"): identity_ops placeholder plus the in-memory IPersonResolver.
+            builder.UseSetting(
+                Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderIdentityOpsConnectionStringKey,
+                Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderIdentityOpsConnectionString);
+            builder.ConfigureTestServices(Decisya.Api.Tests.Authentication.ApiTestFactory.UseInMemoryPersonResolver);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
             [
                 new(DecisyaObservabilityOptions.UserIdHashKeyPath, Canaries.HashKey()),
