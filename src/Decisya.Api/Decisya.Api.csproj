@@ -28,6 +28,10 @@
     <!-- #341: the Ledger module (accounts, the two-account limit, the Ledger.Owner policy); identity-dev
          wires AddLedgerModule and MapLedgerEndpoints into Program.cs (G2 G4 order 3). -->
     <ProjectReference Include="..\Modules\Ledger\Decisya.Modules.Ledger\Decisya.Modules.Ledger.csproj" />
+    <!-- #401 (ADR-0028): the IdentityOps module (IPersonResolver, the identity link). No endpoint and no
+         ASP.NET Core reference in the module; identity-dev wires AddIdentityOpsModule and the caller's person
+         into Program.cs and CallerContextMiddleware. -->
+    <ProjectReference Include="..\Modules\IdentityOps\Decisya.Modules.IdentityOps\Decisya.Modules.IdentityOps.csproj" />
   </ItemGroup>
 
   <ItemGroup>
