@@ -18,8 +18,10 @@ using Decisya.Api.OpenApi;
 using Decisya.Modules.Admin;
 using Decisya.Modules.Audit;
 using Decisya.Modules.Entitlements;
+using Decisya.Modules.IdentityOps;
 using Decisya.Modules.Ledger;
 using Decisya.Modules.Tenancy;
+using Decisya.SharedKernel.Identity;
 using Ostium.Authentication.Jwt;
 
 // #120: the Compose healthcheck runs this binary with --health-probe (no shell in the image).
@@ -46,7 +48,13 @@ builder.AddDecisyaApiAuthentication();
 // The log floor it registers is already in place from above (TryAddEnumerable keeps the earlier position).
 builder.AddDecisyaMessaging();
 
-builder.Services.AddTenancyModule(builder.Configuration.GetConnectionString("tenancy")!);
+// #401 (ADR-0028): the reserved scopes go to Tenancy as a parameter; IdentityOps owns the identity link.
+builder.Services.AddTenancyModule(builder.Configuration.GetConnectionString("tenancy")!, ReservedScopes.TenantIds);
+builder.Services.AddIdentityOpsModule(builder.Configuration.GetConnectionString("identity_ops")!);
+
+// #401 (ADR-0028 decision 1, R-P12): no person id ever crosses the HTTP boundary.
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new PersonIdRefusingJsonConverter()));
 builder.Services.AddAuditModule();
 builder.Services.AddEntitlementsModule(builder.Configuration.GetConnectionString("entitlements")!);
 builder.Services.AddLedgerOpeningDateOptions();
