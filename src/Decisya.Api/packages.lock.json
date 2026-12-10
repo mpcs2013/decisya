@@ -4,9 +4,9 @@
     "net10.0": {
       "Microsoft.AspNetCore.OpenApi": {
         "type": "Direct",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "pptFDPMWyPDDtt68s/HsvLYeHJ0WQtntjyve6ztp/5MrLOEzdZvafYIyWSeErtexIGaB8XGYCnnUK8T/Vn4MwQ==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "NPHf2gF36awdM8oW1bDNGTuHaDCSoI1ir51LTHdbHDq4pk3T4tEtKXc17cFFmvMnZQNZZ6ZHIYKGj9120ILTbA==",
         "dependencies": {
           "Microsoft.OpenApi": "[2.13.0, 3.0.0)"
         }
@@ -80,11 +80,6 @@
         "type": "Transitive",
         "resolved": "2.102.0",
         "contentHash": "gvaAyjd2cDZDfSMtEHwZhGQnhJeoQsVNLTP6NkB5tJ/zcB70jOzKFtC0OJI4pgK7W38vdHQuoCJQl1+nCPgghA=="
-      },
-      "Microsoft.Bcl.Cryptography": {
-        "type": "Transitive",
-        "resolved": "10.0.2",
-        "contentHash": "LG9Yll3B5aNpxv0+D47g6LiOiKBIlodhcHdQwcYzo8VeexFLGqx5ymetmA2aBRyo9cCcWsQWrFsdbsr8LvmWDw=="
       },
       "Microsoft.Bcl.TimeProvider": {
         "type": "Transitive",
@@ -422,12 +417,18 @@
       },
       "Microsoft.AspNetCore.Authentication.JwtBearer": {
         "type": "CentralTransitive",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "Y8VbPrQuABpTkMrqO/K2URdfqBBheri/YDcB+sO530arpqsy7vsd/go/YfEP8XaRkACWPQV2gPxedl7dnxp0zg==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "eN8Y/Vybokgsl0kP1EwfknaAqyb/0AH2W9bJmk1jrhxh1z+q0iTi7vV/qMJOZFKU+YqaaVhpLFw7pEaGja0jGQ==",
         "dependencies": {
           "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.19.2"
         }
+      },
+      "Microsoft.Bcl.Cryptography": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA=="
       },
       "Microsoft.Extensions.Http.Resilience": {
         "type": "CentralTransitive",

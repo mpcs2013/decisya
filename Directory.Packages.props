@@ -23,9 +23,9 @@
     <!-- Dependency injection abstractions: SharedKernel exposes an IServiceCollection
          extension to register NodaTime's IClock; this is the same DI surface every
          ASP.NET Core / Aspire service in the solution already uses.
-         10.0.15 since #320 (.NET 10.0.15 servicing; Aspire 13.6.5 needs >= 10.0.14, NU1109 below). -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+         10.0.16 since #404 (.NET 10.0.16 security servicing, CVE-2026-128145; Aspire 13.6.5 needs >= 10.0.14, NU1109 below). -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
     <!-- Hosting / Aspire -->
     <!-- #120 (ADR-0018 D1): Compose publishing from the AppHost's publish-mode model; same 13.6.5 as the SDK. -->
     <PackageVersion Include="Aspire.Hosting.Docker" Version="13.6.5" />
@@ -38,11 +38,11 @@
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.10.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery.Yarp" Version="10.10.0" />
     <!-- Web -->
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <!-- #341 (Marco 2026-11-21, G2 Q1 option A): build-time OpenAPI document generation for the
          Ledger contract test, in Decisya.Api only; no document route is mapped (G3 M341-06). -->
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
     <!-- Messaging / data -->
@@ -50,7 +50,7 @@
     <PackageVersion Include="WolverineFx.Postgresql" Version="6.64.0" />
     <!-- #231: test projects only; the Api loads handler code statically (ADR-0024 amendment). -->
     <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.64.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <PackageVersion Include="Npgsql.NodaTime" Version="10.0.3" />
@@ -75,7 +75,7 @@
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.Keycloak" Version="4.16.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <!-- Test-only: starts the real Aspire AppHost in a test (DistributedApplicationTestingBuilder)
          to prove the resource wiring, the OTLP environment injection and the stdout
          correlation. Referenced only by tests/Decisya.AppHost.Tests, and pinned to the
@@ -98,6 +98,12 @@
     <PackageVersion Include="Ostium.Backchannel" Version="0.7.0" />
     <PackageVersion Include="Ostium.Keycloak.Realm" Version="0.7.0" />
     <PackageVersion Include="Ostium.Keycloak.Testing" Version="0.7.0" />
+    <!-- #404 transitive pins (GHSA-jhxf-6qff-p2jg, CVE-2026-128145, fixed in 10.0.16; no NuGet audit suppression):
+         - Microsoft.Bcl.Cryptography: Microsoft.IdentityModel.Tokens 8.19.2 resolves 10.0.2 (Api and Bff).
+         - System.Formats.Cbor: Ostium.Keycloak.Testing 0.7.0 resolves 10.0.15 (tests/ projects only).
+         Drop each pin once its parent resolves 10.0.16 or later on its own. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
     <!-- #166's transitive MessagePack pin (GHSA-qhrr-8q5h-9q3h) is gone since #318: Aspire.Hosting 13.6.5
          depends on MessagePack 2.5.307 directly, above StreamJsonRpc 2.25.29's 2.5.302. -->
   </ItemGroup>
