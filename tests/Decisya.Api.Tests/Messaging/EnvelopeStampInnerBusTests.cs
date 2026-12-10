@@ -149,7 +149,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "platform-admin-user", isPlatformAdmin: true);
+        caller.Set(TenantResolution.NoTenant, "platform-admin-user", person: null, isPlatformAdmin: true);
         var stamp = new EnvelopeTenantStamp(inner, caller);
 
         await AssertEveryCallThrowsTheStampsExceptionAsync(stamp);
@@ -162,7 +162,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantA), "user-a", isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
         var stamp = new EnvelopeTenantStamp(inner, caller);
         var calls = BusCalls.All("inner", TestContext.Current.CancellationToken);
 
@@ -185,7 +185,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantA), "user-a", isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
         var stamp = new EnvelopeTenantStamp(inner, caller);
         var foreign = new DeliveryOptions { TenantId = TenantB.ToString() }.WithHeader(EnvelopeFacts.CallerIdHeader, "forged");
 
@@ -200,7 +200,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantA), "user-a", isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
         var stamp = new EnvelopeTenantStamp(inner, caller);
         var token = TestContext.Current.CancellationToken;
 

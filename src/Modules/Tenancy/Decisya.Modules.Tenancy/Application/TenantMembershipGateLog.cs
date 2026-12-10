@@ -27,4 +27,10 @@ internal static partial class TenantMembershipGateLog
         Level = LogLevel.Warning,
         Message = "Tenancy membership refused after a provisioning race: another caller won the same never-before-seen tenant.")]
     internal static partial void MembershipRefusedAfterRace(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2103,
+        Level = LogLevel.Warning,
+        Message = "Tenancy membership refused: the tenant id is reserved and never names a tenant.")]
+    internal static partial void ReservedTenantRefused(ILogger logger);
 }

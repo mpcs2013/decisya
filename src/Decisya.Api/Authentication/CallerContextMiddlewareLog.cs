@@ -25,4 +25,17 @@ internal static partial class CallerContextMiddlewareLog
         Level = LogLevel.Warning,
         Message = "Caller context: a token carries the platform-admin role and a tenant_id claim; the caller is treated as a tenant user, never as a platform admin.")]
     internal static partial void PlatformAdminRoleWithTenant(ILogger logger);
+
+    // 2004 is taken by AuthEventsLog.
+    [LoggerMessage(
+        EventId = 2003,
+        Level = LogLevel.Warning,
+        Message = "Caller context rejected: the tenant_id claim names a reserved scope.")]
+    internal static partial void PlatformScopeClaimRefused(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2005,
+        Level = LogLevel.Warning,
+        Message = "Caller context rejected: the identity id cannot be linked to a person.")]
+    internal static partial void IdentitySubjectRefused(ILogger logger);
 }

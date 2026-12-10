@@ -910,6 +910,7 @@
           "Decisya.Modules.Admin": "[1.0.0, )",
           "Decisya.Modules.Audit": "[1.0.0, )",
           "Decisya.Modules.Entitlements": "[1.0.0, )",
+          "Decisya.Modules.IdentityOps": "[1.0.0, )",
           "Decisya.Modules.Ledger": "[1.0.0, )",
           "Decisya.Modules.Tenancy": "[1.0.0, )",
           "Decisya.ServiceDefaults": "[1.0.0, )",
@@ -978,6 +979,22 @@
         }
       },
       "decisya.modules.entitlements.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Decisya.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "decisya.modules.identityops": {
+        "type": "Project",
+        "dependencies": {
+          "Decisya.Infrastructure.Persistence": "[1.0.0, )",
+          "Decisya.Modules.IdentityOps.Contracts": "[1.0.0, )",
+          "Decisya.SharedKernel": "[1.0.0, )",
+          "NodaTime": "[3.3.7, )",
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
+        }
+      },
+      "decisya.modules.identityops.contracts": {
         "type": "Project",
         "dependencies": {
           "Decisya.SharedKernel": "[1.0.0, )"
@@ -1053,6 +1070,7 @@
         "type": "Project",
         "dependencies": {
           "Decisya.Infrastructure.Persistence": "[1.0.0, )",
+          "Decisya.Modules.IdentityOps.Contracts": "[1.0.0, )",
           "Decisya.SharedKernel": "[1.0.0, )",
           "Microsoft.AspNetCore.Authentication.OpenIdConnect": "[10.0.16, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",

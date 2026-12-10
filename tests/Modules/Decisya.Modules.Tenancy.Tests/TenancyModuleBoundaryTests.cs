@@ -78,7 +78,7 @@ public class TenancyModuleBoundaryTests
         typeof(ITenantExistence).IsAssignableFrom(type).Should().BeTrue();
 
         var services = new ServiceCollection();
-        services.AddTenancyModule("Host=x;Database=x;Username=x;Password=x");
+        services.AddTenancyModule("Host=x;Database=x;Username=x;Password=x", []);
         var descriptor = services.Should().ContainSingle(d => d.ServiceType == typeof(ITenantExistence)).Which;
         descriptor.Lifetime.Should().Be(ServiceLifetime.Scoped);
         descriptor.ImplementationType.Should().Be(type);

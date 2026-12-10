@@ -50,7 +50,7 @@ public sealed class EntitlementsRoleIntegrationTests(PostgresFixture pg)
         var owner = await pg.CreateEmptyDatabaseAsync(cancellationToken);
         var tenancyPassword = NewPassword();
         var entitlementsPassword = NewPassword();
-        await MigrationRunner.RunAsync(owner, tenancyPassword, entitlementsPassword, NewPassword(), cancellationToken);
+        await MigrationRunner.RunAsync(owner, tenancyPassword, entitlementsPassword, NewPassword(), NewPassword(), cancellationToken);
         return (owner, tenancyPassword, entitlementsPassword);
     }
 
@@ -283,14 +283,15 @@ public sealed class EntitlementsRoleIntegrationTests(PostgresFixture pg)
         var tenancyPassword = NewPassword();
         var entitlementsPassword = NewPassword();
         var ledgerPassword = NewPassword();
+        var identityOpsPassword = NewPassword();
 
-        await MigrationRunner.RunAsync(owner, tenancyPassword, entitlementsPassword, ledgerPassword, cancellationToken);
-        var act = () => MigrationRunner.RunAsync(owner, tenancyPassword, entitlementsPassword, ledgerPassword, cancellationToken);
+        await MigrationRunner.RunAsync(owner, tenancyPassword, entitlementsPassword, ledgerPassword, identityOpsPassword, cancellationToken);
+        var act = () => MigrationRunner.RunAsync(owner, tenancyPassword, entitlementsPassword, ledgerPassword, identityOpsPassword, cancellationToken);
         await act.Should().NotThrowAsync();
 
         // A second database in the same cluster, where both roles already exist.
         var second = await pg.CreateEmptyDatabaseAsync(cancellationToken);
-        var secondAct = () => MigrationRunner.RunAsync(second, tenancyPassword, entitlementsPassword, ledgerPassword, cancellationToken);
+        var secondAct = () => MigrationRunner.RunAsync(second, tenancyPassword, entitlementsPassword, ledgerPassword, identityOpsPassword, cancellationToken);
         await secondAct.Should().NotThrowAsync("both roles are cluster-wide; CREATE ROLE must tolerate duplicate_object for each");
 
         foreach (var database in new[] { owner, second })

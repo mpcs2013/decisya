@@ -19,6 +19,7 @@ try
         configuration["Migrator:TenancyRolePassword"],
         configuration["Migrator:EntitlementsRolePassword"],
         configuration["Migrator:LedgerRolePassword"],
+        configuration["Migrator:IdentityOpsRolePassword"],
         CancellationToken.None);
 }
 catch (InvalidOperationException ex)

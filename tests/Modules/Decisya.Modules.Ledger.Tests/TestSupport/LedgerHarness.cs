@@ -39,6 +39,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
     private static readonly string TenancyRolePassword = NewPassword();
     private static readonly string EntitlementsRolePassword = NewPassword();
     private static readonly string LedgerRolePassword = NewPassword();
+    private static readonly string IdentityOpsRolePassword = NewPassword();
 
     private readonly ServiceProvider _provider;
 
@@ -91,7 +92,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
         await MigratorGate.WaitAsync(cancellationToken);
         try
         {
-            await MigrationRunner.RunAsync(owner, TenancyRolePassword, EntitlementsRolePassword, LedgerRolePassword, cancellationToken);
+            await MigrationRunner.RunAsync(owner, TenancyRolePassword, EntitlementsRolePassword, LedgerRolePassword, IdentityOpsRolePassword, cancellationToken);
         }
         finally
         {

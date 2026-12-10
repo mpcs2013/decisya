@@ -30,6 +30,8 @@
     <ProjectReference Include="..\Modules\Audit\Decisya.Modules.Audit\Decisya.Modules.Audit.csproj" />
     <!-- #341: the Ledger migration and the decisya_ledger role (SELECT, INSERT, UPDATE). -->
     <ProjectReference Include="..\Modules\Ledger\Decisya.Modules.Ledger\Decisya.Modules.Ledger.csproj" />
+    <!-- #401 (ADR-0028): the identity_ops migration and the decisya_identity_ops role (SELECT, INSERT). -->
+    <ProjectReference Include="..\Modules\IdentityOps\Decisya.Modules.IdentityOps\Decisya.Modules.IdentityOps.csproj" />
   </ItemGroup>
 
   <ItemGroup>

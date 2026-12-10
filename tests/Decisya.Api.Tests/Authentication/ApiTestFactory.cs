@@ -1,10 +1,13 @@
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.ServiceDefaults.Logging;
+using Decisya.TestInfrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -52,6 +55,20 @@ internal static class ApiTestFactory
 
     internal const string PlaceholderLedgerConnectionString =
         "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder";
+
+    // #401 (G2 "Test hosts"): Program.cs also reads ConnectionStrings:identity_ops eagerly; same UseSetting reason.
+    // Every host built here replaces IPersonResolver with the in-memory double, so no request needs the database.
+    internal const string PlaceholderIdentityOpsConnectionStringKey = "ConnectionStrings:identity_ops";
+
+    internal const string PlaceholderIdentityOpsConnectionString =
+        "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder";
+
+    /// <summary>Replaces <see cref="IPersonResolver"/> with one shared <see cref="InMemoryPersonResolver"/> (S401-02).</summary>
+    internal static void UseInMemoryPersonResolver(IServiceCollection services)
+    {
+        services.RemoveAll<IPersonResolver>();
+        services.AddSingleton<IPersonResolver, InMemoryPersonResolver>();
+    }
 
     internal static WebApplicationFactory<Program> Create(
         TestTokenIssuer issuer,
@@ -114,6 +131,7 @@ internal static class ApiTestFactory
             builder.UseSetting(PlaceholderTenancyConnectionStringKey, tenancyConnectionString);
             builder.UseSetting(PlaceholderEntitlementsConnectionStringKey, entitlementsConnectionString);
             builder.UseSetting(PlaceholderLedgerConnectionStringKey, ledgerConnectionString);
+            builder.UseSetting(PlaceholderIdentityOpsConnectionStringKey, PlaceholderIdentityOpsConnectionString);
 
             if (configureLogging is not null)
             {
@@ -150,6 +168,8 @@ internal static class ApiTestFactory
 
             builder.ConfigureTestServices(services =>
             {
+                UseInMemoryPersonResolver(services);
+
                 if (frameworkKeySource is not null)
                 {
                     // #374 (G3 M-2): the one seam that keeps Ostium's key-source wrapper in the path. Ostium.Authentication.Jwt

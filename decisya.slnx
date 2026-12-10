@@ -31,6 +31,10 @@
     <Project Path="src/Modules/Entitlements/Decisya.Modules.Entitlements.Contracts/Decisya.Modules.Entitlements.Contracts.csproj" />
     <Project Path="src/Modules/Entitlements/Decisya.Modules.Entitlements/Decisya.Modules.Entitlements.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/IdentityOps/">
+    <Project Path="src/Modules/IdentityOps/Decisya.Modules.IdentityOps.Contracts/Decisya.Modules.IdentityOps.Contracts.csproj" />
+    <Project Path="src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Decisya.Modules.IdentityOps.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Ledger/">
     <Project Path="src/Modules/Ledger/Decisya.Modules.Ledger.Contracts/Decisya.Modules.Ledger.Contracts.csproj" />
     <Project Path="src/Modules/Ledger/Decisya.Modules.Ledger/Decisya.Modules.Ledger.csproj" />
@@ -59,6 +63,7 @@
     <Project Path="tests/Modules/Decisya.Modules.Admin.Tests/Decisya.Modules.Admin.Tests.csproj" />
     <Project Path="tests/Modules/Decisya.Modules.Audit.Tests/Decisya.Modules.Audit.Tests.csproj" />
     <Project Path="tests/Modules/Decisya.Modules.Entitlements.Tests/Decisya.Modules.Entitlements.Tests.csproj" />
+    <Project Path="tests/Modules/Decisya.Modules.IdentityOps.Tests/Decisya.Modules.IdentityOps.Tests.csproj" />
     <Project Path="tests/Modules/Decisya.Modules.Ledger.Tests/Decisya.Modules.Ledger.Tests.csproj" />
     <Project Path="tests/Modules/Decisya.Modules.Tenancy.Tests/Decisya.Modules.Tenancy.Tests.csproj" />
   </Folder>

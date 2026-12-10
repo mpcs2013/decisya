@@ -190,7 +190,7 @@ public class EnvelopeStampTests(ChainHostFixture fixture)
     {
         await using var scope = Host.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<Decisya.Api.Authentication.RequestCaller>()
-            .Set(TenantResolution.NoTenant, "platform-admin-user", isPlatformAdmin: true);
+            .Set(TenantResolution.NoTenant, "platform-admin-user", person: null, isPlatformAdmin: true);
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
 
         await AssertEveryCallThrowsAsync(bus, "stamp-none-ambient");

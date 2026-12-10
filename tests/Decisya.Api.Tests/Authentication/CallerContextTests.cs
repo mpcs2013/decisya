@@ -82,7 +82,7 @@ public class CallerContextTests
         var tenant = scope.ServiceProvider.GetRequiredService<ICurrentTenant>();
         var caller = scope.ServiceProvider.GetRequiredService<ICurrentCaller>();
         var expected = TenantResolution.For(TenantId.New());
-        ((RequestCaller)caller).Set(expected, "dev-alice", isPlatformAdmin: false);
+        ((RequestCaller)caller).Set(expected, "dev-alice", person: null, isPlatformAdmin: false);
 
         tenant.Should().BeSameAs(caller, "one scoped instance serves both interfaces");
         tenant.Resolution.Should().Be(expected);
@@ -93,9 +93,9 @@ public class CallerContextTests
     public void Set_called_twice_throws_even_with_identical_values()
     {
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "dev-alice", isPlatformAdmin: false);
+        caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: false);
 
-        var exception = Record.Exception(() => caller.Set(TenantResolution.NoTenant, "dev-alice", isPlatformAdmin: false));
+        var exception = Record.Exception(() => caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: false));
 
         exception.Should().BeOfType<InvalidOperationException>();
     }
@@ -124,7 +124,7 @@ public class CallerContextTests
     {
         var caller = new RequestCaller();
 
-        caller.Set(TenantResolution.NoTenant, "dev-admin", isPlatformAdmin: true);
+        caller.Set(TenantResolution.NoTenant, "dev-admin", person: null, isPlatformAdmin: true);
 
         caller.IsPlatformAdmin.Should().BeTrue();
     }
@@ -135,7 +135,7 @@ public class CallerContextTests
     {
         var caller = new RequestCaller();
 
-        caller.Set(TenantResolution.For(TenantId.New()), "dev-admin", isPlatformAdmin: true);
+        caller.Set(TenantResolution.For(TenantId.New()), "dev-admin", person: null, isPlatformAdmin: true);
 
         caller.IsPlatformAdmin.Should().BeFalse();
     }
@@ -144,9 +144,9 @@ public class CallerContextTests
     public void A_second_Set_cannot_flip_IsPlatformAdmin()
     {
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "dev-alice", isPlatformAdmin: false);
+        caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: false);
 
-        Record.Exception(() => caller.Set(TenantResolution.NoTenant, "dev-alice", isPlatformAdmin: true))
+        Record.Exception(() => caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: true))
             .Should().BeOfType<InvalidOperationException>();
         caller.IsPlatformAdmin.Should().BeFalse();
     }
@@ -174,7 +174,7 @@ public class CallerContextTests
         ]);
 
         builder.AddDecisyaApiAuthentication();
-        builder.Services.AddTenancyModule(builder.Configuration.GetConnectionString("tenancy")!);
+        builder.Services.AddTenancyModule(builder.Configuration.GetConnectionString("tenancy")!, ReservedScopes.TenantIds);
 
         return builder;
     }

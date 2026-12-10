@@ -1,6 +1,7 @@
 using Decisya.ServiceDefaults.Logging;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -64,6 +65,11 @@ public class LoggingProvidersTests
             builder.UseSetting(
                 Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderLedgerConnectionStringKey,
                 Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderLedgerConnectionString);
+            // #401 (G2 "Test hosts"): identity_ops placeholder plus the in-memory IPersonResolver.
+            builder.UseSetting(
+                Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderIdentityOpsConnectionStringKey,
+                Decisya.Api.Tests.Authentication.ApiTestFactory.PlaceholderIdentityOpsConnectionString);
+            builder.ConfigureTestServices(Decisya.Api.Tests.Authentication.ApiTestFactory.UseInMemoryPersonResolver);
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 var values = new List<KeyValuePair<string, string?>>

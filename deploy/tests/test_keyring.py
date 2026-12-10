@@ -750,7 +750,8 @@ class CertificateSecretTests(unittest.TestCase):
                 unlink_force(stack / "secrets" / name)
             before = secrets_of(stack)
             # 13 + 2 (#341: Migrator__LedgerRolePassword and ConnectionStrings__ledger, both from ledger_db).
-            self.assertEqual(len(before), 15)
+            # + 2 (#401: Migrator__IdentityOpsRolePassword and ConnectionStrings__identity_ops, both from identity_ops_db).
+            self.assertEqual(len(before), 17)
             code, output = run(["secrets", "add", "dataprotection_cert", "--stack", str(stack)], runner_factory=lambda s: FakeRunner())
             self.assertEqual(code, 0, output)
             after = secrets_of(stack)

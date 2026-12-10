@@ -119,7 +119,7 @@ internal sealed class MessagingHost : IAsyncDisposable
     {
         var scope = App.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<RequestCaller>()
-            .Set(TenantResolution.For(tenant), userId, isPlatformAdmin: false);
+            .Set(TenantResolution.For(tenant), userId, person: null, isPlatformAdmin: false);
         return scope;
     }
 
