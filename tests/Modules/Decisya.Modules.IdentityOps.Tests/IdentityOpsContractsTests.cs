@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Decisya.Modules.IdentityOps.Contracts;
 
 namespace Decisya.Modules.IdentityOps.Tests;
@@ -42,6 +44,18 @@ public class IdentityOpsContractsTests
         IdentityOpsScopes.Platform.Value.Should().NotBe(Guid.Empty);
         IdentityOpsScopes.Platform.Value.Version.Should().Be(4);
         "89ab".Should().Contain(text[19].ToString());
+    }
+
+    // G6-401-01: the digest pins the value without writing it out. Changing the value needs an ADR-0028 decision and
+    // a migration of the existing platform links, never an edit of this constant alone.
+    [Fact]
+    public void The_platform_scope_value_is_pinned_by_its_sha256_digest()
+    {
+        var text = IdentityOpsScopes.Platform.Value.ToString("D");
+
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+        digest.Should().Be("526f5e3ea7426146157c939ede9189cad82aa0f5a4251ed30d69872af3138afd");
     }
 
     [Fact]
