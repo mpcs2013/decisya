@@ -103,6 +103,27 @@ public class MigrationRunnerValidationTests
         }
     }
 
+    /// <summary>Issue #401, G2 "(pins)": the fourth password follows the same shape rule, on its own key, and is validated before any connection opens.</summary>
+    [Theory]
+    [MemberData(nameof(InvalidPasswords))]
+    public async Task RunAsync_throws_naming_only_the_identity_ops_password_key_never_its_value_when_that_password_is_invalid(string? password)
+    {
+        const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
+
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, ValidPassword, ValidPassword, password, TestContext.Current.CancellationToken);
+
+        var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
+        assertion.Which.Message.Should().Contain("Migrator:IdentityOpsRolePassword");
+        assertion.Which.Message.Should().NotContain("Migrator:TenancyRolePassword");
+        assertion.Which.Message.Should().NotContain("Migrator:EntitlementsRolePassword");
+        assertion.Which.Message.Should().NotContain("Migrator:LedgerRolePassword");
+
+        if (!string.IsNullOrEmpty(password))
+        {
+            assertion.Which.Message.Should().NotContain(password);
+        }
+    }
+
     [Fact]
     public async Task RunAsync_validates_the_tenancy_password_first_when_both_passwords_are_invalid()
     {

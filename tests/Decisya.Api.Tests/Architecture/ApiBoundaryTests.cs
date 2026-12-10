@@ -335,15 +335,46 @@ public class ApiBoundaryTests
     private static bool IsOnlyTheAllowedErrorDetailAssignment(string path, string banned)
     {
         var relative = Path.GetRelativePath(RepoPaths.Find(string.Empty), path).Replace('\\', '/');
+        return IsOnlyTheAllowedErrorDetailAssignment(relative, File.ReadAllText(path), banned);
+    }
+
+    private static bool IsOnlyTheAllowedErrorDetailAssignment(string relative, string content, string banned)
+    {
         if (!string.Equals(relative, IdentityOpsConnectionRelativePath, StringComparison.Ordinal))
         {
             return false;
         }
 
         var withoutAllowed = System.Text.RegularExpressions.Regex.Replace(
-            File.ReadAllText(path), AllowedErrorDetailAssignment, string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            content, AllowedErrorDetailAssignment, string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         return !System.Text.RegularExpressions.Regex.IsMatch(
             withoutAllowed, banned, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    // #401 red fixtures (G3 S401-01): the exception is one file and one value. A file the scan finds that is not
+    // "only the allowed assignment" is reported by the test above.
+    [Theory]
+    [InlineData("Include Error Detail")]
+    [InlineData("IncludeErrorDetail(?!s)")]
+    public void The_Npgsql_error_detail_exception_covers_the_assignment_of_false_in_one_file_only(string banned)
+    {
+        const string False = "var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = false, };";
+        const string True = "var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = true, };";
+        const string Keyword = "var s = \"Host=h;Include Error Detail=true\";";
+        const string Other = "src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerConnection.cs";
+
+        if (banned.StartsWith("IncludeErrorDetail", StringComparison.Ordinal))
+        {
+            IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, False, banned).Should().BeTrue();
+            IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, True, banned).Should().BeFalse("true is never exempt, even in that file");
+            IsOnlyTheAllowedErrorDetailAssignment(Other, False, banned).Should().BeFalse("false is exempt in that file only");
+            IsOnlyTheAllowedErrorDetailAssignment(Other, True, banned).Should().BeFalse();
+        }
+        else
+        {
+            IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, Keyword, banned).Should().BeFalse("the connection-string keyword is never exempt");
+            IsOnlyTheAllowedErrorDetailAssignment(Other, Keyword, banned).Should().BeFalse();
+        }
     }
 
     // #25 G3 G4-25-05 (T-12): a GET must never become a DELETE or PUT at the API.
