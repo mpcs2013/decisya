@@ -39,7 +39,8 @@ public class PersonIdLogRuleTests
     [Theory]
     [InlineData(typeof(PersonIdCanonicalLogged))]
     [InlineData(typeof(PersonIdValueLogged))]
-    public void Logging_the_value_of_a_person_id_is_reported_as_a_user_identifier(Type fixture)
+    [InlineData(typeof(IdentitySubjectValueLogged))]
+    public void Logging_the_value_of_a_person_id_or_an_identity_subject_is_reported_as_a_user_identifier(Type fixture)
     {
         var site = $"{fixture.FullName}::Run";
 

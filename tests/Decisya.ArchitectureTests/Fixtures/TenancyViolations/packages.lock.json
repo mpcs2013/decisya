@@ -215,6 +215,12 @@
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
         }
       },
+      "decisya.modules.identityops.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Decisya.SharedKernel": "[1.0.0, )"
+        }
+      },
       "decisya.sharedkernel": {
         "type": "Project",
         "dependencies": {

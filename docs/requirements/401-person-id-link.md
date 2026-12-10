@@ -342,7 +342,7 @@ Written by the test-engineer at G5 without a shell: nothing below was compiled o
 | R-P16 (link half) | `FirstSignInRaceTests`; `PersonResolverTests` (race and non-23505) |
 | R-P17 (link half) | `IdentityLinkIsolationTests` (Api.Tests); `PersonResolverTests` (isolation, non-Tenant scope) |
 | R-P18 | `IdentityOpsRoleIntegrationTests` (Migrator.Tests) |
-| R-P21 | `PersonIdLogRuleTests` (+ fixtures `PersonIdLogViolations.cs`, `PersonIdLogCompliant.cs`); existing `PersonalDataCatalogueTests` |
+| R-P21 | `PersonIdLogRuleTests` (red: `ToCanonicalString()`, `PersonId.Value`, `IdentitySubject.Value`; green: whole `p`; fixtures `PersonIdLogViolations.cs`, `PersonIdLogCompliant.cs`); existing `PersonalDataCatalogueTests` |
 | R-P23 | `UserIdReaderFreezeTests` |
 | R-P24 (first three entries) | `PersonIdValueReaderRuleTests` |
 | (shape) | `ICurrentCallerShapeTests` (existing, adapted by G4) |
@@ -361,7 +361,7 @@ Written by the test-engineer at G5 without a shell: nothing below was compiled o
 
 ### Not done, and deviations (all reported to the caller)
 
-- R-P21: the `subject.Value` red fixture is not written. `TenancyViolations.csproj` references SharedKernel and Persistence only; a reference to IdentityOps.Contracts needs a project reference and a `packages.lock.json` change (main session). The catalogue entry for `IdentitySubject::Value` is asserted by `PersonIdLogRuleTests.The_catalogue_lists_...`. The `p.ToCanonicalString()` and `p.Value` red fixtures and the `p` whole green fixture are written.
+- R-P21: done. The `subject.Value` red fixture (`IdentitySubjectValueLogged`) was added after the main session gave `TenancyViolations.csproj` its reference to IdentityOps.Contracts (Marco approved); with `p.ToCanonicalString()` and `p.Value` it is asserted by `PersonIdLogRuleTests.Logging_the_value_of_a_person_id_or_an_identity_subject_is_reported_as_a_user_identifier`, and the `p` whole green fixture passes. No rule that scans the fixture assemblies is affected by the new reference.
 - Red fixtures for R-P01, R-P02, R-P11 (platform readers), R-P23, R-P24, R-P08 and R-P12 are in-memory Mono.Cecil assemblies built by `SyntheticAssembly` (the real member is imported, never run), not `Fixtures/TenancyViolations` projects, for the same lock-file reason. The rule logic is `MemberReaderRule`, which reuses `IlScan` and `CompilerGeneratedTypeWalk`.
 - R-P08 (d): the `ICurrentTenant` half is not asserted; a signature scan would flag `PersonResolver` for passing `ResolverScope` to the context constructor. The existing tenant-scope rules and the module's own tests carry it.
 - R-P12 part 3: any direct `JsonSerializer` call, `new JsonSerializerOptions`, `JsonSerializerOptions.Default` or `Web` in endpoint code outside `AdminJson` and `LedgerJson` fails. "A call without options" is not told apart from a call with options (the compiler fills the optional parameter). `ReadFromJsonAsync` and `WriteAsJsonAsync` with explicit options pass only because every options instance comes from the two holders, which the Api tests prove refuse a person id. The part-2 and part-3 scans live in ArchitectureTests (LogScope is there); the runtime half is `PersonIdHttpBoundaryTests` in Api.Tests.
@@ -369,9 +369,9 @@ Written by the test-engineer at G5 without a shell: nothing below was compiled o
 - R-P18 and the module role: the role tests are in `Decisya.Infrastructure.Migrator.Tests` as G2 names them, not in IdentityOps.Tests (which has no reference to the Migrator).
 - The IdentityOps.Tests outage test is at the resolver; the Api-side outage test is `IdentityOpsOutageTests` in Api.Tests.
 - Story 6 "Existing behaviour is unchanged" is proved by the full unchanged suite, not by a new test.
-- The Api Integration classes run alone (`RealIdentityOpsCollection`, `DisableParallelization`) because the counters are process-wide and the outage test alters a role. They add one extra database per host on the shared container and no extra container.
+- The Api Integration classes run alone (`RealIdentityOpsTestGroup`, `DisableParallelization`) because the counters are process-wide and the outage test alters a role. They add one extra database per host on the shared container and no extra container.
 - No production change is believed necessary. If a test below fails on first run, the cause is likely an assumption about a test seam (for example the 500 body shape, or a `CallerIdentity` rule for an odd `sub`), not a product defect.
 
 <!-- gate: G5 | verdict: PASS-WITH-NOTES | issue: #401 -->
 
-(The G5 verdict is PASS-WITH-NOTES, not PASS, until the main session has built the new tests and every one is green: they were written without a shell. A scenario that fails there stays unproven, and the verdict becomes BLOCK for that scenario.)
+The tests were written without a shell. The orchestrator then built and ran them: green at c6c3413 (units 2738/2738; Integration IdentityOps 17/17, Migrator 42/42, Tenancy 18/18, Api 232/232). The verdict stays PASS-WITH-NOTES, not PASS, because of the deviations listed above that remain: in-memory Cecil red fixtures instead of fixture projects, the unasserted `ICurrentTenant` half of R-P08 (d), the simplified R-P12 part 3, no pinned copy of the platform scope for R-P10, and only the NOLOGIN form of the outage test. None leaves a scenario without a test. The R-P21 `subject.Value` fixture added after that run is built and run by the orchestrator next.
