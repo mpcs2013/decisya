@@ -1123,11 +1123,8 @@ public sealed partial class LedgerEndpointPostgresTests(TenancyDatabaseFixture d
 
             // Close the idle connections of this stack's database: Npgsql pools outlive the host and the shared
             // Postgres allows only 100 connections ("53300 too many clients") across every stack of the assembly.
-            foreach (var pooled in new[] { connectionString, apiConnectionString })
-            {
-                await using var connection = new NpgsqlConnection(pooled);
-                NpgsqlConnection.ClearPool(connection);
-            }
+            // The ledger module rewrites its string (error detail off), so the helper clears every form of both.
+            Decisya.TestInfrastructure.NpgsqlPools.ClearAllForms(connectionString, apiConnectionString);
         }
     }
 
