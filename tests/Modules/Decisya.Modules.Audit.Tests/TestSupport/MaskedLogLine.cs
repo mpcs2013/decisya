@@ -1,4 +1,5 @@
 using Decisya.ServiceDefaults.Logging;
+using Decisya.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NodaTime;
@@ -48,6 +49,8 @@ internal static class MaskedLogLine
         public string? UserIdHash => null;
 
         public IDisposable Begin(string? tenantId, string? userId) => new NoScope();
+
+        public IDisposable BeginForPerson(string? tenantId, PersonId? person) => new NoScope();
 
         private sealed class NoScope : IDisposable
         {

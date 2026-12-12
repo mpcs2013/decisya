@@ -1,6 +1,7 @@
 using System.Reflection;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -60,7 +61,7 @@ internal sealed class TestOnlyEndpointsStartupFilter(string canary) : IStartupFi
             var attackerTenant = context.RequestServices.GetRequiredService<ICurrentTenant>().Resolution.TenantId;
             var db = context.RequestServices.GetRequiredService<TenancyDbContext>();
 
-            var stub = new Membership(attackerTenant, canary, TenantRole.Member, SystemClock.Instance.GetCurrentInstant());
+            var stub = new Membership(attackerTenant, PersonId.New(), TenantRole.Member, SystemClock.Instance.GetCurrentInstant());
             MembershipIdProperty.SetValue(stub, membershipId);
 
             db.Memberships.Update(stub);

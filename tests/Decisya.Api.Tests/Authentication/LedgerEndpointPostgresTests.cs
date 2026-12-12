@@ -1015,7 +1015,14 @@ public sealed partial class LedgerEndpointPostgresTests(TenancyDatabaseFixture d
             var options = new DbContextOptionsBuilder<TenancyDbContext>();
             TenancyDbContextOptions.Configure(options, connectionString);
             await using var db = new TenancyDbContext(options.Options, new TestCurrentTenant { Resolution = TenantResolution.For(tenantId) });
-            db.Memberships.Add(new Membership(tenantId, space.Member, TenantRole.Member, NodaTime.SystemClock.Instance.GetCurrentInstant()));
+
+            // The membership is keyed by the person id (#402): mint the member's link through the host's own resolver
+            // first, so her later requests resolve the very person the row names.
+            Decisya.Modules.IdentityOps.Contracts.IdentitySubject.TryCreate(space.Member, out var subject).Should().BeTrue();
+            var resolution = await factory.Services.GetRequiredService<Decisya.Modules.IdentityOps.Contracts.IPersonResolver>()
+                .ResolveOrProvisionAsync(TenantResolution.For(tenantId), subject, TestContext.Current.CancellationToken);
+            resolution.Status.Should().Be(Decisya.Modules.IdentityOps.Contracts.PersonResolutionStatus.Provisioned);
+            db.Memberships.Add(new Membership(tenantId, resolution.Person, TenantRole.Member, NodaTime.SystemClock.Instance.GetCurrentInstant()));
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 

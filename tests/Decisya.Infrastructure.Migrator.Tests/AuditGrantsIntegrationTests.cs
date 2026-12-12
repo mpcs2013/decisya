@@ -103,7 +103,7 @@ public sealed class AuditGrantsIntegrationTests(PostgresFixture pg)
     private static async Task InsertRecordAsync(NpgsqlConnection connection, Guid tenant, CancellationToken cancellationToken)
     {
         await using var insert = new NpgsqlCommand(
-            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_user_id, action, outcome, feature_key, trace_id) " +
+            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_person_id, action, outcome, feature_key, trace_id) " +
             "VALUES (@id, @tenant, now(), '3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59', 'entitlements.trial.start', 'succeeded', NULL, NULL)",
             connection);
         insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
@@ -288,7 +288,7 @@ public sealed class AuditGrantsIntegrationTests(PostgresFixture pg)
             string[] forbidden =
             [
                 "UPDATE audit.audit_records SET action = 'x'",
-                "UPDATE audit.audit_records SET actor_user_id = 'someone-else' WHERE true",
+                "UPDATE audit.audit_records SET actor_person_id = '6d1f0e2b-9a47-4e7b-8c3a-5b2f8c1e9a47'::uuid WHERE true",
                 "DELETE FROM audit.audit_records",
                 "TRUNCATE audit.audit_records",
                 "TRUNCATE audit.audit_records, entitlements.trial_grants",
@@ -339,7 +339,7 @@ public sealed class AuditGrantsIntegrationTests(PostgresFixture pg)
         string[] forbidden =
         [
             "SELECT count(*) FROM audit.audit_records",
-            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_user_id, action, outcome) VALUES (gen_random_uuid(), gen_random_uuid(), now(), 'x', 'entitlements.trial.start', 'succeeded')",
+            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_person_id, action, outcome) VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid(), 'entitlements.trial.start', 'succeeded')",
             "UPDATE audit.audit_records SET action = 'x'",
             "DELETE FROM audit.audit_records",
             "TRUNCATE audit.audit_records",

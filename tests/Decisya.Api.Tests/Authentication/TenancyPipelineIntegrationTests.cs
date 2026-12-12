@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
 using Decisya.ServiceDefaults.Logging;
@@ -156,7 +157,8 @@ public class TenancyPipelineIntegrationTests : IDisposable
         var members = membersDocument.RootElement.GetProperty("members").EnumerateArray().ToList();
 
         members.Should().ContainSingle("the stranger's refused attempt must never have created a membership row");
-        members[0].GetProperty("userId").GetString().Should().Be(owner);
+        members[0].GetProperty("role").GetString().Should().Be("Owner");
+        members[0].GetProperty("isCaller").GetBoolean().Should().BeTrue("the only member is the caller herself");
     }
 
     /// <summary>Story 3 scenario 2 (G4-21-02): a Member (not an Owner) cannot list the tenant's
@@ -181,7 +183,7 @@ public class TenancyPipelineIntegrationTests : IDisposable
         {
         }
 
-        await SeedMemberAsync(tenancyConnectionString, tenant, member, cancellationToken);
+        await SeedMemberAsync(factory, tenancyConnectionString, tenant, member, cancellationToken);
 
         using var response = await SendAsync(
             client, "/api/tenancy/members", _issuer.IssueAccessToken(member, DecisyaTestTokens.Tenant(tenant)), cancellationToken);
@@ -211,7 +213,7 @@ public class TenancyPipelineIntegrationTests : IDisposable
         {
         }
 
-        await SeedMemberAsync(tenancyConnectionString, tenant, member, cancellationToken);
+        await SeedMemberAsync(factory, tenancyConnectionString, tenant, member, cancellationToken);
 
         using var response = await SendAsync(
             client, "/api/tenancy/me", _issuer.IssueAccessToken(member, DecisyaTestTokens.Tenant(tenant)), cancellationToken);
@@ -297,15 +299,24 @@ public class TenancyPipelineIntegrationTests : IDisposable
     /// provisioning (which only ever assigns <see cref="TenantRole.Owner"/>) — mirrors Story 3
     /// scenario 2's own wording ("seeded directly for this test").</summary>
     private static async Task SeedMemberAsync(
-        string tenancyConnectionString, string tenantIdText, string userId, CancellationToken cancellationToken)
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory,
+        string tenancyConnectionString, string tenantIdText, string memberSub, CancellationToken cancellationToken)
     {
         var tenantId = TenantId.Parse(tenantIdText);
+
+        // The membership is keyed by the person id (#402): mint the member's link through the host's own
+        // resolver first, so her later request resolves the very person the row names.
+        IdentitySubject.TryCreate(memberSub, out var subject).Should().BeTrue();
+        var resolution = await factory.Services.GetRequiredService<IPersonResolver>()
+            .ResolveOrProvisionAsync(TenantResolution.For(tenantId), subject, cancellationToken);
+        resolution.Status.Should().Be(PersonResolutionStatus.Provisioned);
+
         var optionsBuilder = new DbContextOptionsBuilder<TenancyDbContext>();
         TenancyDbContextOptions.Configure(optionsBuilder, tenancyConnectionString);
 
         await using var db = new TenancyDbContext(
             optionsBuilder.Options, new TestCurrentTenant { Resolution = TenantResolution.For(tenantId) });
-        db.Memberships.Add(new Membership(tenantId, userId, TenantRole.Member, NodaTime.SystemClock.Instance.GetCurrentInstant()));
+        db.Memberships.Add(new Membership(tenantId, resolution.Person, TenantRole.Member, NodaTime.SystemClock.Instance.GetCurrentInstant()));
         await db.SaveChangesAsync(cancellationToken);
     }
 }

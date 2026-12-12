@@ -1,5 +1,6 @@
 using Decisya.Api.Authentication;
 using Decisya.Infrastructure.Persistence;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -79,7 +80,7 @@ public class TenantDbContextUseTimeTests
         AssertViolation(underInvalid.Should().Throw<Exception>().Which, TenantIsolationViolation.InvalidTenant);
 
         // What the middleware does, to the instance the context already holds.
-        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), PersonId.New(), isPlatformAdmin: false);
 
         var sql = context.Set<UseTimeRow>().ToQueryString();
 
@@ -92,7 +93,7 @@ public class TenantDbContextUseTimeTests
     {
         var caller = new RequestCaller();
         using var context = CreateContext(caller);
-        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), PersonId.New(), isPlatformAdmin: false);
         context.Add(new UseTimeRow(TenantB, "belongs to B"));
 
         var act = async () => await context.SaveChangesAsync(TestContext.Current.CancellationToken);

@@ -2,6 +2,7 @@ using Decisya.Api.Authentication;
 using Decisya.Api.Messaging;
 using Decisya.Api.Tests.Authentication;
 using Decisya.ServiceDefaults.Logging;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -115,11 +116,11 @@ internal sealed class MessagingHost : IAsyncDisposable
     /// A request-like scope whose caller context is already populated, the way
     /// <c>CallerContextMiddleware</c> leaves it for a tenant user.
     /// </summary>
-    internal AsyncServiceScope CallerScope(TenantId tenant, string userId)
+    internal AsyncServiceScope CallerScope(TenantId tenant, PersonId person)
     {
         var scope = App.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<RequestCaller>()
-            .Set(TenantResolution.For(tenant), userId, person: null, isPlatformAdmin: false);
+            .Set(TenantResolution.For(tenant), person, isPlatformAdmin: false);
         return scope;
     }
 

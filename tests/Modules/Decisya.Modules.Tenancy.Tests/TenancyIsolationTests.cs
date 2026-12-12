@@ -1,5 +1,6 @@
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -29,7 +30,7 @@ public sealed class TenancyIsolationTests(PostgresFixture pg)
         await using (var seed = db.CreateContext(b))
         {
             seed.Tenants.Add(new Tenant(b, Now));
-            seed.Memberships.Add(new Membership(b, "dev-bob", TenantRole.Owner, Now));
+            seed.Memberships.Add(new Membership(b, PersonId.New(), TenantRole.Owner, Now));
             await seed.SaveChangesAsync(cancellationToken);
         }
 
@@ -54,7 +55,7 @@ public sealed class TenancyIsolationTests(PostgresFixture pg)
         await using (var seed = db.CreateContext(b))
         {
             seed.Tenants.Add(new Tenant(b, Now));
-            var membership = new Membership(b, "dev-bob", TenantRole.Owner, Now);
+            var membership = new Membership(b, PersonId.New(), TenantRole.Owner, Now);
             seed.Memberships.Add(membership);
             await seed.SaveChangesAsync(cancellationToken);
             membershipId = membership.Id;
@@ -77,11 +78,12 @@ public sealed class TenancyIsolationTests(PostgresFixture pg)
         var b = TenantId.New();
         var db = await pg.CreateDatabaseAsync<TenancyDbContext>(cancellationToken);
 
+        var bob = PersonId.New();
         Guid membershipId;
         await using (var seed = db.CreateContext(b))
         {
             seed.Tenants.Add(new Tenant(b, Now));
-            var membership = new Membership(b, "dev-bob", TenantRole.Owner, Now);
+            var membership = new Membership(b, bob, TenantRole.Owner, Now);
             seed.Memberships.Add(membership);
             await seed.SaveChangesAsync(cancellationToken);
             membershipId = membership.Id;
@@ -107,7 +109,7 @@ public sealed class TenancyIsolationTests(PostgresFixture pg)
 
         await using var contextB = db.CreateContext(b);
         var unchanged = await contextB.Memberships.SingleAsync(m => m.Id == membershipId, cancellationToken);
-        unchanged.UserId.Should().Be("dev-bob");
+        unchanged.PersonId.Should().Be(bob);
         unchanged.Role.Should().Be(TenantRole.Owner);
     }
 }

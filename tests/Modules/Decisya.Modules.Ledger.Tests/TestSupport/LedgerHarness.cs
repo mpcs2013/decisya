@@ -6,6 +6,7 @@ using Decisya.Modules.Ledger.Contracts;
 using Decisya.Modules.Ledger.Domain;
 using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.SharedKernel;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +55,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
         services.AddSingleton<IClock>(Clock);
         services.AddScoped<TestCurrentTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<TestCurrentTenant>());
-        services.AddScoped(_ => new TestCurrentCaller { Id = CallerUserId });
+        services.AddScoped(_ => new TestCurrentCaller { Person = CallerPerson });
         services.AddScoped<ICurrentCaller>(sp => sp.GetRequiredService<TestCurrentCaller>());
         services.AddAuditModule();
         services.AddLedgerModule(serviceConnectionString, _ => LedgerModule.OpeningDateMaxDaysAheadDefault);
@@ -73,8 +74,8 @@ internal sealed class LedgerHarness : IAsyncDisposable
     /// <summary>The connection string of <c>decisya_ledger</c>, the handlers' role. Never logged or put in a message.</summary>
     internal string ServiceConnectionString { get; }
 
-    /// <summary>The user id every scope created from now on carries as <see cref="ICurrentCaller.UserId"/>.</summary>
-    public string? CallerUserId { get; set; } = TestCurrentCaller.DefaultUserId;
+    /// <summary>The person id every scope created from now on carries as <see cref="ICurrentCaller.PersonId"/>.</summary>
+    public PersonId? CallerPerson { get; set; } = TestCurrentCaller.DefaultPerson;
 
     private static string NewPassword() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(20));
 
@@ -277,7 +278,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
         await using var connection = new NpgsqlConnection(OwnerConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            "SELECT id, tenant_id, occurred_at, actor_user_id, action, outcome, feature_key, trace_id, subject_id " +
+            "SELECT id, tenant_id, occurred_at, actor_person_id, action, outcome, feature_key, trace_id, subject_id " +
             "FROM audit.audit_records WHERE tenant_id = @tenant ORDER BY id",
             connection);
         command.Parameters.AddWithValue("tenant", tenant.Value);
@@ -288,7 +289,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 Instant.FromDateTimeOffset(reader.GetFieldValue<DateTimeOffset>(2)),
-                reader.GetString(3),
+                PersonId.From(reader.GetGuid(3)),
                 reader.GetString(4),
                 reader.GetString(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
@@ -363,8 +364,8 @@ internal sealed class LedgerHarness : IAsyncDisposable
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var insert = new NpgsqlCommand(
-            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_user_id, action, outcome, feature_key, trace_id, subject_id) " +
-            "VALUES (@id, @tenant, now(), 'raw-test-actor', @action, 'succeeded', @feature, NULL, @subject)",
+            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_person_id, action, outcome, feature_key, trace_id, subject_id) " +
+            "VALUES (@id, @tenant, now(), '6d1f0e2b-9a47-4e7b-8c3a-5b2f8c1e9a47'::uuid, @action, 'succeeded', @feature, NULL, @subject)",
             connection);
         insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
         insert.Parameters.AddWithValue("tenant", Guid.CreateVersion7());
@@ -420,7 +421,7 @@ internal sealed record AuditRow(
     Guid Id,
     Guid TenantId,
     Instant OccurredAt,
-    string ActorUserId,
+    PersonId ActorPersonId,
     string Action,
     string Outcome,
     string? FeatureKey,

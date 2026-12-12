@@ -54,7 +54,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             ["ledger.account.create", "ledger.account.rename", "ledger.account.currency_change"]);
         rows.Should().OnlyContain(r => r.SubjectId == accountId, "the subject is the account id");
         rows.Should().OnlyContain(r => r.TenantId == TenantA.Value);
-        rows.Should().OnlyContain(r => r.ActorUserId == TestCurrentCaller.DefaultUserId, "the actor is the validated caller id");
+        rows.Should().OnlyContain(r => r.ActorPersonId == TestCurrentCaller.DefaultPerson, "the actor is the ambient caller's person id");
         rows.Should().OnlyContain(r => r.OccurredAt == Start, "the time comes from IClock");
         rows.Should().OnlyContain(r => r.TraceId == expectedTrace, "the trace id is the ambient activity's");
         rows.Should().OnlyContain(r => r.Outcome == "succeeded");

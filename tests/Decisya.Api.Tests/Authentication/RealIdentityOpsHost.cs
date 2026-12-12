@@ -156,7 +156,7 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
         await _factory.DisposeAsync();
     }
 
-    /// <summary>What the probe saw: the caller's user id and the person id it carried, in-process only.</summary>
+    /// <summary>What the probe saw: the caller's identity id (from the principal) and the person id it carried, in-process only.</summary>
     internal sealed class PersonSink
     {
         public ConcurrentQueue<(string Sub, PersonId? Person)> Seen { get; } = new();
@@ -183,7 +183,11 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
                     // No person for this caller (a tenant-less non-admin): recorded as null.
                 }
 
-                sink.Seen.Enqueue((caller.UserId, person));
+                // The identity id is read from the validated principal: ICurrentCaller no longer carries it (#402).
+                var sub = context.User.FindFirst("sub")?.Value
+                    ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                    ?? string.Empty;
+                sink.Seen.Enqueue((sub, person));
                 await context.Response.WriteAsync("ok", context.RequestAborted);
             }));
         };

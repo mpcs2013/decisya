@@ -253,7 +253,7 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
         deletion.Action.Should().Be(DeleteAction);
         deletion.SubjectId.Should().Be(id, "the id after the deletion points at nothing");
         deletion.TenantId.Should().Be(Space.Value);
-        deletion.ActorUserId.Should().Be(TestCurrentCaller.DefaultUserId);
+        deletion.ActorPersonId.Should().Be(TestCurrentCaller.DefaultPerson);
     }
 
     [Fact]

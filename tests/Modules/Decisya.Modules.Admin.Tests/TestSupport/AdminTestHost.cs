@@ -119,7 +119,7 @@ internal sealed class AdminTestHost : IAsyncDisposable
 
         var current = context.RequestServices.GetRequiredService<TestCurrentCaller>();
         var tenant = context.RequestServices.GetRequiredService<TestCurrentTenant>();
-        current.Id = TestCurrentCaller.DefaultUserId;
+        current.Person = TestCurrentCaller.DefaultPerson;
         switch (caller)
         {
             case TestCaller.PlatformAdmin:

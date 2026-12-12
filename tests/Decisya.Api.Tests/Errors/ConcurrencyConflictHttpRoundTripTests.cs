@@ -4,6 +4,7 @@ using System.Text.Json;
 using Decisya.Api.Tests.Authentication;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +49,7 @@ public sealed class ConcurrencyConflictHttpRoundTripTests : IDisposable
         var tenancyConnectionString = await _database.EnsureStartedAsync(cancellationToken);
 
         var victimTenant = Guid.NewGuid().ToString();
-        var victimOwner = Canaries.Unique("victim-owner");
+        var victimOwner = PersonId.New();
         var victimMembershipId = await SeedOwnerMembershipAsync(tenancyConnectionString, victimTenant, victimOwner, cancellationToken);
 
         var canary = Canaries.Unique("concurrency-conflict");
@@ -83,10 +84,10 @@ public sealed class ConcurrencyConflictHttpRoundTripTests : IDisposable
         body.RootElement.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty();
 
         text.Should().NotContain(victimTenant, "the victim tenant's id must never reach the client");
-        text.Should().NotContain(victimOwner, "the victim's own user id must never reach the client");
+        text.Should().NotContain(victimOwner.ToCanonicalString(), "the victim's own person id must never reach the client");
         text.Should().NotContain(nameof(Membership), "no entity name may reach the client");
         text.Should().NotContain("tenant_id", "no column name may reach the client");
-        text.Should().NotContain("user_id", "no column name may reach the client");
+        text.Should().NotContain("person_id", "no column name may reach the client");
         text.Should().NotContain("memberships", "no table name may reach the client");
 
         capturingProvider.Records.Should().Contain(
@@ -95,7 +96,7 @@ public sealed class ConcurrencyConflictHttpRoundTripTests : IDisposable
     }
 
     private static async Task<Guid> SeedOwnerMembershipAsync(
-        string tenancyConnectionString, string tenantIdText, string userId, CancellationToken cancellationToken)
+        string tenancyConnectionString, string tenantIdText, PersonId person, CancellationToken cancellationToken)
     {
         var tenantId = TenantId.Parse(tenantIdText);
         var optionsBuilder = new DbContextOptionsBuilder<TenancyDbContext>();
@@ -105,7 +106,7 @@ public sealed class ConcurrencyConflictHttpRoundTripTests : IDisposable
             optionsBuilder.Options, new TestCurrentTenant { Resolution = TenantResolution.For(tenantId) });
         var now = SystemClock.Instance.GetCurrentInstant();
         db.Tenants.Add(new Tenant(tenantId, now));
-        var membership = new Membership(tenantId, userId, TenantRole.Owner, now);
+        var membership = new Membership(tenantId, person, TenantRole.Owner, now);
         db.Memberships.Add(membership);
         await db.SaveChangesAsync(cancellationToken);
         return membership.Id;

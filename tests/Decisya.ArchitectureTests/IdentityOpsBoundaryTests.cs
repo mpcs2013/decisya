@@ -183,7 +183,7 @@ public class IdentityOpsBoundaryTests
     {
         using var module = Read(Module);
         using var red = SyntheticAssembly.Referencing(
-            Module, "Decisya.Modules.IdentityOps.Application.ReadsCaller", typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.UserId))!.GetMethod!);
+            Module, "Decisya.Modules.IdentityOps.Application.ReadsCaller", typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.PersonId))!.GetMethod!);
 
         ModuleCallerViolations([module]).Should().BeEmpty();
         ModuleCallerViolations([red]).Should().ContainSingle().Which.Should().Contain("ReadsCaller");

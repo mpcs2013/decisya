@@ -6,6 +6,7 @@ using System.Text.Json;
 using Decisya.Api.Authentication;
 using Decisya.Modules.Entitlements.Contracts;
 using Decisya.Modules.Entitlements.Contracts.Admin;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
@@ -103,7 +104,7 @@ public class AdminMfaPolicyTests : IDisposable
         var provider = new CapturingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "dev-admin", person: null, isPlatformAdmin, hasMfaLevel);
+        caller.Set(TenantResolution.NoTenant, isPlatformAdmin ? PersonId.New() : null, isPlatformAdmin, hasMfaLevel);
         var handler = new AdminMfaAuthorizationHandler(
             caller, new FixedOptionsMonitor(new AdminMfaOptions { RequireAdminMfa = requireAdminMfa }),
             loggerFactory.CreateLogger<AdminMfaAuthorizationHandler>());
@@ -123,7 +124,7 @@ public class AdminMfaPolicyTests : IDisposable
         var provider = new CapturingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantId.New()), "dev-dual", person: null, isPlatformAdmin: true, hasMfaLevel: true);
+        caller.Set(TenantResolution.For(TenantId.New()), PersonId.New(), isPlatformAdmin: true, hasMfaLevel: true);
         var handler = new AdminMfaAuthorizationHandler(
             caller, new FixedOptionsMonitor(new AdminMfaOptions()), loggerFactory.CreateLogger<AdminMfaAuthorizationHandler>());
         var context = new AuthorizationHandlerContext([new AdminMfaRequirement()], new ClaimsPrincipal(new ClaimsIdentity("test")), null);
