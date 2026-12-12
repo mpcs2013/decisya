@@ -37,7 +37,7 @@ Clock note (invariant 4): "now" and "today" are read through the injected NodaTi
 
 - A1. Opening anchor [Marco]. The opening balance and date are a virtual anchor: the balance at the START of the opening date. Current balance of an account = opening balance (zero when none) + the signed sum of its live transactions dated on or after the opening date. Income adds, spending subtracts. A transaction dated before the opening date is accepted as history and does not change the current balance; the balance at the start of any earlier date is reconstructed backward from the anchor (anchor minus the signed sum of the live transactions from that date up to the day before the opening date). Historical balances reflect only the transactions entered. An account with no opening date has the anchor at zero from the start: every live transaction counts. A transaction in the undo window (deleted, not yet gone) is not live: it is out of the balance and out of the history at once. Earlier-dated transactions still count as transactions for the #393 rules (currency lock, deletion, opening-balance correction). Users should set or correct the anchor before adding history; nothing stops them entering earlier-dated transactions.
 - A1b. Stable order [Marco]. Transactions are ordered by date, then by creation instant, then by id, always the same for equal dates; the reconstructed historical balance after the n-th transaction of a date follows that order.
-- A2. The wire carries a direction (income or spending) and a positive amount in minor units, never a signed amount and never a currency (the currency is the account's). Amount zero is refused. Names of members are G2's.
+- A2. [Q-2 B] The wire carries a direction (income or spending) and a positive amount as `amount: { amountMinor, currency }` (ADR-0027), never a signed amount. The currency must equal the selected account's currency (on a move: the destination account's), else 400 `ledger.currency_mismatch`. Amount zero is refused. No FX conversion exists.
 - A3. Amount: integer minor units, 1 to 2^53 - 1 (the #341 range), no floating point, a decimal such as `12.5`, `1e3` or a string refused. A write that would take the account balance outside -(2^53 - 1) to 2^53 - 1 is refused with `ledger.balance_out_of_range`; nothing changes.
 - A4. Date: a calendar date in ISO form, from 1990-01-01 up to the server's date plus 365 days, UTC (confirmed by Marco).
 - A5. A transaction dated before its account's opening date is accepted as history (see A1); the opening date is not a floor.
@@ -47,7 +47,7 @@ Clock note (invariant 4): "now" and "today" are read through the injected NodaTi
 - A8b. Move [Q5, Marco]. An edit may change the transaction's account to any account of the same space, also one in another currency, as one edit. The destination account supplies the currency; no exchange rate and no conversion exist; the amount sent is the amount in the destination currency's minor units (the caller may edit it in the same request; when the amount is unchanged it keeps its number). The transaction id and creator are kept; last editor is the caller; both balances change atomically. The destination's opening-anchor rule (A1) applies after the move: a moved transaction dated before the destination's opening date is history there and does not change its current balance. A move to the same account is no move. An account in another space is refused as not found. A move to an account whose balance would leave the range is refused with `ledger.balance_out_of_range` and nothing changes.
 - A9. Creation sets creator and last editor to the caller. An edit (including a move) sets last editor to the caller. A delete and an undo do not change either. The wire values are exactly `you`, `member`, `formerMember` (R-P22); no person id, name or email is ever on the wire (NFR-95).
 - A10. No cap on the number of transactions per account or space in this issue (Phase 1 backlog candidate).
-- A11. The screen, list, filters and search (EP-07), transfers between accounts, recurring entries, import (EP-08 and later), split transactions and attachments are out of scope.
+- A11. The screen, the space-wide list, filters and search (EP-07; the per-account list is Story 5b), transfers between accounts, recurring entries, import (EP-08 and later), split transactions and attachments are out of scope.
 
 ## Stories
 
@@ -113,9 +113,15 @@ Scenario Outline: The currency is the account's, in its own exponent
     | EUR      | 1250  |
     | KWD      | 12345 |
 
-Scenario: The currency cannot be sent
-  When a request carries a currency or an account currency field
-  Then it is refused as invalid (a field not in the schema) and nothing is stored
+Scenario: A currency other than the account's is refused  [Q-2 B]
+  When a request's amount currency differs from the selected account's currency (on a move: the destination's)
+  Then it is refused with 400 `ledger.currency_mismatch` and nothing is stored
+  And a field not in the schema (such as a top-level `currency` or `accountCurrency`) is still refused as invalid (`body_invalid`)
+
+Scenario: A matching currency is accepted
+  Given an account in "JPY"
+  When a request carries the amount { amountMinor: 5000, currency: "JPY" }
+  Then the transaction is created in "JPY"
 
 Scenario: Adding locks the account's currency
   Given an account with no transaction
@@ -158,7 +164,9 @@ Scenario Outline: Invalid input is refused with a generic validation error
     | a payee of 81 characters                                   |
     | a note of 501 characters                                   |
     | a payee or a note with a control character (a note's line break is allowed) |
-    | a field not in the schema (creator, editor, tenant, currency, id) |
+    | a field not in the schema (creator, editor, tenant, a top-level currency, id) |
+    | an amount currency different from the account's (400 `ledger.currency_mismatch`) |
+    | a lower-case, unknown or malformed currency code                |
     | a body that is not JSON, or a body above 8 KB              |
 
 Scenario Outline: The limits themselves are accepted
@@ -262,15 +270,20 @@ Scenario: A move to an account of the same currency updates both balances at onc
   And "Everyday" reads 100000 and "Savings" reads 15450, in one atomic change, never one without the other
   And exactly one audit record is written
 
+Scenario: A move whose amount currency is not the destination's is refused  [Q-2 B]
+  Given "Everyday" in "EUR" holding a spending of 4550, and "Yen" in "JPY"
+  When a person moves it to "Yen" with the amount { amountMinor: 5000, currency: "EUR" }
+  Then it is refused with 400 `ledger.currency_mismatch` and both balances and the transaction are unchanged
+
 Scenario: A move to an account in another currency takes that currency with no conversion
   Given "Everyday" in "EUR" holding a spending of 4550, and "Yen" in "JPY"
-  When a person edits the transaction to the account "Yen" with the amount 5000 (in JPY minor units)
+  When a person edits the transaction to the account "Yen" with the amount { amountMinor: 5000, currency: "JPY" } in the same request
   Then the transaction reads 5000 in "JPY"
   And "Everyday" no longer counts the 4550 and "Yen" counts 5000 as a spending
   And no exchange rate is read, stored or applied
 
 Scenario: The amount is not converted when it is not edited
-  When a person moves a spending of 4550 (EUR) to the JPY account and sends the amount 4550 unchanged
+  When a person moves a spending of 4550 (EUR) to the JPY account and sends the amount { amountMinor: 4550, currency: "JPY" }
   Then the transaction reads 4550 JPY minor units (the number is kept, the currency is the destination's)
 
 Scenario Outline: The destination's opening anchor applies after the move
@@ -322,7 +335,7 @@ Scenario: Parallel opposite moves never lose a balance
 
 As an owner or member, I want a deletion to be confirmed first and to be able to undo it right after, so that I do not lose an entry by accident.
 
-Plan gate: Free. Q4 B (Marco): server-side undo, 60 seconds initial window, the same id, creator and editor restored, delete and undo audited separately. The 60 seconds are the initial window only: the screen follow-up must offer an accessible way to turn off, adjust or extend the time limit (WCAG 2.2.1: for "extend", a warning and at least 20 seconds to extend, at least ten extensions); the 60-second window alone does not establish 2.2.1. The API of this issue states the deadline in each response and stays ready for an extended deadline (whether through an extend call or a configured window is G2's); NFR-101 and the clean-up bound follow the final deadline when it is extended. At the API level, the confirmation is the API's required confirmation of intent and the undo display is the response of the delete; the screen's dialog and countdown are the follow-up issue.
+Plan gate: Free. Q4 B (Marco, G1) and Q-4 A, Q-3 C (Marco, G2): server-side undo, 60 seconds initial window, the same id, creator and editor restored, delete, undo and extension audited separately (each with only the transaction id). Each extension adds 60 seconds to the current deadline; the number of extensions is capped by the server setting `Ledger:UndoMaxExtensions` (default 10, allowed 10 to 20, validated at start-up): up to 11 minutes at the default, 21 at the maximum. The screen follow-up supplies the WCAG 2.2.1 warning and the extend control (at least 20 seconds to extend, at least ten opportunities); the 60-second window alone does not establish 2.2.1. There is no background job: an expired deletion is invisible and out of every balance at its final deadline, and its row is purged in the next successful write to that account (see "Deletion criteria" below). NFR-101 follows the final deadline. At the API level, the confirmation is the API's required confirmation of intent and the undo display is the response of the delete; the screen's dialog and countdown are the follow-up issue.
 
 ```gherkin
 Scenario: A delete without confirmation of intent is refused
@@ -332,7 +345,7 @@ Scenario: A delete without confirmation of intent is refused
 Scenario: A confirmed delete removes it from the balance and offers undo
   Given an account with a balance of 95450 and a spending of 4550
   When a person deletes it with the confirmation
-  Then the response states the transaction id, that it can be undone and the instant the undo ends (60 seconds after the server's now)
+  Then the response states the transaction id, that it can be undone, the instant the undo ends (60 seconds after the server's now), and how many extensions remain
   And the balance reads 100000 at once
   And a read of the transaction answers the generic not-found response
 
@@ -349,20 +362,74 @@ Scenario Outline: The undo edge
   Examples:
     | time        | result                                                              |
     | T + 59.9 s  | it is restored                                                      |
-    | T + 60 s    | the response is 410 `ledger.undo_expired` and the transaction stays gone |
+    | T + 60 s    | the response is 410 `ledger.undo_expired` (or the generic not-found once a write to that account has purged the row) and the transaction stays gone |
     | T + 61 s    | the same                                                            |
 
-Scenario: Once the window has passed, the transaction is gone
-  Given a transaction deleted more than 60 seconds ago
-  Then no undo is possible, even if the clean-up has not yet run
-  And within 5 minutes after the window ends no row of that transaction, with its payee or note, remains in the ledger tables  [clean-up rule below]
-  And the balance and the audit records are unchanged by the clean-up
+Scenario: Each extension adds 60 seconds to the current deadline  [Q-4 A]
+  Given a transaction deleted at T with the default of 10 extensions
+  When a person extends at T + 30 s
+  Then the deadline is T + 120 s (60 s added to the current deadline, nothing lost by extending early)
+  And exactly one audit record is written for the extension and it holds only the transaction id, no deadline and no count
+  And the response states the new deadline and the extensions remaining (9)
+
+Scenario: The eleventh extension is refused at the default  [Q-4 A]
+  Given a transaction extended 10 times, the deadline is T + 660 s (11 minutes)
+  When a person extends again before the deadline
+  Then the response is 409 `ledger.undo_extension_limit`, the deadline is unchanged and no audit record is written
+  And the transaction can still be undone before T + 660 s
+
+Scenario: An extension after the deadline is refused
+  When a person extends at or after the deadline
+  Then the response is 410 `ledger.undo_expired` (or the generic not-found once purged) and nothing changes
+
+Scenario Outline: The extension limit is a validated server setting  [Q-4 A]
+  Given the host configuration sets `Ledger:UndoMaxExtensions` to <value>
+  When the API host starts
+  Then <result>
+  Examples:
+    | value                                         | result                                                                 |
+    | no value                                      | it starts with 10 extensions, up to 11 minutes                         |
+    | 10, 15 and 20                                 | it starts, the limit is that value, up to 11, 16 and 21 minutes        |
+    | 9, 21, 0, a negative number                   | it refuses to start, serves no request and writes one log line naming the setting and not quoting the value |
+    | empty, whitespace, 12.5, abc, 1e1             | the same refusal                                                       |
+  # no request, plan, trial or header changes the limit; it is not a secret
+
+Scenario: From the final deadline the transaction is invisible and out of every balance  [Q-3 C]
+  Given a transaction deleted at T with no extension
+  When the server's now is T + 60 s
+  Then it appears in no response, list, balance or "holds a transaction" result, and no undo or extension is possible
+  And this holds although no write has touched the account since, and reads purge nothing
+
+Scenario: The next successful write to the account purges the expired row  [Q-3 C]
+  Given an expired deletion in an account
+  When a person successfully adds, edits, moves, deletes, undoes, extends or renames on that account, changes its currency, corrects its opening balance or deletes it
+  Then after that write no row of that transaction remains in `ledger.transactions`
+  And the purge ran inside that write's database transaction, before its balance, range and "has transactions" checks
+  And the balance and the audit records are unchanged by the purge and it writes no audit record of its own
+
+Scenario: A refused write rolls its purge back; a read and a write to another account purge nothing  [Q-3 C]
+  Given an expired deletion in account A
+  When a write to A is refused, or A is read, or a write succeeds on another account of the same space
+  Then the expired row of A is still stored
+
+Scenario: A space's write never purges another space's rows  [Q-3 C]
+  Given expired deletions in space A and space B
+  When a person of space A writes to an account of space A
+  Then space B's expired rows are still stored
+
+Scenario: No job exists  [Q-3 C]
+  Then the Ledger module registers no hosted service, scheduled message or background job, and no `[AllowCrossTenant]` type
+
+Scenario: Retention residual, accepted
+  Given an expired deletion in an account with no later write
+  Then its row (note, amount, date, direction, payee id, creator and editor ids) may remain in the live database
+  And no text of the product (privacy notice, screen text, release note) describes it as physically erased at the deadline
 
 Scenario: The account cannot be deleted or corrected while an undo is pending
   Given an account whose only transaction is in the undo window
   When the owner deletes the account or corrects its opening balance
   Then it is refused with "account has transactions"
-  And after the window and the clean-up the same requests succeed
+  And after the final deadline the same requests succeed (their own purge removes the expired row first)
 
 Scenario: The undo cannot restore into a different state
   Given a deleted transaction in the window and the account changed meanwhile (renamed)
@@ -379,7 +446,7 @@ Scenario: The undo of another space's transaction is refused
   Then the response is the same generic not-found response as for an id that does not exist and space A's is untouched
 ```
 
-Clean-up rule (Q4 B, bound follows the final deadline if the window is extended): a scheduled sweep removes the rows of every transaction deleted more than 60 seconds ago, at least once per minute, in batches; correctness never depends on it (an expired transaction is already out of the balance, every read and the undo). A pending-undo transaction is held through the sweep only until its window ends.
+Deletion criteria (Q-3 C; replace the earlier sweep rule): (1) from the final deadline the transaction is in no response, list, balance or "holds a transaction" result and cannot be undone; (2) after the next successful write to its account, no row of that transaction (its own row; its payee stays, Q-5 A) remains in `ledger.transactions`; (3) the balance and the audit records are unchanged by the purge; (4) a refused write and a read leave the expired row in place; (5) a write to another account does not remove it. The accepted retention residual is stated in Marco's G2 decisions: rows may remain in a quiet account until an account write or cleanup (EP-12), never described as erased at the deadline.
 
 ### Story 5: two spaces are isolated (AC-04-4)
 
@@ -399,6 +466,7 @@ Scenario Outline: Another space's transaction is never reachable
     | edits   |
     | deletes |
     | undoes  |
+    | extends the undo of |
     | moves it to an account id of space B |
 
 Scenario: A tenant-less or unresolved caller gets no rows
@@ -411,6 +479,12 @@ Scenario: The global filter holds at the model level
   When a query, an update or a delete by the id of tenant B's transaction is attempted
   Then no row is affected and tenant B's transaction exists
 
+Scenario: Another space's list is never reachable
+  Given space A holds an account with transactions and a person of space B is signed in
+  When that person lists space A's account by its id, also with a cursor taken from space A's own list
+  Then the response is the same generic not-found response as for an id that does not exist
+  And a cursor taken from space A's list and used on space B's own account only positions within space B's account and returns none of space A's rows
+
 Scenario: Two spaces' balances do not mix
   Given spaces A and B each with an account of the same name and currency
   When both receive transactions in parallel
@@ -418,6 +492,72 @@ Scenario: Two spaces' balances do not mix
 
 Scenario: A member of both spaces' operator or admin path does not bypass the filter
   Then no transaction endpoint carries `[AllowCrossTenant]`
+```
+
+### Story 5b: list an account's transactions with the balance after each (AC-04-1/AC-04-3 read side; Q-1 A)
+
+As an owner or member, I want to read an account's transactions newest first with the balance after each, so that I can see how my balance came about and check an entry I just made.
+
+Plan gate: Free (`ledger.transactions`). Not a behaviour change. The per-account list only; the space-wide list, filters and search stay in EP-07. Route: `GET /api/ledger/accounts/{id}/transactions`.
+
+```gherkin
+Scenario: The list is newest first on a stable key
+  Given an account with 120 live transactions, several on the same date
+  When a person lists it with the default page size
+  Then the first 50 are returned ordered by date, then creation instant, then id, all descending
+  And a next-page cursor is returned
+  And following the cursor to the end returns every transaction exactly once, with no repeat and no gap, and the order is the same on every read
+
+Scenario Outline: Page sizes
+  When a person lists with page size <size>
+  Then <result>
+  Examples:
+    | size              | result                                             |
+    | none              | 50 per page                                        |
+    | 10, 50, 100       | that many per page                                 |
+    | 0, 5, 25, 101, 1000, -1, abc | 400 `ledger.page_size_invalid`, nothing returned |
+
+Scenario: A bad cursor is refused
+  When a person lists with a cursor that is malformed, of more than 96 characters, or not issued for this ordering
+  Then the response is 400 `ledger.cursor_invalid` and nothing is returned
+
+Scenario: Each line carries the balance after it, and the page carries the current balance, from one snapshot
+  Given an account with an opening balance of 100000 dated 2026-12-01 and a spending of 4550 dated 2026-12-10 and an income of 1000 dated 2026-12-12
+  When a person lists it
+  Then the 2026-12-12 line shows a balance after of 96450, the 2026-12-10 line 95450
+  And the page's current balance reads 96450
+  And all of these come from one consistent snapshot, so that a write running during the read never makes a line disagree with the current balance, in 0 of 20 parallel rounds
+
+Scenario: The balance after follows the opening-anchor rule
+  Given an opening balance of 100000 dated 2026-12-01, a spending of 4550 dated 2026-11-30 and an income of 1000 dated 2026-11-29 (both before the anchor)
+  When a person lists the account
+  Then the 2026-11-30 line shows a balance after of 100000 (the anchor)
+  And the 2026-11-29 line shows a balance after of 104550 (100000 - (-4550))
+  And the current balance reads 100000, unchanged by the two history lines
+  # G5 takes the worked reconstruction from `docs/architecture/413-ledger-transactions.md`
+
+Scenario: Balances across pages agree
+  When a person follows the pages
+  Then the balance after on the first line of page 2 is consistent with the last line of page 1 and with the current balance given on page 1, all from the snapshot of the first page's read
+
+Scenario: A deleted transaction, pending or expired, is never listed or counted
+  Given a transaction in its undo window and another past its final deadline
+  When a person lists the account
+  Then neither appears and neither changes any balance after or the current balance
+  And an extended deadline keeps the pending one hidden until it is undone
+
+Scenario: A transaction moved away disappears from the source and appears on the destination
+  When a transaction is moved
+  Then the source's list no longer holds it and the destination's list holds it with the destination's currency and balances
+
+Scenario: The list shows creator and last editor as you, member or formerMember only
+  Then no list line carries a person id, name or email
+
+Scenario: An account with no transaction lists empty with its balance
+  Then the list is empty and the current balance reads the opening balance
+
+Scenario: The list is read-only and unaudited
+  Then it writes no audit record, purges nothing (reads never purge) and carries no antiforgery requirement
 ```
 
 ### Story 6: creator and last editor are kept as the person, never as a name (AC-04-5)
@@ -507,12 +647,13 @@ Scenario: A failure leaves nothing half done
 
 As an owner of a space, I want the platform to record who changed my ledger, so that my finances are accountable, and I want no content of my transactions in that record, so that the audit stays free of personal data.
 
-Plan gate: Free. Needs four new members in the closed audit action set (transaction create, update, delete, undo; names are G2's) and a reviewed change of the Audit contract.
+Plan gate: Free. Needs five new members in the closed audit action set (transaction create, update, delete, undo, undo extension; G2's names) and a reviewed change of the Audit contract. Each record holds only the transaction id as subject (Q-4 A, G2).
 
 ```gherkin
 Scenario: One audit record per successful write, in the same transaction
-  When a person adds, edits, deletes and undoes one transaction
-  Then exactly 4 audit records exist for these writes, one per write
+  When a person adds, edits, deletes, extends the undo of, and undoes one transaction
+  Then exactly 5 audit records exist for these writes, one per write
+  And the extension's record holds no deadline and no extension count
   And each carries the tenant, an action from the closed set, the transaction id as subject, the actor's id as the caller id (the person id), the time and the trace id
 
 Scenario: No content in the record  [EP-14#2]
@@ -522,7 +663,7 @@ Scenario: No content in the record  [EP-14#2]
   And no audit row carries an email, a person's name or an identity service id
 
 Scenario: Refusals write no audit record
-  Given a refused request (invalid, forbidden, stale, unchanged, not found, expired, out of range, confirmation missing)
+  Given a refused request (invalid, currency mismatch, forbidden, stale, unchanged, not found, expired, extension limit reached, out of range, confirmation missing, bad page size or cursor)
   Then no audit record is written, and no structured log line holds a payee, note, amount, account name or user id
   And no metric attribute holds a user id, an account id, a transaction id or an amount
 
@@ -532,8 +673,12 @@ Scenario: A failed audit write rolls the change back
 Scenario: A failed ledger write leaves no audit record
   Then no audit record exists for it
 
-Scenario: The clean-up writes no content anywhere
-  Then the sweep of Story 4 writes no audit row and logs no payee, note or amount, only a count
+Scenario: The purge writes no audit record and no log line  [Q-3 C]
+  Then the purge of an expired deletion (Story 4) writes no audit record and no log line of its own
+  And it adds only to a count metric without attributes
+
+Scenario: Reads and the list write no audit record
+  Then a read of a transaction or of the list writes no audit record
 ```
 
 ## Decisions of Marco (2026-12-12, binding; word for word in `docs/ai/pipeline/413.md`)
@@ -545,7 +690,12 @@ No question is open. Where my first-run recommendation differed, Marco's decisio
 | Q1 payee | B with exact-case matching: a payee per space, created on first use; the trimmed name matches case-sensitively (`ACME` and `acme` stay distinct until EP-05 merges them); the stored and returned text equals the input after trimming. No suggest, rename or merge here | A6; Story 7 payee race |
 | Q2 category | A: deferred to EP-06; G5 records the category part of AC-04-1 as deferred, not passed | Story 1; mapping |
 | Q3 who edits | A: owners and members edit or delete any transaction of their space; attributable through creator, last editor and audit actor. Accepted risk: a member can change the owner's entries | Story 3 |
-| Q4 undo | B: server-side undo, 60-second initial window, same id, creator and editor restored, delete and undo audited separately. The screen follow-up must offer an accessible way to turn off, adjust or extend the limit (WCAG 2.2.1: a warning, at least 20 s to extend, at least ten extensions); 60 s alone does not establish 2.2.1; NFR-101 and the clean-up bound follow the final deadline if extended | Story 4; NFR-101 |
+| Q4 undo | B: server-side undo, 60-second initial window, same id, creator and editor restored, delete and undo audited separately. The screen follow-up must offer an accessible way to turn off, adjust or extend the limit (WCAG 2.2.1: a warning, at least 20 s to extend, at least ten extensions); 60 s alone does not establish 2.2.1; NFR-101 follows the final deadline if extended (refined by G2 Q-3 C and Q-4 A below: no sweep, no 5-minute bound) | Story 4; NFR-101 |
+| G2 Q-1 A | `GET /accounts/{id}/transactions`: keyset pagination newest first on (occurred_on, created_at, id), page sizes 10, 50 or 100 (default 50, others `ledger.page_size_invalid`), balance after each transaction and the current balance from one snapshot under the opening-anchor rule; deleted rows (pending or expired) never listed or counted | Story 5b |
+| G2 Q-2 B | Every request amount is `{ amountMinor, currency }` (ADR-0027); a currency not matching the selected account (on a move, the destination) gets 400 `ledger.currency_mismatch`; on a move the amount may be edited in the same request; no FX conversion. Replaces the scenario "The currency cannot be sent" | A2; Stories 1, 2, 3b |
+| G2 Q-3 C | No background job and no sweep. Expired deletions are invisible and stop affecting balances at their deadline, and are purged on the next successful write to that account before the balance and "has transactions" checks; a refused write rolls its purge back; reads never purge. Accepted retention residual: in a quiet account expired rows may remain in the live database until an account write or cleanup; never described as erased at the deadline (G3 assesses it) | Story 4; Story 8; NFR-101 |
+| G2 Q-4 A | `Ledger:UndoMaxExtensions`, default 10, allowed 10 to 20, validated at start-up; each extension adds 60 s to the current deadline and is audited with only the transaction id; up to 11 minutes at the default (21 at the maximum); the screen follow-up supplies the WCAG 2.2.1 warning and the extend control | Story 4; Story 8 |
+| G2 Q-5 A | Unused payees are kept; no `DELETE` on payees in this issue; the ledger role gains `DELETE` on the transactions table only | Behaviour change 3; Story 4 |
 | Q5 move | Changed from my recommendation: an edit may move a transaction to any account of the same space, also with another currency, as one edit; the selected account supplies the currency, no conversion; the amount may be edited (destination minor units); id and creator kept, last editor updated; both balances atomically; the destination's anchor rule applies after the move | A8b; Story 3b; Story 7 |
 | Limits | As proposed: amount 1 to 2^53-1, balance within ±(2^53-1), dates 1990-01-01 to server UTC date + 365 days, payee 1 to 80, note 0 to 500 (trimmed), body at most 8 KB, no transaction cap | A3, A4, A6, A10 |
 | NFR-100 | p95 at most 300 ms, 10,000-transaction case, 200 sequential requests, informational until a CI baseline exists. NFR-99 accepted | nfr.md |
@@ -563,14 +713,17 @@ Added to `docs/requirements/nfr.md` with this gate and confirmed by Marco (NFR-1
 | AC-04-1, category part: **deferred to EP-06 (Q2 A), recorded as deferred, not passed** | none here | none; EP-06 carries it |
 | AC-04-2 (schema, limits, text as typed, no markup) | 2 | Contract, Unit (schema), Integration |
 | AC-04-3 (edit and balance at once; move to another account with both balances and currency; delete confirmation, undo display, expiry at the API level; the screen's dialog, countdown and the WCAG 2.2.1 time-limit controls in the follow-up issue) | 3, 3b, 4, 7 | Contract, Integration (real Postgres), time with a fake `IClock` |
-| AC-04-4 (isolation, two tenants) | 5 | Integration, two-tenant tests |
+| AC-04-1 and AC-04-3 read side: the account's list, keyset pages, balance after each, one snapshot, deleted rows never listed (G2 Q-1 A) | 5b | Contract, Integration |
+| AC-04-3 delete and undo: 60 s window, extensions to `Ledger:UndoMaxExtensions`, expiry, purge on the next account write, no job, retention residual (G2 Q-3 C, Q-4 A; NFR-101) | 4 | Contract, Integration with a fake `IClock`; start-up validation test |
+| AC-04-2 currency rule: `currency_mismatch` (G2 Q-2 B) | 1, 2, 3b | Contract |
+| AC-04-4 (isolation, two tenants; including the list and the extension) | 5 | Integration, two-tenant tests |
 | AC-04-5 (creator and editor, R-P22; `LedgerActorViewTests`) | 6 | Unit and Integration |
 | Done-when: parallel-write balance (adds, edits, deletes, undos; opposite moves) | 7, 3b | Integration, 20 rounds each |
-| Audit (EP-14#2, NFR-83) | 8 | Integration with canary values |
+| Audit (EP-14#2, NFR-83): five actions with only the transaction id; no audit for the purge or reads | 8 | Integration with canary values |
 | Moves #341, #393 "has transactions" proof from the seam to HTTP | 1, 4 | Integration |
 
 ## Out of scope
 
-The screen and the fixed messages (follow-up issue); list, filter and search (EP-07); payee suggest, rename and merge (EP-05); categories (EP-06); transfers (a paired debit and credit; a move is one transaction changing account), currency conversion, recurring entries, import, splits, attachments; a time-zone date rule; a transaction cap; the screen's time-limit controls (follow-up issue); the whole-space wipe and closing an account (EP-12); the admin display of the person id.
+The screen and the fixed messages (follow-up issue); the space-wide list, filter and search (EP-07; only the per-account list of Story 5b is here); a background clean-up job (G2 Q-3 C); deleting unused payees (G2 Q-5 A); payee suggest, rename and merge (EP-05); categories (EP-06); transfers (a paired debit and credit; a move is one transaction changing account), currency conversion, recurring entries, import, splits, attachments; a time-zone date rule; a transaction cap; the screen's time-limit controls (follow-up issue); the whole-space wipe and closing an account (EP-12); the admin display of the person id.
 
 <!-- gate: G1 | verdict: PASS | issue: #413 -->
