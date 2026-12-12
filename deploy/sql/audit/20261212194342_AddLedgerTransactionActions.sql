@@ -1,4 +1,6 @@
-﻿START TRANSACTION;
+﻿-- Rollback note: the migration's Down restores the eight-code and five-code checks and is not supported once any record of the five new actions exists.
+-- Roll forward. Never delete or update audit records to make a rollback pass (ADR-0013). The migrator never runs Down.
+START TRANSACTION;
 
 DO $EF$
 BEGIN
