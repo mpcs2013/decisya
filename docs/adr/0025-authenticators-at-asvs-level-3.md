@@ -7,7 +7,7 @@
 - Issue: #266. Origin: exchange G-008 (Greenlight, 2026-11-02). Requirements: `docs/requirements/266-end-user-authenticators-l3.md` (K1 to K10, T1 to T8), NFR-63 to NFR-68. Architecture note: `docs/architecture/266-end-user-authenticators-l3.md`. Threat delta: `docs/security/threat-models/266-end-user-authenticators-l3.md` (G3, PASS-WITH-NOTES).
 - Revised 2026-11-03, before acceptance: G3's MUSTs M266-01 to M266-05 and Marco's acceptance-point decisions of 2026-11-03 (manifest `docs/ai/pipeline/266.md`) are carried in the text below.
 - Refines [ADR-0002](0002-keycloak-identity-provider.md): the MFA mechanism changes from TOTP to WebAuthn. Keycloak stays the only identity provider. Related: [ADR-0001](0001-multi-tenant-single-instance.md) (one tenant per end user, cross-tenant admin), [ADR-0003](0003-bff-session-pattern.md) (BFF session), [ADR-0016](0016-phase-0-hosting.md) (synthetic users only in Phase 0), [ADR-0019](0019-ostium-identity-packages.md) (identity code in Ostium; the BFF is frozen until its switch), exchange D-008 (Ostium owns the Keycloak baseline) and D-012 (Decisya's baseline at the Phase 0 exit).
-- *Amendment 2 (Proposed, 2026-12-12, #414):* while Ostium's X-6 is open, the class of the platform admins and the master-realm operator is "device-bound, enrolled under witness at the workstation", not "attested", wherever this ADR (its title included) says "attested" for them. See "Amendments".
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* while Ostium's X-6 is open, the class of the platform admins and the master-realm operator is "device-bound, enrolled under witness at the workstation", not "attested", wherever this ADR (its title included) says "attested" for them. See "Amendments".
 
 ## Context and problem statement
 
@@ -213,7 +213,7 @@ Items 1 to 4 are NFR-67's minimum. Items 5 and 6 are added because each would le
 - **The Keycloak master-realm operator account moves to device-bound keys in the same follow-up** (P-2, Marco, 2026-11-03). It gets two keys, and no TOTP is left on it. There is no exception in decision 9.
   - `verify`'s master-realm check (T121-15) changes from "has an OTP" to "has two device-bound credentials and no OTP".
 - **Deadline:** before the first non-synthetic tenant. It becomes a go-live gate item.
-- *Amendment 2 (Proposed, 2026-12-12, #414):* while Ostium's X-6 is open, "attested" in this decision reads "enrolled under witness at the workstation". The master-realm operator's two keys are enrolled in one sitting, with Keycloak's stock WebAuthn registration action switched on for that sitting only. See "Amendments".
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* while Ostium's X-6 is open, "attested" in this decision reads "enrolled under witness at the workstation". The master-realm operator's two keys are enrolled in one sitting, with Keycloak's stock WebAuthn registration action switched on for that sitting only. See "Amendments".
 - `/api/admin/**` requires the `device-bound` level (NFR-66). This supersedes NFR-44's TOTP level when the Api issue lands.
 - The proof's maximum age stays the admin level's 1800 s from #121. The realm issue measures whether the level survives a token refresh past that age (T121-03, observed for the OTP level at 26.7.5). If it does, the Api enforces the age of the device-bound proof itself (section 8, item U-6; S266-04).
 
@@ -283,7 +283,7 @@ Items 1 to 4 are NFR-67's minimum. Items 5 and 6 are added because each would le
   - a negative on U-1;
   - a negative on U-5;
   - a negative on U-7, unless the account console and `kc_action` credential actions can simply be disabled (M-9's fallback).
-- *Amendment 2 (Proposed, 2026-12-12, #414):* the admin branch above is applied while Ostium's X-6 is open. Keycloak verifies the chain (COND-01), but every certificate in its truststore can anchor it. The end-user branch is not applied by that amendment. See "Amendments".
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* the admin branch above is applied while Ostium's X-6 is open. Keycloak verifies the chain (COND-01), but every certificate in its truststore can anchor it. The end-user branch is not applied by that amendment. See "Amendments".
 
 ### 8. What Keycloak at the pinned version can do
 
@@ -369,7 +369,7 @@ D-012's Level 3 guarantee for authentication and session does **not** stay whole
 >
 > **In force:** the guarantees describe the target once the implementation issues land. Until then the ASVS baseline keeps V6.3.3 as Fail (C-01 at Level 3, C-02), and every user stays synthetic (go-live gate).
 
-- *Amendment 2 (Proposed, 2026-12-12, #414):* while Ostium's X-6 is open, the admin bullet of the text above reads "device-bound authenticators enrolled under witness at the workstation", not "device-bound, attested authenticators". The baseline itself (D-019, which superseded D-016) changes when D-019's successor is pinned. See "Amendments".
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* while Ostium's X-6 is open, the admin bullet of the text above reads "device-bound authenticators enrolled under witness at the workstation", not "device-bound, attested authenticators". The baseline itself (D-019, which superseded D-016) changes when D-019's successor is pinned. See "Amendments".
 - Change process (D-012's own): a new Decisya contract thread, with `superseded-by` set on D-012, accepted by Marco.
 - Greenlight is told the outcome in G-008 **after Marco accepts**. For Greenlight's discovery, the given constraint of G-008 point 2 changes for end users only.
 
@@ -458,9 +458,9 @@ These are not changed by this issue. Each is changed by the issue that lands the
 
 The order and dates of the work that puts the path in place are in ADR-0026 §13.
 
-### Amendment 2 (Proposed, 2026-12-12, #414 G2): admins are device-bound and enrolled under witness, not attested, while Ostium's X-6 is open
+### Amendment 2 (Accepted, Marco 2026-12-12, #414): admins are device-bound and enrolled under witness, not attested, while Ostium's X-6 is open
 
-- Status: **Proposed (2026-12-12).** Marco accepts the text in his own words by 2026-12-23. The orchestrator then sets this line to Accepted.
+- Status: **Accepted (Marco, 2026-12-12, "Amendment 2 accepted 2026-12-12").**
 - Decision recorded: **Marco, 2026-12-12**, in exchange thread D-024, as his answer to Greenlight's Q2(b) (manifest `docs/ai/pipeline/414.md`). The decision is Marco's and binding. This amendment writes it down and changes no other decision.
 - Architecture note: [`docs/architecture/414-adr-0025-admin-witness.md`](../architecture/414-adr-0025-admin-witness.md).
 - Where it comes from: decision 7, "What changes on a negative from the spike (M266-04)", and the last sentence of decision 9's "Conditional on Keycloak" paragraph. Both provide for this change by a dated amendment to this ADR. The same admin clause is carried into Decisya's current baseline contract D-019, which superseded D-016. So this is an amendment under this ADR's own re-open rule, not a new ADR.

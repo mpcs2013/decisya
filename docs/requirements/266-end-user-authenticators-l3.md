@@ -170,7 +170,7 @@ None open. All decided by Marco on 2026-11-03.
 
 **Q2. Admins: decided, yes (Marco, 2026-11-03).** A hard move to device-bound, attested authenticators before the first non-synthetic tenant, with TOTP removed and two keys per admin.
 
-*Note (2026-12-12, #414):* while Ostium's X-6 is open, "attested" in Q2 and in the scenario "Admins and attestation follow the decision" reads "enrolled under witness at the workstation" (ADR-0025 amendment 2, Proposed; decision Marco 2026-12-12, D-024). The move itself is unchanged: two keys per admin, TOTP removed, before the first non-synthetic tenant.
+*Note (2026-12-12, #414):* while Ostium's X-6 is open, "attested" in Q2 and in the scenario "Admins and attestation follow the decision" reads "enrolled under witness at the workstation" (ADR-0025 amendment 2, Accepted 2026-12-12; decision Marco 2026-12-12, D-024). The move itself is unchanged: two keys per admin, TOTP removed, before the first non-synthetic tenant.
 
 **Q3. Recovery: decided, yes, qualified (Marco, 2026-11-03).** A second authenticator is required at enrolment. Total loss goes to a support procedure with identity checks, kept as small as safely possible. Re-enrolment restores the user's original authentication level. No recovery codes.
 
