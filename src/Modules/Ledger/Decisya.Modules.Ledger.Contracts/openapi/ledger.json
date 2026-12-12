@@ -583,7 +583,7 @@
           "accountId": { "type": "string" },
           "date": { "type": "string", "format": "date" },
           "direction": { "type": "string", "enum": [ "income", "spending" ] },
-          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "amount": { "required": [ "amountMinor", "currency" ], "type": "object", "properties": { "amountMinor": { "pattern": "^-?(?:0|[1-9]\\d*)$", "type": [ "integer", "string" ], "format": "int64" }, "currency": { "type": "string" } } },
           "payee": { "type": "string" },
           "note": { "type": [ "null", "string" ] }
         },
@@ -597,7 +597,7 @@
           "accountId": { "type": "string" },
           "date": { "type": "string", "format": "date" },
           "direction": { "type": "string", "enum": [ "income", "spending" ] },
-          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "amount": { "required": [ "amountMinor", "currency" ], "type": "object", "properties": { "amountMinor": { "pattern": "^-?(?:0|[1-9]\\d*)$", "type": [ "integer", "string" ], "format": "int64" }, "currency": { "type": "string" } } },
           "payee": { "type": "string" },
           "note": { "type": [ "null", "string" ] }
         },
