@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Decisya.Modules.Audit.Contracts;
 using Decisya.Modules.Audit.Domain;
 using Decisya.Modules.Audit.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -23,7 +24,6 @@ namespace Decisya.Modules.Audit.Application;
 internal sealed partial class AuditWriter(ICurrentTenant ambient, ICurrentCaller caller, IClock clock) : IAuditWriter
 {
     private const int MaxFeatureKeyLength = 64;
-    private const int MaxActorLength = 255;
 
     [GeneratedRegex(@"\A[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex FeatureKeyShape();
@@ -52,10 +52,14 @@ internal sealed partial class AuditWriter(ICurrentTenant ambient, ICurrentCaller
                 "The audit record was refused: the ambient tenant does not match the entry's target tenant.");
         }
 
-        var actor = caller.UserId;
-        if (string.IsNullOrWhiteSpace(actor) || actor.Length > MaxActorLength)
+        PersonId actor;
+        try
         {
-            throw new InvalidOperationException("The audit record was refused: the caller has no valid user id.");
+            actor = caller.PersonId;
+        }
+        catch (InvalidOperationException)
+        {
+            throw new InvalidOperationException("The audit record was refused: the caller has no resolved person.");
         }
 
         var now = clock.GetCurrentInstant();

@@ -39,7 +39,7 @@ internal static class TenancyEndpoints
     /// <summary>
     /// Story 2: <c>None</c> gives <c>{}</c> (no "tenant" and no "membership" field, never every
     /// tenant's rows). <c>Tenant</c> gives the caller's own tenant and her own membership's
-    /// role, read through the filter and matched to <see cref="ICurrentCaller.UserId"/> (BOLA).
+    /// role, read through the filter and matched to <see cref="ICurrentCaller.PersonId"/> (BOLA).
     /// </summary>
     private static async Task<Ok<TenancyMeResponse>> GetMeAsync(
         TenancyDbContext db,
@@ -52,8 +52,9 @@ internal static class TenancyEndpoints
             return TypedResults.Ok(new TenancyMeResponse(null, null));
         }
 
+        var person = caller.PersonId;
         var ownRole = await db.Memberships
-            .Where(m => m.UserId == caller.UserId)
+            .Where(m => m.PersonId == person)
             .Select(m => (TenantRole?)m.Role)
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -71,14 +72,15 @@ internal static class TenancyEndpoints
             new MembershipDto(ownRole.Value.ToString())));
     }
 
-    /// <summary>Story 3: the <c>Tenancy.Owner</c> policy already refused anyone else. Ordered by <c>created_at</c>, then <c>user_id</c> (no paging in phase 0).</summary>
+    /// <summary>Story 3: the <c>Tenancy.Owner</c> policy already refused anyone else. Ordered by <c>created_at</c>, then <c>person_id</c> (no paging in phase 0). Carries no id: the caller's own row is flagged.</summary>
     private static async Task<Ok<TenancyMembersResponse>> GetMembersAsync(
-        TenancyDbContext db, CancellationToken cancellationToken)
+        TenancyDbContext db, ICurrentCaller caller, CancellationToken cancellationToken)
     {
+        var person = caller.PersonId;
         var members = await db.Memberships
             .OrderBy(m => m.CreatedAt)
-            .ThenBy(m => m.UserId)
-            .Select(m => new MemberDto(m.UserId, m.Role.ToString()))
+            .ThenBy(m => m.PersonId)
+            .Select(m => new MemberDto(m.Role.ToString(), m.PersonId == person))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
