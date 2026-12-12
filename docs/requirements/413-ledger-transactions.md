@@ -727,3 +727,235 @@ Added to `docs/requirements/nfr.md` with this gate and confirmed by Marco (NFR-1
 The screen and the fixed messages (follow-up issue); the space-wide list, filter and search (EP-07; only the per-account list of Story 5b is here); a background clean-up job (G2 Q-3 C); deleting unused payees (G2 Q-5 A); payee suggest, rename and merge (EP-05); categories (EP-06); transfers (a paired debit and credit; a move is one transaction changing account), currency conversion, recurring entries, import, splits, attachments; a time-zone date rule; a transaction cap; the screen's time-limit controls (follow-up issue); the whole-space wipe and closing an account (EP-12); the admin display of the person id.
 
 <!-- gate: G1 | verdict: PASS | issue: #413 -->
+
+## Traceability
+
+Gate G5, 2026-12-12. Written without running anything: the tests are those of the G4 evidence in `docs/ai/pipeline/413.md` (build 0 warnings; unit and architecture 3271/3271; Api Integration 312/312, Ledger Integration 250/250, eight other Integration projects 505/505, all on `22fe9c8`). Names are `Class.Method`. Paths are shortened as follows. **L** = `tests/Modules/Decisya.Modules.Ledger.Tests/`, **A** = `tests/Decisya.Api.Tests/Authentication/LedgerEndpointPostgresTests.Transactions.cs` (class `LedgerEndpointPostgresTests`, real host and Postgres), **B** = `tests/Decisya.Bff.Tests/LedgerApiAntiforgeryTests.cs`, **M** = `tests/Decisya.Infrastructure.Migrator.Tests/`, **R** = `tests/Decisya.ArchitectureTests/`. Class files in L: `LedgerTransactionBalanceTests` (BAL), `LedgerTransactionMoveTests` (MOVE), `LedgerTransactionUndoTests` (UNDO), `LedgerTransactionIsolationTests` (ISO), `LedgerTransactionParallelTests` (PAR), `LedgerTransactionAuditTests` (AUD). Lanes: Unit, Integration (Testcontainers Postgres, real host), Contract, Architecture.
+
+### Intake criteria (EP-04#1 to #5)
+
+| Criterion | Result | Test(s) | Lane |
+| --- | --- | --- | --- |
+| AC-04-1 add (date, direction, amount, payee, note; balance moves; opening anchor) | mapped | A `An_owner_or_a_member_adds_a_transaction`, `Income_adds_and_spending_subtracts`, `The_opening_anchor_decides_what_moves_the_balance`; BAL same three names; `BalancePathTests.A_transaction_before_on_and_after_the_anchor_changes_the_balance_only_from_the_anchor_on`; `LedgerTransactionDomainTests.A_spending_is_stored_negative_and_an_income_positive` | Integration, Unit |
+| AC-04-1, category part | **DEFERRED to EP-06** (Marco Q2 A); recorded as deferred, not passed; no category field exists (`LedgerSchemaIntegrationTests.No_ledger_column_holds_a_category_a_direction_a_balance_or_an_email_and_the_person_columns_are_plain_uuids` pins its absence) | none by design | n/a |
+| AC-04-2 server validation | mapped | A `Invalid_input_is_refused_with_a_generic_validation_error_for_an_add_and_for_an_edit`, `The_limits_themselves_are_accepted`, `Text_is_returned_exactly_as_typed_and_never_run_as_markup`, `A_transaction_request_that_is_not_JSON_or_has_another_charset_is_refused_and_nothing_is_stored`, `A_body_over_8_KiB_with_no_Content_Length_is_refused_and_nothing_is_stored`; units in Stories 2 below | Integration, Unit |
+| AC-04-3 edit, balance at once | mapped | A `An_edit_changes_the_transaction_and_the_balance_in_one_step`; BAL same name | Integration |
+| AC-04-3 move to another account | mapped | A `A_move_to_an_account_of_the_same_currency_updates_both_balances_at_once`, `A_move_to_an_account_in_another_currency_takes_that_currency_with_no_conversion`; MOVE (Story 3b below) | Integration |
+| AC-04-3 delete confirmation (API level) | mapped at API level | A `A_delete_without_confirmation_of_intent_is_refused` (`Decisya-Confirm`, 400 `ledger.confirmation_required`); B `The_Decisya_Confirm_header_of_a_transaction_delete_reaches_the_api_through_the_BFF` | Integration |
+| AC-04-3 undo display and window (API level) | mapped at API level | A `A_confirmed_delete_removes_it_from_the_balance_and_offers_undo` (response states deadline and extensions left), `Undo_restores_it_exactly`, `The_undo_edge`, `Each_extension_adds_60_seconds_to_the_current_deadline`, `The_eleventh_extension_is_refused_at_the_default`, `An_extension_after_the_deadline_is_refused` | Integration |
+| AC-04-3 screen: confirmation dialog, countdown, WCAG 2.2.1 warning and extend control | **follow-up issue (screen)**; not passed here | none | n/a |
+| AC-04-4 two-tenant isolation | mapped | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found`, `A_tenant_less_or_unresolved_caller_gets_no_rows_on_any_transaction_endpoint`; ISO (Story 5 below) | Integration |
+| AC-04-5 creator and last editor (R-P22) | mapped | A `The_wire_shows_exactly_you_member_or_formerMember`; `LedgerActorViewTests` (all); AUD `The_creator_and_the_editor_come_only_from_the_caller`; R `LedgerActorReaderRuleTests.ICurrentCaller_PersonId_is_read_in_the_Ledger_by_exactly_the_four_pinned_types` | Integration, Unit, Architecture |
+
+### Done-when items
+
+| Item | Result | Test(s) |
+| --- | --- | --- |
+| Contract tests | mapped | `tests/Decisya.ContractTests/LedgerOpenApiContractTests.The_generated_ledger_document_deep_equals_the_committed_openapi_ledger_json` (Contract); plus the A tests that assert status and problem codes |
+| Two-tenant isolation | mapped | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found`; ISO `Another_spaces_transaction_is_never_reachable`, `The_global_filter_holds_at_the_model_level`, `Another_spaces_list_is_never_reachable`, `A_cursor_of_space_A_used_on_space_Bs_own_account_only_positions_within_B`, `Two_spaces_balances_do_not_mix`, `The_same_payee_text_in_two_spaces_is_two_payees`, `The_composite_foreign_keys_refuse_a_cross_space_row_in_the_database` |
+| Parallel-write balance (concurrent adds, edits, deletes, undos) | mapped | PAR `Parallel_adds_edits_deletes_and_undos_on_one_account`, `The_same_with_reads_in_between`, `Parallel_opposite_moves_never_lose_a_balance`, `Parallel_moves_between_two_accounts_with_other_writes`, `Two_adds_of_the_same_new_payee`, `A_delete_of_the_account_and_the_first_transaction_at_the_same_time` (20 rounds each per G1) |
+| R-P22 (creator and editor on the person id) | mapped | `LedgerActorViewTests` (`LedgerTransaction_CreatedBy_has_no_setter_and_LastEditedBy_a_private_one`, `Record_stores_the_actor_as_creator_and_as_last_editor`, `An_edit_by_somebody_else_changes_the_editor_and_never_the_creator`, `A_move_is_an_edit_and_names_the_mover_as_editor`, `Delete_undo_and_extension_never_touch_the_creator_the_editor_or_the_version`, `No_contract_type_has_a_person_id_member_and_the_actors_are_strings`); R `LedgerActorReaderRuleTests` (`LedgerTransaction_Record_and_Edit_are_called_only_by_the_create_and_edit_handlers`, `The_delete_and_the_extension_handlers_never_read_the_person_id_or_set_an_actor`, plus the Red_ and Green_ cases); `LedgerModelTests.The_transaction_version_is_the_concurrency_token_and_the_actors_are_person_ids_stored_as_uuid` |
+
+### Story 1 (add; AC-04-1)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| An owner or a member adds a transaction | A and BAL `An_owner_or_a_member_adds_a_transaction` | Integration |
+| Income adds and spending subtracts | A and BAL `Income_adds_and_spending_subtracts` | Integration |
+| The opening anchor decides what moves the balance | A and BAL `The_opening_anchor_decides_what_moves_the_balance`; `BalancePathTests.A_transaction_counts_when_it_is_dated_on_or_after_the_opening_date`, `An_account_with_no_opening_date_counts_every_transaction` | Integration, Unit |
+| Historical balances are reconstructed backward from the anchor | BAL `Historical_balances_are_reconstructed_backward_from_the_anchor`; `BalancePathTests.The_balance_at_the_start_of_a_history_date_is_the_anchor_minus_the_history_dated_that_day_or_later` | Integration, Unit |
+| Several transactions on one date have a stable order | BAL `Several_transactions_on_one_date_have_a_stable_order`, `Transactions_with_the_same_date_and_creation_instant_are_ordered_by_id`; `BalanceImpactTests.Lines_on_one_date_are_ordered_by_creation_instant_whatever_order_they_are_given_in` | Integration, Unit |
+| An earlier-dated transaction still locks the anchor | A `Adding_locks_the_accounts_currency` and `The_account_cannot_be_deleted_or_corrected_while_an_undo_is_pending`; UNDO `A_pending_and_an_expired_row_are_in_no_holds_a_transaction_result`; `The_opening_anchor_decides_what_moves_the_balance` (history row counts as a transaction). No test pairs a before-anchor-only row with the HTTP refusal exactly as the scenario words it: covered by the combination, see note N3 | Integration |
+| The currency is the account's, in its own exponent | A and BAL `The_currency_is_the_accounts_in_its_own_exponent` | Integration |
+| A currency other than the account's is refused | A and BAL `A_currency_other_than_the_accounts_is_refused` | Integration |
+| A matching currency is accepted | A and BAL `The_currency_is_the_accounts_in_its_own_exponent` (JPY, EUR, KWD) | Integration |
+| Adding locks the account's currency | A and BAL `Adding_locks_the_accounts_currency` | Integration |
+| A transaction of another space's account or a missing account is refused | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found`; BAL `A_transaction_of_a_missing_account_is_refused_and_nothing_is_stored` | Integration |
+| The key is checked | `EntitlementMarkerTests.Every_ledger_endpoints_combined_policy_holds_the_live_fallback_policy_and_the_entitlement_requirement` and `Every_ledger_account_write_carries_the_owner_policy_no_transaction_write_does_and_no_ledger_GET_does` (policy level). No test sends a transaction add from a plan without `ledger.transactions` and sees the refusal: **gap G-1**, see notes | Integration (policy only) |
+
+### Story 2 (validation; AC-04-2)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| Invalid input is refused with a generic validation error | A `Invalid_input_is_refused_with_a_generic_validation_error_for_an_add_and_for_an_edit`; A `A_transaction_request_that_is_not_JSON_or_has_another_charset_is_refused_and_nothing_is_stored`, `A_body_over_8_KiB_with_no_Content_Length_is_refused_and_nothing_is_stored`, `A_small_transaction_body_with_no_Content_Length_is_refused_when_the_host_cannot_enforce_the_limit`; units `PayeeNameTests`, `TransactionNoteTests`, `TransactionLimitsTests`, `LedgerTransactionDomainTests.An_amount_outside_1_to_the_largest_is_refused_with_a_fixed_message_that_never_holds_the_value`, `LedgerModuleBoundaryTests.The_transaction_requests_carry_no_identity_actor_or_category_member_and_their_amount_is_a_MoneyDto` | Integration, Unit |
+| The limits themselves are accepted | A and BAL `The_limits_themselves_are_accepted`; `PayeeNameTests.A_payee_of_80_characters_is_accepted_and_81_is_refused`; `TransactionNoteTests.A_note_of_500_characters_is_accepted_and_501_is_refused`; `TransactionLimitsTests.The_last_allowed_date_is_exactly_365_days_after_the_servers_date_leap_years_included` | Integration, Unit |
+| Text is returned exactly as typed and never run as markup | A `Text_is_returned_exactly_as_typed_and_never_run_as_markup`; BAL `Text_is_returned_exactly_as_typed_and_the_note_trimmed_of_its_outer_spaces_only` | Integration |
+| A write that would leave the balance range is refused | A and BAL `A_write_that_would_leave_the_balance_range_is_refused`; `BalanceImpactTests` (range cases) | Integration, Unit |
+| The amount sums without floating point | A and BAL `The_amount_sums_without_floating_point` | Integration |
+| A request without antiforgery is refused | B `A_ledger_write_without_the_antiforgery_header_is_refused_and_the_api_receives_nothing` (theory over POST, PUT, DELETE, undo, undo-extension), `A_ledger_write_with_a_valid_antiforgery_pair_is_forwarded_with_the_bearer_token_only`, `A_transaction_delete_with_the_confirmation_header_but_no_antiforgery_header_is_refused` | Integration |
+
+### Story 3 (edit; AC-04-3)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| An edit changes the transaction and the balance in one step | A and BAL `An_edit_changes_the_transaction_and_the_balance_in_one_step` | Integration |
+| An edit may change each field, and direction | A and BAL `An_edit_may_change_each_field_and_direction` | Integration |
+| An edit that changes nothing is refused | A and BAL `An_edit_that_changes_nothing_is_refused`; `LedgerTransactionDomainTests.SameAs_is_true_only_when_account_date_signed_amount_payee_text_and_note_are_all_equal` | Integration, Unit |
+| A stale version is refused | A and BAL `A_stale_version_is_refused` | Integration |
+| The same schema as Story 2 applies to an edit | A `Invalid_input_is_refused_with_a_generic_validation_error_for_an_add_and_for_an_edit` | Integration |
+| A member edits the owner's transaction | BAL `A_member_edits_the_owners_transaction`; A `The_wire_shows_exactly_you_member_or_formerMember`; `EntitlementMarkerTests.Every_ledger_account_write_carries_the_owner_policy_no_transaction_write_does_and_no_ledger_GET_does` | Integration |
+| A transaction in the undo window cannot be edited | A and BAL `A_transaction_in_the_undo_window_cannot_be_edited` | Integration |
+| An edit that would leave the balance range is refused | A and BAL `An_edit_that_would_leave_the_balance_range_is_refused` | Integration |
+| Creator and last editor, two people [R-P22] | A `The_wire_shows_exactly_you_member_or_formerMember`; BAL `A_member_edits_the_owners_transaction`; `LedgerActorViewTests.An_edit_by_somebody_else_changes_the_editor_and_never_the_creator` | Integration, Unit |
+
+### Story 3b (move; Q5)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| Same currency, both balances at once | A and MOVE `A_move_to_an_account_of_the_same_currency_updates_both_balances_at_once`; AUD `A_move_writes_one_update_record` | Integration |
+| Amount currency not the destination's is refused | A and MOVE `A_move_whose_amount_currency_is_not_the_destinations_is_refused` | Integration |
+| Another currency takes that currency, no conversion | A and MOVE `A_move_to_an_account_in_another_currency_takes_that_currency_with_no_conversion`; `LedgerTransactionDomainTests.A_move_to_another_currency_stores_the_destination_currency_and_the_amount_as_sent_without_conversion` | Integration, Unit |
+| The amount is not converted when it is not edited | MOVE `The_amount_is_not_converted_when_it_is_not_edited` | Integration |
+| The destination's opening anchor applies after the move | MOVE `The_destinations_opening_anchor_applies_after_the_move` | Integration |
+| Counting to history and back | MOVE `A_move_can_take_a_transaction_from_counting_to_history_and_back` | Integration |
+| A move that is also an edit of other fields is one edit | MOVE `A_move_that_is_also_an_edit_of_other_fields_is_one_edit` | Integration |
+| A move to the same account is no move | MOVE `A_move_to_the_same_account_is_no_move` | Integration |
+| Another space's or a missing account | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found` (move row); MOVE `A_move_to_another_spaces_or_a_missing_account_is_refused` | Integration |
+| Destination balance range | MOVE `A_move_that_would_leave_the_destinations_balance_range_is_refused` | Integration |
+| Both accounts lock | MOVE `Both_accounts_lock` | Integration |
+| Failure leaves nothing half moved | MOVE `Failure_leaves_nothing_half_moved` | Integration |
+| Parallel opposite moves never lose a balance | PAR `Parallel_opposite_moves_never_lose_a_balance` (20 rounds) | Integration |
+
+### Story 4 (delete and undo; AC-04-3)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| A delete without confirmation of intent is refused | A `A_delete_without_confirmation_of_intent_is_refused`; B `The_Decisya_Confirm_header_of_a_transaction_delete_reaches_the_api_through_the_BFF` | Integration |
+| A confirmed delete removes it from the balance and offers undo | A and UNDO `A_confirmed_delete_removes_it_from_the_balance_and_offers_undo` | Integration |
+| Undo restores it exactly | A and UNDO `Undo_restores_it_exactly`; `LedgerTransactionDomainTests.An_undo_restores_the_same_transaction_before_the_deadline_only` | Integration, Unit |
+| The undo edge (T + 59.9, 60, 61 s) | A and UNDO `The_undo_edge`; UNDO `The_deadline_is_inclusive_at_the_extended_deadline_too`; `UndoExtensionLimitTests.After_ten_extensions_an_undo_at_10_minutes_59_point_9_seconds_restores_and_at_11_minutes_is_expired` | Integration, Unit |
+| Each extension adds 60 seconds | A and UNDO `Each_extension_adds_60_seconds_to_the_current_deadline`; `UndoExtensionLimitTests.Extending_early_loses_nothing_because_each_step_is_added_to_the_current_deadline` | Integration, Unit |
+| The eleventh extension is refused | A and UNDO `The_eleventh_extension_is_refused_at_the_default`; `UndoExtensionLimitTests.Ten_extensions_succeed_at_the_default_each_adding_exactly_60_seconds_and_the_eleventh_is_refused` | Integration, Unit |
+| An extension after the deadline is refused | A and UNDO `An_extension_after_the_deadline_is_refused`; `UndoExtensionLimitTests.An_extension_at_or_after_the_deadline_is_expired_and_changes_nothing` | Integration, Unit |
+| The extension limit is a validated server setting | A `The_extension_limit_is_a_validated_server_setting`, `A_bad_extension_limit_stops_the_server_from_starting`, `A_bad_extension_limit_value_is_quoted_in_no_exception_and_no_log_record`; UNDO `The_extension_limit_is_the_validated_server_setting`; `tests/Decisya.Api.Tests/Settings/LedgerUndoOptionsTests` (`A_malformed_or_out_of_range_value_stops_start_up_with_a_message_that_names_the_key_and_never_the_value`, `An_absent_setting_gives_10_and_start_up_validation_passes`, `A_whole_number_of_digits_from_10_to_20_is_accepted_leading_zeros_included`); `UndoExtensionLimitTests.A_limit_outside_the_bounds_throws_with_a_fixed_message_that_never_holds_the_value`; `LedgerRegistrationTests.A_host_value_outside_10_to_20_fails_at_first_resolution_rather_than_running_on_a_default` | Integration, Unit |
+| From the final deadline invisible and out of every balance | A and UNDO `From_the_final_deadline_the_transaction_is_invisible_and_out_of_every_balance`; A `A_deleted_transaction_pending_or_expired_is_never_listed_or_counted` | Integration |
+| The next successful write purges the expired row | UNDO `The_next_successful_write_to_the_account_purges_the_expired_row`, `The_purge_and_the_lock_are_filtered_by_tenant_and_run_before_the_balance_checks`; AUD `The_purge_writes_no_audit_record` | Integration |
+| A refused write rolls its purge back; a read and another account purge nothing | UNDO `A_refused_write_rolls_its_purge_back_and_a_read_or_a_write_to_another_account_purges_nothing`; AUD `Reads_and_the_list_write_no_audit_record_and_purge_nothing` | Integration |
+| A space's write never purges another space's rows | UNDO `A_spaces_write_never_purges_another_spaces_rows`; UNDO `Under_no_tenant_the_purge_deletes_nothing_and_under_an_invalid_one_it_throws_before_any_SQL` | Integration |
+| No job exists | `LedgerRegistrationTests.Nothing_AddLedgerModule_registers_is_a_hosted_service_or_a_background_service`, `The_module_assembly_has_no_timer_a_periodic_loop_or_a_scheduler_type`; `LedgerModuleBoundaryTests.No_Ledger_type_is_a_hosted_service_a_background_service_or_carries_AllowCrossTenant` | Unit |
+| Retention residual, accepted | manual: a statement about wording and about rows in a quiet account, not behaviour. The accepted residual is recorded in G2 Q-3 C and R-413-RET (Marco at G7). UNDO `A_refused_write_rolls_its_purge_back_and_a_read_or_a_write_to_another_account_purges_nothing` shows the row is still stored after a read | manual |
+| The account cannot be deleted or corrected while an undo is pending | A and UNDO `The_account_cannot_be_deleted_or_corrected_while_an_undo_is_pending` | Integration |
+| The undo cannot restore into a different state | UNDO `The_undo_cannot_restore_into_a_different_state` | Integration |
+| A second delete and a second undo | A and UNDO `A_second_delete_and_a_second_undo` | Integration |
+| The undo of another space's transaction is refused | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found` (undo and extension rows); ISO `Another_spaces_transaction_is_never_reachable` | Integration |
+
+### Story 5 (isolation; AC-04-4)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| Another space's transaction is never reachable (reads, edits, deletes, undoes, extends, moves) | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found`; ISO `Another_spaces_transaction_is_never_reachable` | Integration |
+| A tenant-less or unresolved caller gets no rows | A `A_tenant_less_or_unresolved_caller_gets_no_rows_on_any_transaction_endpoint`; ISO `A_tenant_less_or_unresolved_caller_is_refused_before_any_ledger_query` | Integration |
+| The global filter holds at the model level | ISO `The_global_filter_holds_at_the_model_level`; `LedgerModelTests.The_model_holds_exactly_Account_AccountBook_Payee_and_LedgerTransaction_all_tenant_scoped_in_schema_ledger` | Integration, Unit |
+| Another space's list is never reachable | ISO `Another_spaces_list_is_never_reachable`, `A_cursor_of_space_A_used_on_space_Bs_own_account_only_positions_within_B` | Integration |
+| Two spaces' balances do not mix | ISO `Two_spaces_balances_do_not_mix` | Integration |
+| No transaction endpoint carries `[AllowCrossTenant]` | `LedgerModuleBoundaryTests.No_Ledger_type_is_a_hosted_service_a_background_service_or_carries_AllowCrossTenant` | Unit |
+
+### Story 5b (list; Q-1 A)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| The list is newest first on a stable key | A and BAL `The_list_is_newest_first_on_a_stable_key` / A `The_list_is_newest_first_and_following_the_cursor_returns_every_transaction_exactly_once` | Integration |
+| Page sizes | A `A_page_size_other_than_10_50_or_100_is_refused`; BAL `Page_sizes` | Integration |
+| A bad cursor is refused | A `A_bad_cursor_is_refused_and_never_a_500`; `TransactionCursorTests` (malformed, oversized, overflowing ticks, padding, upper-case guid, non-canonical ticks) | Integration, Unit |
+| Each line carries the balance after it, from one snapshot | A `Each_line_carries_the_balance_after_it_and_the_page_carries_the_current_balance`; BAL `Each_line_carries_the_balance_after_it_and_the_page_the_current_balance_from_one_snapshot`; PAR `The_same_with_reads_in_between` | Integration |
+| The balance after follows the opening-anchor rule | BAL `The_balance_after_follows_the_opening_anchor_rule`; `BalancePathTests.The_balance_after_follows_the_opening_anchor_rule_for_two_history_lines` | Integration, Unit |
+| Balances across pages agree | `BalancePathTests.Every_page_balance_equals_the_whole_path_whatever_the_page_size`, `The_first_page_of_a_counting_account_starts_at_the_current_balance`; A `The_list_is_newest_first_and_following_the_cursor_returns_every_transaction_exactly_once` | Unit, Integration |
+| A deleted transaction, pending or expired, is never listed or counted | A `A_deleted_transaction_pending_or_expired_is_never_listed_or_counted` | Integration |
+| A moved transaction leaves the source list and joins the destination's | MOVE `A_move_to_an_account_of_the_same_currency_updates_both_balances_at_once` (list assertions); A `A_move_to_an_account_in_another_currency_takes_that_currency_with_no_conversion` | Integration |
+| The list shows you, member or formerMember only | BAL `The_list_shows_creator_and_last_editor_as_you_member_or_formerMember_only`; `PersonIdExposureTests.No_transaction_route_response_holds_a_canary_person_id_or_sub_with_real_transactions_as_each_tenant` | Integration |
+| An account with no transaction lists empty with its balance | A and BAL `An_account_with_no_transaction_lists_empty_with_its_balance` | Integration |
+| The list is read-only and unaudited | AUD `Reads_and_the_list_write_no_audit_record_and_purge_nothing` | Integration |
+
+### Story 6 (creator and editor; AC-04-5, R-P22)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| Creator and editor come only from the caller | AUD `The_creator_and_the_editor_come_only_from_the_caller`; `LedgerModuleBoundaryTests.The_transaction_requests_carry_no_identity_actor_or_category_member_and_their_amount_is_a_MoneyDto`; A `Invalid_input_is_refused_with_a_generic_validation_error_for_an_add_and_for_an_edit` (unknown members); R `LedgerActorReaderRuleTests` | Integration, Unit, Architecture |
+| The wire shows exactly you, member or formerMember | A `The_wire_shows_exactly_you_member_or_formerMember`; `LedgerActorViewTests.The_wire_values_are_exactly_the_three_strings`, `Somebody_who_left_the_space_is_formerMember`, `Every_answer_of_the_view_is_one_of_the_three_and_never_the_id_text` | Integration, Unit |
+| A closed member's entry stays | A `The_wire_shows_exactly_you_member_or_formerMember` (formerMember case); `LedgerActorViewTests.A_former_members_entry_reads_formerMember_whatever_it_says_about_the_caller` | Integration, Unit |
+| No name or email in the ledger tables [NFR-94] | AUD `No_name_or_email_in_the_ledger_tables`; `LedgerSchemaIntegrationTests.No_ledger_column_holds_a_category_a_direction_a_balance_or_an_email_and_the_person_columns_are_plain_uuids` | Integration |
+| The person id is in no response, URL, log or metric [NFR-95] | `PersonIdExposureTests.No_route_response_holds_a_canary_person_id_or_sub_and_every_route_has_a_scenario`, `No_transaction_route_response_holds_a_canary_person_id_or_sub_with_real_transactions_as_each_tenant`; A `The_payee_the_note_the_amount_the_date_and_the_person_id_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body`; `PersonIdLoggingTests`, `PersonIdTelemetryTests` | Integration |
+| The editor changes with an edit only | `LedgerActorViewTests.Delete_undo_and_extension_never_touch_the_creator_the_editor_or_the_version`, `A_deleted_transaction_cannot_be_edited_so_the_editor_cannot_change_after_a_delete`; R `LedgerActorReaderRuleTests.The_delete_and_the_extension_handlers_never_read_the_person_id_or_set_an_actor` | Unit, Architecture |
+| Creation sets both | `LedgerActorViewTests.Record_stores_the_actor_as_creator_and_as_last_editor` | Unit |
+
+### Story 7 (parallel writes; done-when; NFR-98)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| Parallel adds, edits, deletes and undos on one account | PAR `Parallel_adds_edits_deletes_and_undos_on_one_account` | Integration |
+| The same, with reads in between (0 torn reads) | PAR `The_same_with_reads_in_between` | Integration |
+| Parallel moves between two accounts, with other writes | PAR `Parallel_moves_between_two_accounts_with_other_writes` | Integration |
+| Two adds of the same new payee | PAR `Two_adds_of_the_same_new_payee`; A `Two_adds_of_the_same_new_payee_make_one_payee_and_lose_no_transaction`; `PayeeNameTests.The_stored_case_is_the_entered_case_and_two_cases_are_two_payees` | Integration, Unit |
+| A delete of the account and the first transaction at the same time | PAR `A_delete_of_the_account_and_the_first_transaction_at_the_same_time` | Integration |
+| A failure leaves nothing half done | AUD `A_failure_leaves_the_write_undone_and_no_audit_record`; MOVE `Failure_leaves_nothing_half_moved` | Integration |
+
+### Story 8 (audit; EP-14#2, NFR-99)
+
+| Scenario | Test(s) | Lane |
+| --- | --- | --- |
+| One audit record per successful write, in the same transaction | AUD `One_audit_record_per_successful_write_in_the_same_transaction`, `A_move_writes_one_update_record` | Integration |
+| No content in the record | AUD `No_content_in_the_record`; A `The_payee_the_note_the_amount_the_date_and_the_person_id_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body` | Integration |
+| Refusals write no audit record | AUD `Refusals_write_no_audit_record` | Integration |
+| A failed audit write rolls the change back | AUD `A_failure_leaves_the_write_undone_and_no_audit_record` | Integration |
+| A failed ledger write leaves no audit record | AUD `A_failure_leaves_the_write_undone_and_no_audit_record` | Integration |
+| The purge writes no audit record and no log line | AUD `The_purge_writes_no_audit_record`; A `The_payee_the_note_the_amount_the_date_and_the_person_id_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body` (purge metric has no tags) | Integration |
+| Reads and the list write no audit record | AUD `Reads_and_the_list_write_no_audit_record_and_purge_nothing` | Integration |
+| Closed audit action set (Audit contract change) | `tests/Modules/Decisya.Modules.Audit.Tests/AuditModelAndRegistrationTests.The_action_and_outcome_check_constraints_allow_only_the_closed_sets`, `AuditModelAndRegistrationTests.An_undefined_action_fails_in_the_converter_before_it_can_reach_the_database`; `AuditWriterTests.A_ledger_record_without_a_subject_id_or_with_an_empty_one_is_refused_before_any_SQL`, `A_ledger_record_that_carries_a_feature_key_is_refused_before_any_SQL`, `A_valid_ledger_record_under_its_own_tenant_passes_the_guard_and_reaches_the_database` | Unit, Integration |
+
+### NFRs
+
+| NFR | Result | Test(s) |
+| --- | --- | --- |
+| NFR-98 (balance consistency, 20 rounds, 0 5xx, 0 deadlocks, 0 torn reads) | mapped | PAR (the four parallel and the two-account tests above); `LedgerLockRuleTests` (lock order: `The_ordinal_text_order_of_a_uuid_equals_its_big_endian_byte_order_which_is_Postgres_uuid_order`, `A_move_takes_both_accounts_through_TakeInOrderAsync_and_no_other_type_does`) |
+| NFR-99 (no content, no person id in audit, logs, metrics, responses) | mapped | AUD `No_content_in_the_record`; A `The_payee_the_note_the_amount_the_date_and_the_person_id_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body`; `LedgerPersonalDataTests` (all); `PersonIdExposureTests` |
+| NFR-100 (p95 at most 300 ms, 10,000 transactions) | **manual / informational** (Marco: informational until a CI baseline exists). No timing test exists in the repository; not a gate | manual |
+| NFR-101 (undo 100% before the deadline, 0% from it; purge on next write; no erasure claim) | mapped | UNDO `The_undo_edge`, `The_deadline_is_inclusive_at_the_extended_deadline_too`, `From_the_final_deadline_the_transaction_is_invisible_and_out_of_every_balance`, `The_next_successful_write_to_the_account_purges_the_expired_row`; `UndoExtensionLimitTests.The_deadline_never_passes_the_delete_time_plus_60_seconds_times_one_plus_the_limit`; WCAG 2.2.1 part: follow-up issue (screen) |
+| NFR-95 (person id in 0 tenant-facing places) | mapped | `PersonIdExposureTests` (all four), `PersonIdLoggingTests`, `PersonIdTelemetryTests`; A canary test above |
+
+### Security MUSTs (G3)
+
+| MUST | Result | Test(s) |
+| --- | --- | --- |
+| M413-01 (a) one generic 404 for foreign, missing, malformed, purged ids, even with a body that would give another code | mapped | A `Another_spaces_transaction_is_never_reachable_and_every_route_answers_the_one_generic_not_found` |
+| M413-01 (b) two-tenant matrix on the real host | mapped | same A test; A `The_list_is_newest_first_and_following_the_cursor_returns_every_transaction_exactly_once`; ISO `A_cursor_of_space_A_used_on_space_Bs_own_account_only_positions_within_B` |
+| M413-01 (c) policy chain, non-member refused before any query, no `[AllowCrossTenant]` | mapped | `EntitlementMarkerTests.Every_ledger_account_write_carries_the_owner_policy_no_transaction_write_does_and_no_ledger_GET_does`; A `A_tenant_less_or_unresolved_caller_gets_no_rows_on_any_transaction_endpoint`; `LedgerModuleBoundaryTests.No_Ledger_type_is_a_hosted_service_a_background_service_or_carries_AllowCrossTenant` |
+| M413-01 (d) composite foreign keys, NO ACTION, in the catalog | mapped | ISO `The_composite_foreign_keys_refuse_a_cross_space_row_in_the_database`; `LedgerSchemaIntegrationTests.The_database_refuses_a_transaction_row_that_breaks_a_check_or_a_composite_foreign_key`; `LedgerModelTests.Both_transaction_foreign_keys_are_composite_on_tenant_id_and_never_cascade`; R `AccountCascadeRuleTests` |
+| M413-01 (e) BFF antiforgery for the five writes; `Decisya-Confirm` reaches the Api | mapped | B `A_ledger_write_without_the_antiforgery_header_is_refused_and_the_api_receives_nothing`, `The_Decisya_Confirm_header_of_a_transaction_delete_reaches_the_api_through_the_BFF` |
+| M413-02 (a) purge and lock SQL carry the tenant filter; None deletes 0, Invalid throws | mapped | UNDO `The_purge_and_the_lock_are_filtered_by_tenant_and_run_before_the_balance_checks`, `Under_no_tenant_the_purge_deletes_nothing_and_under_an_invalid_one_it_throws_before_any_SQL` |
+| M413-02 (b) one `ExecuteDelete` site, nine handlers, after the lock; refused write rolls back | mapped | R `BulkStatementCallSiteRuleTests.The_Ledger_module_has_exactly_the_two_row_lock_ExecuteUpdate_sites_and_the_one_purge_ExecuteDelete_site`; R `LedgerLockRuleTests.ExpiredTransactionPurge_RunAsync_is_referenced_by_exactly_the_nine_handlers_and_by_no_query_endpoint_or_other_type`, `Each_handler_takes_the_account_lock_before_it_purges_saves_appends_or_runs_the_balance_guard`; UNDO `A_refused_write_rolls_its_purge_back_and_a_read_or_a_write_to_another_account_purges_nothing` |
+| M413-02 (c) DELETE only on accounts and transactions; 42501 elsewhere, before and after a second RunAsync | mapped | M `LedgerRoleIntegrationTests.Decisya_ledger_holds_exactly_SELECT_INSERT_UPDATE_on_four_tables_and_DELETE_on_accounts_and_transactions_only_and_the_same_after_a_second_RunAsync`, `Decisya_ledger_can_delete_from_the_accounts_and_transactions_tables_and_from_no_other_ledger_or_audit_table`; M `MigrationRunnerTableGrantTests.The_ledger_role_holds_exactly_two_per_table_grants_DELETE_on_the_accounts_and_transactions_tables`, `The_ledger_role_holds_no_DELETE_on_the_payees_or_account_books_tables` |
+| M413-02 (d) boundary at `now == undo_until` | mapped | UNDO `The_undo_edge`, `The_deadline_is_inclusive_at_the_extended_deadline_too`; `LedgerTransactionDomainTests.A_deletion_is_pending_until_its_deadline_and_the_deadline_itself_is_too_late` |
+| M413-02 (e) pending and expired rows invisible in every read | mapped | A `A_deleted_transaction_pending_or_expired_is_never_listed_or_counted`, `From_the_final_deadline_the_transaction_is_invisible_and_out_of_every_balance`; UNDO `A_pending_and_an_expired_row_are_in_no_holds_a_transaction_result` |
+| M413-03 (a) lock order ascending ordinal; Guid.CompareTo disagrees | mapped | R `LedgerLockRuleTests.The_ordinal_text_order_of_a_uuid_equals_its_big_endian_byte_order_which_is_Postgres_uuid_order`, `The_little_endian_byte_order_of_ToByteArray_is_not_Postgres_uuid_order_so_it_must_not_be_the_comparison`; `A_move_takes_both_accounts_through_TakeInOrderAsync_and_no_other_type_does` |
+| M413-03 (b) reload after the lock; account changed gives `transaction_changed` | mapped | BAL `A_stale_version_is_refused`; A `A_stale_version_is_refused`; R `LedgerLockRuleTests.Each_handler_takes_the_account_lock_before_it_purges_saves_appends_or_runs_the_balance_guard` |
+| M413-03 (c) 20 rounds, 0 40P01, 0 5xx, payee race | mapped | PAR (all six) |
+| M413-03 (d) register page, balanceAfter and balance in one statement, 0 torn pages | mapped | PAR `The_same_with_reads_in_between`; A `Each_line_carries_the_balance_after_it_and_the_page_carries_the_current_balance` |
+| M413-04 (a) `IsLedgerAction` and the writer matrix, catalog check constraints | mapped | `AuditModelAndRegistrationTests.The_action_and_outcome_check_constraints_allow_only_the_closed_sets`; `AuditWriterTests` ledger-record cases; `LedgerAuditTests` (account family) |
+| M413-04 (b) one record per successful write, none for refusals, reads, purge; failure rolls back | mapped | AUD `One_audit_record_per_successful_write_in_the_same_transaction`, `Refusals_write_no_audit_record`, `Reads_and_the_list_write_no_audit_record_and_purge_nothing`, `The_purge_writes_no_audit_record`, `A_failure_leaves_the_write_undone_and_no_audit_record` |
+| M413-04 (c) rollback wording in the Audit migration and `deploy/sql/audit` | **not mapped to a test in this gate**: wording is a document check; G6 verifies it from the diff (manual) | manual |
+| M413-04 (d) `IncludeErrorDetail` off; canaries in no log, span, metric, problem body | mapped | `LedgerDbContextOptionsTests` (all six); A `The_payee_the_note_the_amount_the_date_and_the_person_id_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body` (16-way race and forced check violation); `LedgerPersonalDataTests`; `tests/Decisya.ArchitectureTests/NoSensitiveEfSwitchesTests` |
+| M413-04 (e) creator and editor from the caller only; wire values; deleted rows keep the actors | mapped | see R-P22 rows above |
+| M413-05 (a) validation order and limits before any query | mapped | A `Invalid_input_is_refused_with_a_generic_validation_error_for_an_add_and_for_an_edit`, `A_body_over_8_KiB_with_no_Content_Length_is_refused_and_nothing_is_stored`; `TransactionLimitsTests`, `PayeeNameTests`, `TransactionNoteTests` |
+| M413-05 (b) page size and `Decisya-Confirm` exact values | mapped | A `A_page_size_other_than_10_50_or_100_is_refused`, `A_delete_without_confirmation_of_intent_is_refused` |
+| M413-05 (c) cursor cannot raise a 500 | mapped | A `A_bad_cursor_is_refused_and_never_a_500`; `TransactionCursorTests.A_tick_count_that_overflows_or_leaves_the_instant_range_is_invalid_and_does_not_throw`, `An_out_of_range_or_unrepresentable_date_is_invalid`, `An_oversized_cursor_is_invalid_and_is_refused_before_it_is_decoded` |
+| M413-05 (d) the cursor carries no amount, payee, note or person id | mapped | `TransactionCursorTests.A_hand_built_cursor_of_the_exact_issued_form_is_only_ever_a_position`, `A_cursor_the_server_issued_parses_back_to_the_same_position` |
+| M413-05 (e) the extension cap fails closed | mapped | `LedgerUndoOptionsTests`; `UndoExtensionLimitTests`; A `A_bad_extension_limit_stops_the_server_from_starting`, `A_bad_extension_limit_value_is_quoted_in_no_exception_and_no_log_record`; `LedgerModelTests.The_undo_extensions_check_builds_its_upper_bound_from_the_hard_bound` |
+
+### Test hygiene
+
+- The Integration guard test for the Ledger project is `IntegrationCategoryTraitGuardTests.Every_class_that_takes_the_Postgres_fixture_carries_the_Integration_category_trait` (L) and for the Api project the same-named class in `tests/Decisya.Api.Tests/Architecture/`.
+- The tests that start something which must fail (a bad `Ledger:UndoMaxExtensions`) build the host directly: A `A_bad_extension_limit_stops_the_server_from_starting`.
+- No flaky test is known; none was retried.
+
+### Notes
+
+- N1 (deferred). The category part of AC-04-1 is deferred to EP-06 (Marco Q2 A). It is not passed.
+- N2 (follow-up issue, screen). The confirmation dialog, countdown and the WCAG 2.2.1 warning and extend control (AC-04-3, NFR-101 last sentence) belong to the screen follow-up.
+- N3. The scenario "An earlier-dated transaction still locks the anchor" is covered by two tests that together prove it (a history-dated row counts as a transaction; an account holding a transaction refuses correction and deletion), not by one test that sends exactly that HTTP sequence. Low.
+- G-1 (gap, Low, backlog). No test adds a transaction on a plan that lacks `ledger.transactions` and sees the refusal. The policy-level marker tests prove the requirement is attached to every endpoint. Phase backlog (#243) candidate.
+- G-2 (gap, Low, backlog; S413-01 is a SHOULD). No test moves the clock across the deadline while an undo waits on the account lock (G3 S413-01 case). The handlers are checked structurally (`LedgerLockRuleTests`), not by this timing case. Phase backlog (#243) candidate.
+- G-3. NFR-100 has no test (informational until a CI baseline exists, Marco 2026-12-12).
+- M413-04 (c) (rollback wording) and the retention residual are document checks for G6 and G7, not tests.
+- No test was added or changed by this gate.
+
+<!-- gate: G5 | verdict: PASS-WITH-NOTES | issue: #413 -->
