@@ -53,7 +53,8 @@ public sealed class PostgresFixture : IAsyncDisposable
         // Same reasoning as CreateDatabaseAsync below: Decisya.TestInfrastructure sits outside
         // Decisya.ArchitectureTests' scope, and databaseName is generated above, never caller
         // input, so the raw-SQL DDL below is safe.
-        var adminOptions = new DbContextOptionsBuilder().UseNpgsql(adminConnectionString).Options;
+        // Unpooled: the one-off CREATE DATABASE must not leave idle connections in the shared container (53300).
+        var adminOptions = new DbContextOptionsBuilder().UseNpgsql($"{adminConnectionString};Pooling=false").Options;
         await using (var admin = new DbContext(adminOptions))
         {
 #pragma warning disable EF1002

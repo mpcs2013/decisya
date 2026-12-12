@@ -1,8 +1,8 @@
 using Decisya.Modules.Ledger.Application;
+using Decisya.Modules.Ledger.Domain;
 using Decisya.Modules.Ledger.Tests.TestSupport;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
-using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using static Decisya.Modules.Ledger.Tests.TestSupport.LedgerHarness;
 
@@ -131,10 +131,11 @@ public sealed class LedgerAccountScenarioTests(PostgresFixture pg)
             (await plain.GetAccountAsync(Space, id, ct))!.Balance.AmountMinor.Should().Be(100000);
         }
 
-        // Transactions of -2500 and +10000 through the EP-04 seam: 100000 - 2500 + 10000 = 107500.
-        await using var withTransactions = await CreateAsync(
-            pg, ct, services => services.AddScoped<IAccountActivity, NetActivity>());
+        // Two real transactions of -2500 and +10000 (issue #413 replaced the EP-04 seam): 100000 - 2500 + 10000 = 107500.
+        await using var withTransactions = await CreateAsync(pg, ct);
         var accountId = (await withTransactions.CreateAccountAsync(Space, ct, "Active", "EUR", 100000)).AccountId!.Value;
+        await withTransactions.AddOkAsync(Space, new TxInput(accountId, new LocalDate(2026, 11, 10), 2500, TransactionDirection.Spending), ct);
+        await withTransactions.AddOkAsync(Space, new TxInput(accountId, new LocalDate(2026, 11, 11), 10000, TransactionDirection.Income), ct);
 
         var read = (await withTransactions.GetAccountAsync(Space, accountId, ct))!;
         read.Balance.AmountMinor.Should().Be(107500);
@@ -204,8 +205,9 @@ public sealed class LedgerAccountScenarioTests(PostgresFixture pg)
     public async Task The_currency_cannot_change_once_the_account_holds_a_transaction()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await CreateAsync(pg, ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await CreateAsync(pg, ct);
         var id = (await h.CreateAccountAsync(Space, ct, "Everyday", "EUR", 125000)).AccountId!.Value;
+        await h.AddOkAsync(Space, new TxInput(id, new LocalDate(2026, 11, 10), 100, TransactionDirection.Spending), ct);
         var auditBefore = (await h.AuditRowsOfAsync(Space, ct)).Count;
 
         var changed = await h.ChangeCurrencyAsync(Space, id, "USD", 100, ct);
@@ -220,25 +222,14 @@ public sealed class LedgerAccountScenarioTests(PostgresFixture pg)
     public async Task A_rename_of_a_locked_account_is_still_allowed()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await CreateAsync(pg, ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await CreateAsync(pg, ct);
         var id = (await h.CreateAccountAsync(Space, ct, "Everyday", "EUR", 125000)).AccountId!.Value;
+        await h.AddOkAsync(Space, new TxInput(id, new LocalDate(2026, 11, 10), 100, TransactionDirection.Spending), ct);
 
         var renamed = await h.RenameAccountAsync(Space, id, "Renamed", ct);
 
         renamed.Outcome.Should().Be(LedgerOutcome.Succeeded);
         renamed.Account!.Name.Should().Be("Renamed");
         renamed.Account.Currency.Should().Be("EUR");
-    }
-
-    /// <summary>The EP-04 stand-in: every account holds transactions of -2500 and +10000 minor units (net 7500).</summary>
-    private sealed class NetActivity : IAccountActivity
-    {
-        public Task<IReadOnlyDictionary<Guid, AccountActivitySummary>> SummarizeAsync(
-            IReadOnlyCollection<Guid> accountIds, Instant now, CancellationToken cancellationToken)
-        {
-            IReadOnlyDictionary<Guid, AccountActivitySummary> summaries =
-                accountIds.ToDictionary(id => id, _ => new AccountActivitySummary(-2500 + 10000, false));
-            return Task.FromResult(summaries);
-        }
     }
 }

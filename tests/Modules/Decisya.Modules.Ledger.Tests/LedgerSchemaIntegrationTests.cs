@@ -176,7 +176,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         {
             (await h.QueryAsOwnerAsync(
                 $"SELECT array_length(conkey, 1)::text || '/' || confdeltype::text || '/' || confupdtype::text FROM pg_constraint WHERE conname = '{name}'", ct))
-                .Should().Equal("2/a/a", name);
+                .Should().ContainSingle(name).Which.Should().Be("2/a/a", name);
         }
 
         // The pending-deletion index is partial; the register's order index is not (the account key check uses it).

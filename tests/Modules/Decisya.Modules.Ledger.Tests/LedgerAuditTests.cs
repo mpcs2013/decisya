@@ -243,14 +243,17 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
     public async Task A_currency_change_on_an_account_that_holds_a_transaction_is_refused_and_writes_no_audit_record()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await CreateAsync(pg, ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await CreateAsync(pg, ct);
         var accountId = (await h.CreateAccountAsync(TenantA, ct, "Locked", "EUR", 500)).AccountId!.Value;
+
+        // A real transaction (issue #413) replaces the EP-04 seam: the account now holds one.
+        await h.AddOkAsync(TenantA, new TxInput(accountId, OpeningDate.PlusDays(5), 100), ct);
         var before = await h.AccountsOfAsync(TenantA, ct);
 
         (await h.ChangeCurrencyAsync(TenantA, accountId, "JPY", 700, ct)).Outcome.Should().Be(LedgerOutcome.CurrencyLocked);
 
         (await h.AccountsOfAsync(TenantA, ct)).Should().BeEquivalentTo(before);
-        (await h.AuditRowsOfAsync(TenantA, ct)).Should().ContainSingle("only the create");
+        (await h.AuditRowsOfAsync(TenantA, ct)).Should().HaveCount(2, "only the account create and the transaction add");
     }
 
     // ---- G3 M341-03 (b): the three database checks refuse a malformed row inserted with raw SQL ----

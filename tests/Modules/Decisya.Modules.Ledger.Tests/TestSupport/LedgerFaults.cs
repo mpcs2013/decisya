@@ -1,10 +1,8 @@
 using System.Data.Common;
 using Decisya.Modules.Audit.Contracts;
-using Decisya.Modules.Ledger.Application;
 using Decisya.Modules.Ledger.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using NodaTime;
 
 namespace Decisya.Modules.Ledger.Tests.TestSupport;
 
@@ -31,10 +29,6 @@ internal static class LedgerFaults
     public static Action<IServiceCollection> Intercept(params IInterceptor[] interceptors) => services =>
         services.AddDbContext<LedgerDbContext>(options => options.AddInterceptors(interceptors));
 
-    /// <summary>Replaces the activity seam: every account then holds a transaction (the currency is locked, A3).</summary>
-    public static Action<IServiceCollection> AccountsHoldATransaction() => services =>
-        services.AddScoped<IAccountActivity, HoldingActivity>();
-
     public static Action<IServiceCollection> All(params Action<IServiceCollection>[] configurations) => services =>
     {
         foreach (var configuration in configurations)
@@ -42,18 +36,6 @@ internal static class LedgerFaults
             configuration(services);
         }
     };
-}
-
-/// <summary>The EP-04 stand-in for G1 Story 5's "holds one transaction": every given account holds one.</summary>
-internal sealed class HoldingActivity : IAccountActivity
-{
-    public Task<IReadOnlyDictionary<Guid, AccountActivitySummary>> SummarizeAsync(
-        IReadOnlyCollection<Guid> accountIds, Instant now, CancellationToken cancellationToken)
-    {
-        IReadOnlyDictionary<Guid, AccountActivitySummary> summaries =
-            accountIds.ToDictionary(id => id, _ => new AccountActivitySummary(0, true));
-        return Task.FromResult(summaries);
-    }
 }
 
 /// <summary>Runs the real append, then throws: "something fails after the audit append succeeded".</summary>

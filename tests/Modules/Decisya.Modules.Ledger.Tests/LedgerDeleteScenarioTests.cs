@@ -136,8 +136,11 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
     public async Task An_account_that_holds_a_transaction_cannot_be_deleted_here_even_when_it_is_the_last_one()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await StartAsync(ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await StartAsync(ct);
         var only = await SeedAsync(h, Space, "Active", ct);
+
+        // A real transaction (issue #413) replaces the EP-04 seam: the account now holds one.
+        await h.AddOkAsync(Space, new TxInput(only, new LocalDate(2026, 11, 20), 100), ct);
         var auditBefore = (await h.AuditRowsOfAsync(Space, ct)).Count;
         var bookBefore = (await h.BooksOfAsync(Space, ct)).Single();
 

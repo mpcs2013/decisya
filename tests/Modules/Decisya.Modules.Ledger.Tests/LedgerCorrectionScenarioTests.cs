@@ -22,12 +22,19 @@ public sealed class LedgerCorrectionScenarioTests(PostgresFixture pg)
     private static readonly TenantId Space = TenantId.From(Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7"));
     private static readonly LocalDate Opened = new(2026, 12, 1);
 
-    private async Task<(LedgerHarness Harness, Guid Id)> SeedAsync(CancellationToken ct, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? configure = null)
+    private async Task<(LedgerHarness Harness, Guid Id)> SeedAsync(
+        CancellationToken ct, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? configure = null, bool withTransaction = false)
     {
         var h = await CreateAsync(pg, ct, configure);
         h.Clock.Reset(Instant.FromUtc(2026, 12, 7, 12, 0));
         var created = await h.CreateDatedAccountAsync(Space, Opened, 125000, ct);
         created.Outcome.Should().Be(LedgerOutcome.Succeeded);
+        if (withTransaction)
+        {
+            // A real transaction (issue #413) replaces the EP-04 seam: the account holds one, so its anchor is locked.
+            await h.AddOkAsync(Space, new TxInput(created.AccountId!.Value, Opened.PlusDays(2), 100), ct);
+        }
+
         return (h, created.AccountId!.Value);
     }
 
@@ -167,7 +174,7 @@ public sealed class LedgerCorrectionScenarioTests(PostgresFixture pg)
     public async Task An_account_that_holds_a_transaction_cannot_be_corrected_here()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (h, id) = await SeedAsync(ct, LedgerFaults.AccountsHoldATransaction());
+        var (h, id) = await SeedAsync(ct, withTransaction: true);
         await using var _ = h;
         var auditBefore = (await h.AuditRowsOfAsync(Space, ct)).Count;
 
@@ -184,7 +191,7 @@ public sealed class LedgerCorrectionScenarioTests(PostgresFixture pg)
     public async Task The_refusals_follow_the_order_of_the_architecture_note()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (h, id) = await SeedAsync(ct, LedgerFaults.AccountsHoldATransaction());
+        var (h, id) = await SeedAsync(ct, withTransaction: true);
         await using var _ = h;
 
         // currency mismatch comes before the date limit, which comes before "has transactions", which comes before "unchanged".

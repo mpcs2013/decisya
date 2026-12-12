@@ -22,6 +22,7 @@ namespace Decisya.Modules.Ledger.Tests;
 /// and shows a create does not complete, then sees the account the holder committed.
 /// </remarks>
 [Trait("Category", "Integration")]
+[Collection(LedgerConnectionHeavyCollectionDefinition.Name)]
 public sealed class LedgerAccountLimitRaceTests(PostgresFixture pg)
 {
     private const int ParallelCreates = 16;
