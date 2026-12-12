@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Decisya.SharedKernel.Identity;
 
 namespace Decisya.Modules.Ledger.Endpoints;
 
@@ -30,6 +31,9 @@ internal static class LedgerJson
             MaxDepth = 4,
             RespectRequiredConstructorParameters = true,
             RespectNullableAnnotations = true,
+
+            // ADR-0028 decision 1 (rule R-P12): a PersonId never crosses the HTTP boundary.
+            Converters = { new PersonIdRefusingJsonConverter() },
         };
     }
 }

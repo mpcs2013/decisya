@@ -28,6 +28,10 @@ public class LedgerApiAntiforgeryTests
         { "POST", "/api/ledger/accounts", "{\"name\":\"Everyday\",\"currency\":\"EUR\"}" },
         { "PUT", $"/api/ledger/accounts/{AccountId}/name", "{\"name\":\"Household\"}" },
         { "PUT", $"/api/ledger/accounts/{AccountId}/currency", "{\"currency\":\"JPY\",\"openingBalance\":null,\"openingDate\":null}" },
+
+        // Issue #393 (G3 M393-01 (e)): the correction and the first DELETE verb on /api.
+        { "PUT", $"/api/ledger/accounts/{AccountId}/opening-balance", "{\"openingBalance\":null,\"openingDate\":null}" },
+        { "DELETE", $"/api/ledger/accounts/{AccountId}", string.Empty },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>

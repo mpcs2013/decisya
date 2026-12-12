@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Ostium.Authentication.Jwt.Testing;
 
@@ -112,11 +113,21 @@ public class ApiJwtOptionsTests : IDisposable
     /// double must be a real <c>BaseConfigurationManager</c> (<see cref="UnreachableConfigurationManager"/>):
     /// the handler only catches the fetch failure (IDX10261) and returns a bare 401 for one.
     /// </summary>
+    /// <remarks>
+    /// #374 (G3 M-2, T374-12): the outage is also named. Ostium.Authentication.Jwt 0.6.0 (#152) README, "What the block
+    /// fixes": "<c>key_source_unavailable</c> means the discovery document or the signing keys could not be fetched
+    /// (unreachable, a TLS failure, a redirect that is refused, or a document with no usable key)". The key source goes
+    /// in through <c>Configure</c> (<c>frameworkKeySource</c>) so the block's wrapper is in the path; that the record
+    /// carries this reason is the proof of it (a stripped wrapper would log <c>bad_signature</c>).
+    /// </remarks>
     [Fact]
     public async Task Metadata_unavailable_gives_a_bare_401_with_no_detail_leaked()
     {
+        var provider = new CapturingLoggerProvider();
         await using var factory = ApiTestFactory.Create(
-            _issuer, configurationManager: UnreachableConfigurationManager.Create());
+            _issuer,
+            frameworkKeySource: UnreachableConfigurationManager.Create(),
+            configureLogging: logging => logging.AddProvider(provider));
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/whoami");
         request.Headers.Authorization = new AuthenticationHeaderValue(
@@ -131,6 +142,16 @@ public class ApiJwtOptionsTests : IDisposable
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.Should().BeEmpty();
         body.Should().NotContain(DecisyaTestTokens.Issuer);
+
+        var events = provider.Records.Where(r => r.EventName == "auth.token.rejected").ToList();
+        events.Should().ContainSingle();
+        events[0].StateText.Should().Contain("Reason=key_source_unavailable");
+        events[0].Contains(DecisyaTestTokens.Issuer).Should().BeFalse("no issuer in the record");
+        events[0].Contains("127.0.0.1").Should().BeFalse("no metadata address in the record");
+        events[0].Contains("localhost").Should().BeFalse("no metadata address in the record");
+        events[0].Contains("/.well-known/").Should().BeFalse("no metadata address in the record");
+        events[0].Contains("IDX").Should().BeFalse("no exception text in the record");
+        events[0].ExceptionText.Should().BeNull("no exception in the record");
     }
 
     public static IEnumerable<object?[]> InvalidOutsideDevelopmentCases()

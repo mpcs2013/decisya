@@ -4,6 +4,7 @@ using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using NodaTime;
 
 namespace Decisya.Modules.Ledger.Application;
 
@@ -13,7 +14,7 @@ namespace Decisya.Modules.Ledger.Application;
 /// balance and the lock fact come from <see cref="IAccountActivity"/>, called once per read.
 /// </summary>
 internal sealed class AccountQueries(
-    LedgerDbContext db, IAccountActivity activity, ICurrentTenant tenant, ILogger<AccountQueries> logger)
+    LedgerDbContext db, IAccountActivity activity, ICurrentTenant tenant, IClock clock, ILogger<AccountQueries> logger)
 {
     public async Task<AccountListResponse> ListAsync(CancellationToken cancellationToken)
     {
@@ -21,6 +22,8 @@ internal sealed class AccountQueries(
 
         try
         {
+            var today = LedgerToday.From(clock.GetCurrentInstant());
+
             var accounts = await db.Accounts
                 .AsNoTracking()
                 .OrderBy(a => a.CreatedAt)
@@ -35,7 +38,7 @@ internal sealed class AccountQueries(
             var dtos = new List<AccountDto>(accounts.Count);
             foreach (var account in accounts)
             {
-                dtos.Add(AccountMapper.ToDto(account, summaries.GetValueOrDefault(account.Id)));
+                dtos.Add(AccountMapper.ToDto(account, summaries.GetValueOrDefault(account.Id), today));
             }
 
             LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
@@ -58,6 +61,8 @@ internal sealed class AccountQueries(
 
         try
         {
+            var today = LedgerToday.From(clock.GetCurrentInstant());
+
             var account = await db.Accounts
                 .AsNoTracking()
                 .SingleOrDefaultAsync(a => a.Id == accountId, cancellationToken)
@@ -78,7 +83,7 @@ internal sealed class AccountQueries(
             LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
             LedgerTelemetry.Record(LedgerTelemetry.OperationGet, LedgerTelemetry.ResultOk, LedgerTelemetry.ReasonNone);
 
-            return AccountMapper.ToDto(account, summaries.GetValueOrDefault(account.Id));
+            return AccountMapper.ToDto(account, summaries.GetValueOrDefault(account.Id), today);
         }
         catch (Exception)
         {

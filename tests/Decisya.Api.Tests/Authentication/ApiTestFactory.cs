@@ -1,10 +1,13 @@
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.ServiceDefaults.Logging;
+using Decisya.TestInfrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -53,15 +56,38 @@ internal static class ApiTestFactory
     internal const string PlaceholderLedgerConnectionString =
         "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder";
 
+    // #401 (G2 "Test hosts"): Program.cs also reads ConnectionStrings:identity_ops eagerly; same UseSetting reason.
+    // Every host built here replaces IPersonResolver with the in-memory double, so no request needs the database.
+    internal const string PlaceholderIdentityOpsConnectionStringKey = "ConnectionStrings:identity_ops";
+
+    internal const string PlaceholderIdentityOpsConnectionString =
+        "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder";
+
+    /// <summary>Replaces <see cref="IPersonResolver"/> with one shared <see cref="InMemoryPersonResolver"/> (S401-02).</summary>
+    internal static void UseInMemoryPersonResolver(IServiceCollection services)
+    {
+        services.RemoveAll<IPersonResolver>();
+        services.AddSingleton<IPersonResolver, InMemoryPersonResolver>();
+    }
+
     internal static WebApplicationFactory<Program> Create(
         TestTokenIssuer issuer,
         string environmentName = "Development",
-        IConfigurationManager<OpenIdConnectConfiguration>? configurationManager = null,
+        Ostium.Authentication.Jwt.Testing.StaticConfigurationManager<OpenIdConnectConfiguration>? configurationManager = null,
         Action<IServiceCollection>? configureServices = null,
         IEnumerable<KeyValuePair<string, string?>>? extraConfiguration = null,
         string? testEndpointsCanary = null,
-        Action<ILoggingBuilder>? configureLogging = null) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        Action<ILoggingBuilder>? configureLogging = null,
+        IConfigurationManager<OpenIdConnectConfiguration>? frameworkKeySource = null)
+    {
+        if (configurationManager is not null && frameworkKeySource is not null)
+        {
+            throw new ArgumentException(
+                "configurationManager and frameworkKeySource are mutually exclusive; pass only one.",
+                nameof(configurationManager));
+        }
+
+        return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment(environmentName);
 
@@ -105,6 +131,7 @@ internal static class ApiTestFactory
             builder.UseSetting(PlaceholderTenancyConnectionStringKey, tenancyConnectionString);
             builder.UseSetting(PlaceholderEntitlementsConnectionStringKey, entitlementsConnectionString);
             builder.UseSetting(PlaceholderLedgerConnectionStringKey, ledgerConnectionString);
+            builder.UseSetting(PlaceholderIdentityOpsConnectionStringKey, PlaceholderIdentityOpsConnectionString);
 
             if (configureLogging is not null)
             {
@@ -141,11 +168,31 @@ internal static class ApiTestFactory
 
             builder.ConfigureTestServices(services =>
             {
-                var manager = configurationManager ?? BuildDefaultConfigurationManager(issuer);
+                UseInMemoryPersonResolver(services);
 
-                services.PostConfigure<JwtBearerOptions>(
-                    JwtBearerDefaults.AuthenticationScheme,
-                    options => options.ConfigurationManager = manager);
+                if (frameworkKeySource is not null)
+                {
+                    // #374 (G3 M-2): the one seam that keeps Ostium's key-source wrapper in the path. Ostium.Authentication.Jwt
+                    // 0.6.x README ("The Bearer scheme is locked"): a ConfigurationManager<OpenIdConnectConfiguration> set in
+                    // Configure (not PostConfigure) is wrapped by the block so a key-source failure is named
+                    // key_source_unavailable. Only for a manager of exactly that type, such as the one the outage rows use.
+                    services.Configure<JwtBearerOptions>(
+                        JwtBearerDefaults.AuthenticationScheme,
+                        options => options.ConfigurationManager = frameworkKeySource);
+                }
+                else
+                {
+                    // Static keys are set by PostConfigure and are not wrapped (Jwt README, "What the block fixes", Limits: a
+                    // replaced or static manager "has no wrapper"). The wrapper only names key-fetch failures and changes no
+                    // validation, and a static manager never fetches, so this host's validation is the production composition's.
+                    // The wrapper itself is proven by the outage rows (the frameworkKeySource branch above).
+                    // M-2 accepted on this basis by Marco, 2026-12-03 (#374).
+                    var manager = configurationManager ?? BuildDefaultConfigurationManager(issuer);
+
+                    services.PostConfigure<JwtBearerOptions>(
+                        JwtBearerDefaults.AuthenticationScheme,
+                        options => options.ConfigurationManager = manager);
+                }
 
                 if (testEndpointsCanary is not null)
                 {
@@ -155,6 +202,7 @@ internal static class ApiTestFactory
                 configureServices?.Invoke(services);
             });
         });
+    }
 
     private static Ostium.Authentication.Jwt.Testing.StaticConfigurationManager<OpenIdConnectConfiguration> BuildDefaultConfigurationManager(TestTokenIssuer issuer)
     {

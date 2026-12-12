@@ -6,7 +6,7 @@ namespace Decisya.ArchitectureTests;
 
 /// <summary>
 /// G6-341-05 (c), G3 M341-02 (c), T341-02: the Ledger module has exactly one <c>ExecuteUpdate(Async)</c> call site
-/// (the book-row lock in <c>CreateAccountHandler.LockBookAsync</c>) and no <c>ExecuteDelete(Async)</c>. The rule's
+/// (the book-row lock in <c>AccountBookLock.TakeAsync</c>) and no <c>ExecuteDelete(Async)</c>. The rule's
 /// own detection is proven with the fixtures in <c>Fixtures/TenancyViolations/BulkStatements</c> (red) and
 /// <c>Fixtures/TenancyCompliant/BulkStatements</c> (green).
 /// </summary>
@@ -57,7 +57,7 @@ public class BulkStatementCallSiteRuleTests
     [Fact]
     public void A_moved_site_fails_the_rule_even_when_it_is_the_only_one()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn(Green, "Decisya.Modules.Ledger.Application.CreateAccountHandler.LockBookAsync", typeof(OneUpdateSite).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(Green, "Decisya.Modules.Ledger.Application.AccountBookLock.TakeAsync", typeof(OneUpdateSite).Assembly);
 
         outcome.UpdateSites.Should().Equal($"{Green}.{nameof(OneUpdateSite)}.{nameof(OneUpdateSite.LockAsync)}");
         outcome.IsSuccessful.Should().BeFalse("the one site is not the permitted one");

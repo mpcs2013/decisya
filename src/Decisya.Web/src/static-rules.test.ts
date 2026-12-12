@@ -177,6 +177,113 @@ describe('S-d: no environment files and no build-time variables', () => {
   });
 });
 
+// R-W13 (#342 D8): every colour, spacing and font size outside :root goes through a custom
+// property, so a later design pass restyles without touching a component's rules. Outside the
+// scope on purpose: min-height (target size), outline widths and positioning offsets.
+describe('R-W13: the stylesheet uses its custom properties', () => {
+  const css = readFileSync(join(webRoot, 'src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const blocks = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+    selector: (match[1] ?? '').trim(),
+    body: match[2] ?? '',
+  }));
+  const rootBlock = blocks.find((block) => block.selector === ':root');
+  const declarations = blocks
+    .filter((block) => block !== rootBlock)
+    .flatMap((block) =>
+      block.body
+        .split(';')
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .map((part) => {
+          const colon = part.indexOf(':');
+          return {
+            selector: block.selector,
+            property: part.slice(0, colon).trim().toLowerCase(),
+            value: part.slice(colon + 1).trim(),
+          };
+        }),
+    );
+
+  const namedColours = new Set([
+    'black', 'white', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink', 'brown', 'gray',
+    'grey', 'silver', 'gold', 'navy', 'teal', 'maroon', 'olive', 'lime', 'aqua', 'cyan', 'magenta',
+    'fuchsia', 'indigo', 'violet', 'coral', 'crimson', 'salmon', 'tomato', 'khaki', 'ivory', 'beige',
+    'lavender', 'turquoise', 'tan', 'plum', 'orchid', 'azure', 'snow', 'linen', 'wheat', 'gainsboro',
+  ]);
+  const colourProperty = /^(color|background(-color)?|border(-[a-z]+)*|outline(-[a-z]+)*|fill|stroke|box-shadow|text-decoration(-color)?)$/;
+  const spacingProperty = /^(margin|padding|gap|row-gap|column-gap|font-size)(-[a-z]+)?$/;
+
+  function withoutVars(value: string): string {
+    return value.replace(/var\([^)]*\)/g, ' ');
+  }
+
+  function colourOffence(property: string, value: string): boolean {
+    const bare = withoutVars(value);
+    if (/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\bhwb\(|\blab\(|\boklch\(/.test(bare)) {
+      return true;
+    }
+    return (
+      colourProperty.test(property) &&
+      bare.split(/[\s,]+/).some((token) => namedColours.has(token.toLowerCase()))
+    );
+  }
+
+  function spacingOffence(property: string, value: string): boolean {
+    if (!spacingProperty.test(property)) {
+      return false;
+    }
+    return withoutVars(value)
+      .split(/\s+/)
+      .filter((token) => token !== '')
+      .some((token) => !['0', 'auto', 'inherit'].includes(token));
+  }
+
+  it('reads the :root block and a non-vacuous set of declarations', () => {
+    expect(rootBlock).toBeDefined();
+    expect(declarations.length).toBeGreaterThan(80);
+    expect(declarations.filter((d) => spacingProperty.test(d.property)).length).toBeGreaterThan(25);
+    expect(declarations.filter((d) => colourProperty.test(d.property)).length).toBeGreaterThan(25);
+  });
+
+  it('defines the spacing, type and field tokens in :root', () => {
+    const root = rootBlock?.body ?? '';
+    for (const token of [
+      '--space-1', '--space-2', '--space-3', '--space-4', '--space-6',
+      '--font-size-small', '--font-size-large', '--field-border', '--error-text',
+    ]) {
+      expect(root, token).toContain(`${token}:`);
+    }
+  });
+
+  it('has patterns that catch a known-bad sample of each kind', () => {
+    expect(colourOffence('color', '#fff')).toBe(true);
+    expect(colourOffence('background', 'rgb(1, 2, 3)')).toBe(true);
+    expect(colourOffence('border', '1px solid red')).toBe(true);
+    expect(colourOffence('border', '1px solid var(--border)')).toBe(false);
+    expect(colourOffence('background', 'transparent')).toBe(false);
+    expect(spacingOffence('margin', '0 0 1rem')).toBe(true);
+    expect(spacingOffence('padding-left', '4px')).toBe(true);
+    expect(spacingOffence('font-size', '0.875rem')).toBe(true);
+    expect(spacingOffence('margin', '0 auto')).toBe(false);
+    expect(spacingOffence('gap', 'var(--space-2) var(--space-4)')).toBe(false);
+    expect(spacingOffence('min-height', '2.75rem')).toBe(false);
+  });
+
+  it('has no colour literal and no named colour outside :root', () => {
+    const offenders = declarations
+      .filter((d) => colourOffence(d.property, d.value))
+      .map((d) => `${d.selector} { ${d.property}: ${d.value} }`);
+    expect(offenders).toEqual([]);
+  });
+
+  it('has no length literal in margin, padding, gap or font-size outside :root', () => {
+    const offenders = declarations
+      .filter((d) => spacingOffence(d.property, d.value))
+      .map((d) => `${d.selector} { ${d.property}: ${d.value} }`);
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('M4: the Playwright config keeps credentials out of reports', () => {
   const config = readFileSync(join(webRoot, 'playwright.config.ts'), 'utf8');
 

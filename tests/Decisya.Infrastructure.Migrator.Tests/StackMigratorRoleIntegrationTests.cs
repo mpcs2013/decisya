@@ -46,6 +46,7 @@ public sealed class StackMigratorRoleIntegrationTests : IAsyncDisposable
         var tenancyPassword = NewSecret();
         var entitlementsPassword = NewSecret();
         var ledgerPassword = NewSecret();
+        var identityOpsPassword = NewSecret();
 
         _container = BuildContainer(migratorPassword);
         await StartBoundedAsync(_container, cancellationToken);
@@ -72,7 +73,7 @@ public sealed class StackMigratorRoleIntegrationTests : IAsyncDisposable
 
         // The assertion under test: the migrator's role provisioning succeeds as this role.
         var act = () => MigrationRunner.RunAsync(
-            migratorConnectionString, tenancyPassword, entitlementsPassword, ledgerPassword, cancellationToken);
+            migratorConnectionString, tenancyPassword, entitlementsPassword, ledgerPassword, identityOpsPassword, cancellationToken);
         await act.Should().NotThrowAsync(
             "MigrationRunner must provision the module roles as the stack's non-superuser CREATEROLE migrator (C-06)");
 
@@ -101,7 +102,7 @@ public sealed class StackMigratorRoleIntegrationTests : IAsyncDisposable
 
         // A re-run (the migrator runs on every start) is idempotent as the same role.
         var rerun = () => MigrationRunner.RunAsync(
-            migratorConnectionString, tenancyPassword, entitlementsPassword, ledgerPassword, cancellationToken);
+            migratorConnectionString, tenancyPassword, entitlementsPassword, ledgerPassword, identityOpsPassword, cancellationToken);
         await rerun.Should().NotThrowAsync("the stack's migrator runs on every start");
     }
 
@@ -124,7 +125,7 @@ public sealed class StackMigratorRoleIntegrationTests : IAsyncDisposable
             Timeout = 30,
         }.ConnectionString;
 
-        await MigrationRunner.RunAsync(migratorConnectionString, NewSecret(), NewSecret(), NewSecret(), cancellationToken);
+        await MigrationRunner.RunAsync(migratorConnectionString, NewSecret(), NewSecret(), NewSecret(), NewSecret(), cancellationToken);
 
         await using var connection = new NpgsqlConnection(migratorConnectionString);
         await connection.OpenAsync(cancellationToken);
@@ -195,7 +196,7 @@ public sealed class StackMigratorRoleIntegrationTests : IAsyncDisposable
         }.ConnectionString;
 
         var act = () => MigrationRunner.RunAsync(
-            migratorConnectionString, tenancyPassword, entitlementsPassword, NewSecret(), cancellationToken);
+            migratorConnectionString, tenancyPassword, entitlementsPassword, NewSecret(), NewSecret(), cancellationToken);
 
         var thrown = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
         thrown.Message.Should().Contain(role).And.Contain("CREATEDB");

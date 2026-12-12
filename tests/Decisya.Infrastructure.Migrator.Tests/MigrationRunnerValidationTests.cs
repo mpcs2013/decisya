@@ -17,7 +17,7 @@ public class MigrationRunnerValidationTests
     [InlineData("   ")]
     public async Task RunAsync_throws_naming_only_the_connection_string_key_when_it_is_missing(string? ownerConnectionString)
     {
-        var act = () => MigrationRunner.RunAsync(ownerConnectionString, ValidPassword, ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync(ownerConnectionString, ValidPassword, ValidPassword, ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
 
         var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
         assertion.Which.Message.Should().Contain("ConnectionStrings:decisya");
@@ -39,7 +39,7 @@ public class MigrationRunnerValidationTests
     [MemberData(nameof(InvalidPasswords))]
     public async Task RunAsync_throws_naming_only_the_password_key_never_its_value_when_the_password_is_invalid(string? password)
     {
-        var act = () => MigrationRunner.RunAsync("Host=db.invalid;Database=decisya", password, ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync("Host=db.invalid;Database=decisya", password, ValidPassword, ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
 
         var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
         assertion.Which.Message.Should().Contain("Migrator:TenancyRolePassword");
@@ -58,7 +58,7 @@ public class MigrationRunnerValidationTests
         // connection error instead of the expected InvalidOperationException.
         const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
 
-        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, "short", ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, "short", ValidPassword, ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
@@ -70,7 +70,7 @@ public class MigrationRunnerValidationTests
     {
         const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
 
-        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, password, ValidPassword, TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, password, ValidPassword, ValidPassword, TestContext.Current.CancellationToken);
 
         var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
         assertion.Which.Message.Should().Contain("Migrator:EntitlementsRolePassword");
@@ -90,7 +90,7 @@ public class MigrationRunnerValidationTests
     {
         const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
 
-        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, ValidPassword, password, TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, ValidPassword, password, ValidPassword, TestContext.Current.CancellationToken);
 
         var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
         assertion.Which.Message.Should().Contain("Migrator:LedgerRolePassword");
@@ -103,12 +103,33 @@ public class MigrationRunnerValidationTests
         }
     }
 
+    /// <summary>Issue #401, G2 "(pins)": the fourth password follows the same shape rule, on its own key, and is validated before any connection opens.</summary>
+    [Theory]
+    [MemberData(nameof(InvalidPasswords))]
+    public async Task RunAsync_throws_naming_only_the_identity_ops_password_key_never_its_value_when_that_password_is_invalid(string? password)
+    {
+        const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
+
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, ValidPassword, ValidPassword, password, TestContext.Current.CancellationToken);
+
+        var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
+        assertion.Which.Message.Should().Contain("Migrator:IdentityOpsRolePassword");
+        assertion.Which.Message.Should().NotContain("Migrator:TenancyRolePassword");
+        assertion.Which.Message.Should().NotContain("Migrator:EntitlementsRolePassword");
+        assertion.Which.Message.Should().NotContain("Migrator:LedgerRolePassword");
+
+        if (!string.IsNullOrEmpty(password))
+        {
+            assertion.Which.Message.Should().NotContain(password);
+        }
+    }
+
     [Fact]
     public async Task RunAsync_validates_the_tenancy_password_first_when_both_passwords_are_invalid()
     {
         const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
 
-        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, "short", "alsoShort", "stillShort", TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, "short", "alsoShort", "stillShort", ValidPassword, TestContext.Current.CancellationToken);
 
         var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
         assertion.Which.Message.Should().Contain("Migrator:TenancyRolePassword");
@@ -119,7 +140,7 @@ public class MigrationRunnerValidationTests
     {
         const string unreachableOwnerConnectionString = "Host=db.invalid;Database=decisya;Timeout=1";
 
-        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, "alsoShort", "stillShort", TestContext.Current.CancellationToken);
+        var act = () => MigrationRunner.RunAsync(unreachableOwnerConnectionString, ValidPassword, "alsoShort", "stillShort", ValidPassword, TestContext.Current.CancellationToken);
 
         var assertion = await act.Should().ThrowAsync<InvalidOperationException>();
         assertion.Which.Message.Should().Contain("Migrator:EntitlementsRolePassword");

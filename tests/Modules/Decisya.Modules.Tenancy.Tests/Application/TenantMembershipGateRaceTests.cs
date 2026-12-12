@@ -111,6 +111,7 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
             new TestCurrentTenant { Resolution = TenantResolution.For(t) },
             new StubCurrentCaller(userId),
             SystemClock.Instance,
+            new ReservedTenantIds([]),
             NullLogger<TenantMembershipGate>.Instance);
 
         return await gate.EnsureAsync(cancellationToken);

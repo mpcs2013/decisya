@@ -218,6 +218,8 @@ services:
         target: Migrator__EntitlementsRolePassword
       - source: Migrator__LedgerRolePassword
         target: Migrator__LedgerRolePassword
+      - source: Migrator__IdentityOpsRolePassword
+        target: Migrator__IdentityOpsRolePassword
       - source: Decisya__Observability__UserIdHashKey
         target: Decisya__Observability__UserIdHashKey
 
@@ -245,6 +247,8 @@ services:
         target: ConnectionStrings__entitlements
       - source: ConnectionStrings__ledger
         target: ConnectionStrings__ledger
+      - source: ConnectionStrings__identity_ops
+        target: ConnectionStrings__identity_ops
       - source: Decisya__Observability__UserIdHashKey
         target: Decisya__Observability__UserIdHashKey
 
@@ -349,6 +353,8 @@ secrets:
     file: ./secrets/ConnectionStrings__entitlements
   ConnectionStrings__ledger:
     file: ./secrets/ConnectionStrings__ledger
+  ConnectionStrings__identity_ops:
+    file: ./secrets/ConnectionStrings__identity_ops
   ConnectionStrings__redis:
     file: ./secrets/ConnectionStrings__redis
   Migrator__TenancyRolePassword:
@@ -357,6 +363,8 @@ secrets:
     file: ./secrets/Migrator__EntitlementsRolePassword
   Migrator__LedgerRolePassword:
     file: ./secrets/Migrator__LedgerRolePassword
+  Migrator__IdentityOpsRolePassword:
+    file: ./secrets/Migrator__IdentityOpsRolePassword
   Bff__Oidc__ClientSecret:
     file: ./secrets/Bff__Oidc__ClientSecret
   Decisya__Observability__UserIdHashKey:

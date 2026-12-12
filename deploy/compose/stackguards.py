@@ -148,12 +148,14 @@ SECRET_CONSUMERS = {
         "Migrator__TenancyRolePassword",
         "Migrator__EntitlementsRolePassword",
         "Migrator__LedgerRolePassword",
+        "Migrator__IdentityOpsRolePassword",
         "Decisya__Observability__UserIdHashKey",
     },
     "api": {
         "ConnectionStrings__tenancy",
         "ConnectionStrings__entitlements",
         "ConnectionStrings__ledger",
+        "ConnectionStrings__identity_ops",
         "Decisya__Observability__UserIdHashKey",
     },
     "bff": {

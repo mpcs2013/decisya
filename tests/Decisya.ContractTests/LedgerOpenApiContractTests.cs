@@ -41,6 +41,9 @@ public class LedgerOpenApiContractTests
             builder.UseSetting("ConnectionStrings:tenancy", "Host=db.invalid;Port=5432;Database=decisya;Username=decisya_tenancy;Password=placeholder");
             builder.UseSetting("ConnectionStrings:entitlements", "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder");
             builder.UseSetting("ConnectionStrings:ledger", "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder");
+            // #401 (G2 "Test hosts"): Program.cs reads identity_ops eagerly as well. This host sends no request, so
+            // no person is resolved and the placeholder needs no resolver double.
+            builder.UseSetting("ConnectionStrings:identity_ops", "Host=db.invalid;Database=decisya;Username=placeholder;Password=placeholder");
 
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
             {

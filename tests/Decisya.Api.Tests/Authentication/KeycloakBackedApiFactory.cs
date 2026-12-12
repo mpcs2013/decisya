@@ -1,6 +1,7 @@
 using Decisya.ServiceDefaults.Logging;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 
 namespace Decisya.Api.Tests.Authentication;
@@ -27,6 +28,10 @@ internal static class KeycloakBackedApiFactory
                 ApiTestFactory.PlaceholderEntitlementsConnectionStringKey, entitlementsConnectionString ?? ApiTestFactory.PlaceholderEntitlementsConnectionString);
             builder.UseSetting(
                 ApiTestFactory.PlaceholderLedgerConnectionStringKey, ApiTestFactory.PlaceholderLedgerConnectionString);
+            // #401 (G2 "Test hosts"): the identity_ops placeholder never connects; the in-memory resolver answers instead.
+            builder.UseSetting(
+                ApiTestFactory.PlaceholderIdentityOpsConnectionStringKey, ApiTestFactory.PlaceholderIdentityOpsConnectionString);
+            builder.ConfigureTestServices(ApiTestFactory.UseInMemoryPersonResolver);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
             [
                 new(DecisyaObservabilityOptions.UserIdHashKeyPath, Canaries.HashKey()),

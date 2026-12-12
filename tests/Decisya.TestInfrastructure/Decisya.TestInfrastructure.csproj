@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Decisya.Infrastructure.Persistence\Decisya.Infrastructure.Persistence.csproj" />
+    <!-- #401 (G2 "Test hosts"): the in-memory IPersonResolver double for the Api test hosts. -->
+    <ProjectReference Include="..\..\src\Modules\IdentityOps\Decisya.Modules.IdentityOps.Contracts\Decisya.Modules.IdentityOps.Contracts.csproj" />
   </ItemGroup>
 
   <!--

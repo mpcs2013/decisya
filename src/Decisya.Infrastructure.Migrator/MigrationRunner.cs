@@ -3,6 +3,8 @@ using Decisya.Modules.Audit;
 using Decisya.Modules.Audit.Infrastructure;
 using Decisya.Modules.Entitlements;
 using Decisya.Modules.Entitlements.Infrastructure;
+using Decisya.Modules.IdentityOps;
+using Decisya.Modules.IdentityOps.Infrastructure;
 using Decisya.Modules.Ledger;
 using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.Modules.Tenancy;
@@ -24,14 +26,28 @@ public static partial class MigrationRunner
     private const string TenancyPasswordKey = "Migrator:TenancyRolePassword";
     private const string EntitlementsPasswordKey = "Migrator:EntitlementsRolePassword";
     private const string LedgerPasswordKey = "Migrator:LedgerRolePassword";
+    private const string IdentityOpsPasswordKey = "Migrator:IdentityOpsRolePassword";
 
     private static readonly HashSet<string> AllowedTablePrivileges =
         new(["SELECT", "INSERT", "UPDATE", "DELETE"], StringComparer.Ordinal);
 
     private static readonly string[] AllTablePrivileges = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 
-    /// <summary>Ledger has no delete story (G2 D1): no <c>DELETE</c> until EP-04 adds one.</summary>
+    /// <summary>Ledger: SELECT, INSERT and UPDATE on every table; <c>DELETE</c> only where <see cref="LedgerTableGrants"/> lists it (issue #393, M393-02).</summary>
     private static readonly string[] LedgerTablePrivileges = ["SELECT", "INSERT", "UPDATE"];
+
+    /// <summary>IdentityOps: SELECT and INSERT only (issue #401, ADR-0028): a link is never updated, deleted or truncated by the API role.</summary>
+    private static readonly string[] IdentityOpsTablePrivileges = ["SELECT", "INSERT"];
+
+    /// <summary>The one per-table <c>DELETE</c> of the ledger role: the accounts table. A table added later gets none unless listed here.</summary>
+    internal static readonly TableGrant[] LedgerTableGrants = [new TableGrant(LedgerModule.AccountsTable, "DELETE")];
+
+    /// <summary>A privilege granted on one named table of the module's schema, on top of the schema-wide list.</summary>
+    internal sealed record TableGrant(string Table, string Privilege);
+
+    /// <summary>A table name is a plain lower-case identifier; no quote, upper case or schema dot can pass.</summary>
+    [GeneratedRegex(@"\A[a-z][a-z0-9_]{0,62}\z")]
+    private static partial Regex TableNameShapeRegex();
 
     /// <summary>G3 G4-21-05: validated before the password is used for anything. Never the value, only the key, appears in a failure message.</summary>
     [GeneratedRegex(@"\A[A-Za-z0-9]{32,}\z")]
@@ -51,6 +67,7 @@ public static partial class MigrationRunner
         string? tenancyRolePassword,
         string? entitlementsRolePassword,
         string? ledgerRolePassword,
+        string? identityOpsRolePassword,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ownerConnectionString))
@@ -61,6 +78,7 @@ public static partial class MigrationRunner
         ValidatePassword(tenancyRolePassword, TenancyPasswordKey);
         ValidatePassword(entitlementsRolePassword, EntitlementsPasswordKey);
         ValidatePassword(ledgerRolePassword, LedgerPasswordKey);
+        ValidatePassword(identityOpsRolePassword, IdentityOpsPasswordKey);
 
         var tenancyOptions = new DbContextOptionsBuilder<TenancyDbContext>();
         TenancyDbContextOptions.Configure(tenancyOptions, ownerConnectionString);
@@ -72,7 +90,7 @@ public static partial class MigrationRunner
 
         // Each module's grants run after that module's own migration, so ON ALL TABLES sees its tables.
         await ProvisionModuleRoleAsync(
-            ownerConnectionString, TenancyModule.DatabaseRole, TenancyModule.Schema, tenancyRolePassword!, AllTablePrivileges, cancellationToken)
+            ownerConnectionString, TenancyModule.DatabaseRole, TenancyModule.Schema, tenancyRolePassword!, AllTablePrivileges, [], cancellationToken)
             .ConfigureAwait(false);
 
         var entitlementsOptions = new DbContextOptionsBuilder<EntitlementsDbContext>();
@@ -84,7 +102,7 @@ public static partial class MigrationRunner
         }
 
         await ProvisionModuleRoleAsync(
-            ownerConnectionString, EntitlementsModule.DatabaseRole, EntitlementsModule.Schema, entitlementsRolePassword!, AllTablePrivileges, cancellationToken)
+            ownerConnectionString, EntitlementsModule.DatabaseRole, EntitlementsModule.Schema, entitlementsRolePassword!, AllTablePrivileges, [], cancellationToken)
             .ConfigureAwait(false);
 
         // Issue #341: Ledger migrates, then its role (SELECT, INSERT, UPDATE only), before Audit, whose grant
@@ -98,8 +116,29 @@ public static partial class MigrationRunner
         }
 
         await ProvisionModuleRoleAsync(
-            ownerConnectionString, LedgerModule.DatabaseRole, LedgerModule.Schema, ledgerRolePassword!, LedgerTablePrivileges, cancellationToken)
+            ownerConnectionString, LedgerModule.DatabaseRole, LedgerModule.Schema, ledgerRolePassword!, LedgerTablePrivileges, LedgerTableGrants, cancellationToken)
             .ConfigureAwait(false);
+
+        // Issue #401 (ADR-0028): IdentityOps migrates, then its role (SELECT and INSERT only), before Audit, whose
+        // grant step names decisya_identity_ops as a module role (revoke only, never a writer).
+        var identityOpsOptions = new DbContextOptionsBuilder<IdentityOpsDbContext>();
+        IdentityOpsDbContextOptions.Configure(identityOpsOptions, ownerConnectionString);
+
+        await using (var db = new IdentityOpsDbContext(identityOpsOptions.Options, new MigratorInvalidCurrentTenant()))
+        {
+            await db.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await ProvisionModuleRoleAsync(
+            ownerConnectionString, IdentityOpsModule.DatabaseRole, IdentityOpsModule.Schema, identityOpsRolePassword!, IdentityOpsTablePrivileges, [], cancellationToken)
+            .ConfigureAwait(false);
+
+        // G3 S401-04: no other module role holds anything in identity_ops, and a re-run converges to that.
+        await RevokeSchemaFromRolesAsync(
+            ownerConnectionString,
+            IdentityOpsModule.Schema,
+            [TenancyModule.DatabaseRole, EntitlementsModule.DatabaseRole, LedgerModule.DatabaseRole],
+            cancellationToken).ConfigureAwait(false);
 
         // ADR-0013: Audit has no login role of its own. Its table is created after the roles above
         // exist, and the grant step narrows every module role before it grants INSERT to the writer.
@@ -116,8 +155,38 @@ public static partial class MigrationRunner
             AuditModule.Schema,
             AuditModule.RecordsTable,
             writerRoles: [EntitlementsModule.DatabaseRole, LedgerModule.DatabaseRole],
-            moduleRoles: [TenancyModule.DatabaseRole, EntitlementsModule.DatabaseRole, LedgerModule.DatabaseRole],
+            moduleRoles: [TenancyModule.DatabaseRole, EntitlementsModule.DatabaseRole, LedgerModule.DatabaseRole, IdentityOpsModule.DatabaseRole],
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// G3 S401-04: revokes every privilege on <paramref name="schema"/>, on all its tables and on all its
+    /// sequences from each of <paramref name="roles"/>, in one transaction on the owner connection. It is the
+    /// narrowing half of the audit step's pattern, for a schema whose only reader and writer is its own role.
+    /// Every identifier is a module constant, quoted with <see cref="QuoteIdentifier"/>.
+    /// </summary>
+    private static async Task RevokeSchemaFromRolesAsync(
+        string ownerConnectionString,
+        string schema,
+        string[] roles,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new NpgsqlConnection(ownerConnectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        var quotedSchema = QuoteIdentifier(schema);
+
+        foreach (var role in roles)
+        {
+            var quotedRole = QuoteIdentifier(role);
+            await ExecuteAsync(connection, $"REVOKE ALL ON ALL TABLES IN SCHEMA {quotedSchema} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
+            await ExecuteAsync(connection, $"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {quotedSchema} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
+            await ExecuteAsync(connection, $"REVOKE ALL ON SCHEMA {quotedSchema} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static void ValidatePassword(string? password, string configurationKey)
@@ -146,11 +215,13 @@ public static partial class MigrationRunner
         string schema,
         string password,
         IReadOnlyList<string> tablePrivileges,
+        IReadOnlyList<TableGrant> tableGrants,
         CancellationToken cancellationToken)
     {
         const string migrationsHistoryTable = "__EFMigrationsHistory";
 
         ValidateTablePrivileges(tablePrivileges);
+        ValidateTableGrants(tableGrants, migrationsHistoryTable);
 
         var verifier = ScramSha256Verifier.Compute(password);
 
@@ -205,6 +276,18 @@ public static partial class MigrationRunner
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection, $"REVOKE ALL ON ALL TABLES IN SCHEMA {quotedSchema} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"GRANT {grantList} ON ALL TABLES IN SCHEMA {quotedSchema} TO {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
+
+        // M393-02: per-table grants, in the same transaction, after the schema-wide revoke and grant, so a re-run
+        // converges to exactly the schema-wide list plus these. A table added later gets none unless listed.
+        foreach (var grant in tableGrants)
+        {
+            await ExecuteAsync(
+                connection,
+                $"GRANT {grant.Privilege} ON {quotedSchema}.{QuoteIdentifier(grant.Table)} TO {quotedRole}",
+                cancellationToken,
+                transaction).ConfigureAwait(false);
+        }
+
         await ExecuteAsync(connection, $"REVOKE ALL ON {quotedHistoryTable} FROM {quotedRole}", cancellationToken, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -228,6 +311,30 @@ public static partial class MigrationRunner
             {
                 throw new ArgumentException(
                     "Table privileges must be distinct members of SELECT, INSERT, UPDATE, DELETE.", nameof(tablePrivileges));
+            }
+        }
+    }
+
+    /// <summary>
+    /// M393-02: each per-table grant is checked before any connection opens. The privilege must be a member of the
+    /// allow-list, the table a plain lower-case identifier other than the migrations history table. A failure throws
+    /// <see cref="ArgumentException"/> naming the parameter, never the value.
+    /// </summary>
+    internal static void ValidateTableGrants(IReadOnlyList<TableGrant> tableGrants, string migrationsHistoryTable)
+    {
+        ArgumentNullException.ThrowIfNull(tableGrants);
+
+        foreach (var grant in tableGrants)
+        {
+            if (grant is null
+                || grant.Privilege is null
+                || !AllowedTablePrivileges.Contains(grant.Privilege)
+                || grant.Table is null
+                || !TableNameShapeRegex().IsMatch(grant.Table)
+                || string.Equals(grant.Table, migrationsHistoryTable, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    "A table grant needs an allowed privilege and a plain lower-case table name.", nameof(tableGrants));
             }
         }
     }

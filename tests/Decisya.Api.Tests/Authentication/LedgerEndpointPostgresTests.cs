@@ -33,7 +33,7 @@ namespace Decisya.Api.Tests.Authentication;
 /// Gherkin scenario titles.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database) : IDisposable
+public sealed partial class LedgerEndpointPostgresTests(TenancyDatabaseFixture database) : IDisposable
 {
     private const string Accounts = "/api/ledger/accounts";
     private const string EuroBody = """{"name":"Everyday","currency":"EUR"}""";
@@ -176,6 +176,8 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
     [InlineData("POST", "", EuroBody, null)]
     [InlineData("PUT", "/name", """{"name":"Household"}""", null)]
     [InlineData("PUT", "/currency", """{"currency":"JPY","openingBalance":null,"openingDate":null}""", null)]
+    [InlineData("PUT", "/opening-balance", """{"openingBalance":null,"openingDate":null}""", "text/plain")]
+    [InlineData("PUT", "/opening-balance", """{"openingBalance":null,"openingDate":null}""", null)]
     public async Task A_request_that_is_not_JSON_is_refused_and_nothing_is_stored(string method, string suffix, string body, string? contentType)
     {
         await using var stack = await StartAsync();
@@ -593,6 +595,7 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
         { "POST", "", $$"""{"name":"{{OversizedName}}","currency":"EUR"}""" },
         { "PUT", "/name", $$"""{"name":"{{OversizedName}}"}""" },
         { "PUT", "/currency", $$"""{"currency":"JPY","openingBalance":null,"openingDate":null,"pad":"{{OversizedName}}"}""" },
+        { "PUT", "/opening-balance", $$"""{"openingBalance":null,"openingDate":null,"pad":"{{OversizedName}}"}""" },
     };
 
     [Theory]
@@ -661,6 +664,7 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
     [InlineData("POST", "", EuroBody)]
     [InlineData("PUT", "/name", """{"name":"Household"}""")]
     [InlineData("PUT", "/currency", """{"currency":"JPY","openingBalance":null,"openingDate":null}""")]
+    [InlineData("PUT", "/opening-balance", """{"openingBalance":null,"openingDate":null}""")]
     public async Task A_charset_other_than_utf_8_is_refused_before_the_body_is_read_and_nothing_is_stored(string method, string suffix, string body)
     {
         await using var stack = await StartAsync();
@@ -894,9 +898,13 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
         // The Ledger's metric tags are exactly the three bounded ones; no tag carries an account id, a tenant id or an amount.
         var ledgerPoints = telemetry.MetricPoints.Where(p => p.Meter == "Decisya.Ledger").ToList();
         ledgerPoints.Should().NotBeEmpty();
-        string[] operations = ["list", "get", "create", "rename", "currency_change"];
+        string[] operations = ["list", "get", "create", "rename", "currency_change", "opening_balance_correct", "delete"];
         string[] results = ["ok", "refused", "error"];
-        string[] reasons = ["none", "invalid", "forbidden", "not_found", "limit_reached", "currency_locked", "currency_unchanged"];
+        string[] reasons =
+        [
+            "none", "invalid", "forbidden", "not_found", "limit_reached", "currency_locked", "currency_unchanged",
+            "opening_date_too_far", "opening_balance_unchanged", "has_transactions",
+        ];
         foreach (var point in ledgerPoints)
         {
             point.Tags.Keys.Should().BeEquivalentTo(["decisya.ledger.operation", "result", "decisya.ledger.reason"], $"{point.Instrument}");
@@ -945,7 +953,9 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
     }
 
     private async Task<Stack> StartAsync(
-        Action<ILoggingBuilder>? configureLogging = null, Action<IServiceCollection>? configureServices = null)
+        Action<ILoggingBuilder>? configureLogging = null,
+        Action<IServiceCollection>? configureServices = null,
+        IEnumerable<KeyValuePair<string, string?>>? additionalConfiguration = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var connectionString = await database.CreateFullyMigratedDatabaseAsync(ct);
@@ -970,6 +980,7 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
                 new("ConnectionStrings:tenancy", apiConnectionString),
                 new("ConnectionStrings:entitlements", apiConnectionString),
                 new("ConnectionStrings:ledger", apiConnectionString),
+                .. additionalConfiguration ?? [],
             ],
             configureLogging: configureLogging);
         return new Stack(factory, factory.CreateClient(), _issuer, connectionString, apiConnectionString);
@@ -1009,10 +1020,16 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
         }
 
         public Task<HttpResponseMessage> SendAsync(
-            HttpMethod method, string path, string subject, string? tenant, string? body = null, string contentType = "application/json")
+            HttpMethod method,
+            string path,
+            string subject,
+            string? tenant,
+            string? body = null,
+            string contentType = "application/json",
+            IReadOnlyDictionary<string, string>? headers = null)
         {
             var token = issuer.IssueAccessToken(subject, DecisyaTestTokens.Tenant(tenant));
-            return SendWithTokenAsync(method, path, token, body, contentType);
+            return SendWithTokenAsync(method, path, token, body, contentType, headers);
         }
 
         /// <summary>Sends a body with no Content-Type header at all (a raw byte body, no media type).</summary>
@@ -1051,10 +1068,16 @@ public sealed class LedgerEndpointPostgresTests(TenancyDatabaseFixture database)
             return SendWithTokenAsync(method, path, token, body, "application/json");
         }
 
-        private async Task<HttpResponseMessage> SendWithTokenAsync(HttpMethod method, string path, string token, string? body, string contentType)
+        private async Task<HttpResponseMessage> SendWithTokenAsync(
+            HttpMethod method, string path, string token, string? body, string contentType, IReadOnlyDictionary<string, string>? headers = null)
         {
             using var request = new HttpRequestMessage(method, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            foreach (var header in headers ?? new Dictionary<string, string>())
+            {
+                request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+
             if (body is not null)
             {
                 request.Content = new StringContent(body, Encoding.UTF8, "application/json");

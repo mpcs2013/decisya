@@ -127,6 +127,15 @@ public static class LedgerOpenApi
                     }
                 }
 
+                // The days-ahead member is a nullable int32 that is always on the wire (issue #393): the generator's
+                // "integer or string" with a pattern is replaced, the AccountUsageDto.limit precedent.
+                if (Schema(schemas, "AccountDto") is { } account
+                    && Property(account, "openingDateDaysAhead") is { } daysAhead)
+                {
+                    daysAhead.Type = JsonSchemaType.Null | JsonSchemaType.Integer;
+                    daysAhead.Pattern = null;
+                }
+
                 foreach (var request in RequestSchemas)
                 {
                     if (Schema(schemas, request) is { } requestSchema)
@@ -161,6 +170,7 @@ public static class LedgerOpenApi
                             Enum = [.. ErrorCodes.Select(code => (JsonNode)JsonValue.Create(code)!)],
                         },
                         ["limit"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32" },
+                        ["maxDaysAhead"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32" },
                     },
                 };
 
@@ -255,6 +265,9 @@ public static class LedgerOpenApi
         LedgerErrorCodes.CurrencyUnchanged,
         LedgerErrorCodes.AccountLimitReached,
         LedgerErrorCodes.CurrencyLocked,
+        LedgerErrorCodes.OpeningDateTooFarAhead,
+        LedgerErrorCodes.OpeningBalanceUnchanged,
+        LedgerErrorCodes.AccountHasTransactions,
     ];
 
     private static readonly Dictionary<string, Type> RequestBodies = new(StringComparer.Ordinal)
@@ -262,19 +275,21 @@ public static class LedgerOpenApi
         ["Ledger_CreateAccount"] = typeof(CreateAccountRequest),
         ["Ledger_RenameAccount"] = typeof(RenameAccountRequest),
         ["Ledger_ChangeAccountCurrency"] = typeof(ChangeAccountCurrencyRequest),
+        ["Ledger_CorrectOpeningBalance"] = typeof(CorrectOpeningBalanceRequest),
     };
 
     private static readonly string[] RequestsWithOpeningBalance =
-        ["CreateAccountRequest", "ChangeAccountCurrencyRequest"];
+        ["CreateAccountRequest", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest"];
 
     private static readonly string[] RequestSchemas =
-        ["CreateAccountRequest", "RenameAccountRequest", "ChangeAccountCurrencyRequest"];
+        ["CreateAccountRequest", "RenameAccountRequest", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest"];
 
     private static readonly (string Schema, string Member)[] DateMembers =
     [
         ("AccountDto", "openingDate"),
         ("CreateAccountRequest", "openingDate"),
         ("ChangeAccountCurrencyRequest", "openingDate"),
+        ("CorrectOpeningBalanceRequest", "openingDate"),
     ];
 
     private static void StripDescriptions(IOpenApiSchema schema)

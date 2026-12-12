@@ -25,4 +25,10 @@ public enum AuditAction
 
     /// <summary>A tenant owner changed a ledger account's currency. Carries the account id as subject, no feature key. Appended only by Modules.Ledger.</summary>
     LedgerAccountCurrencyChange = 6,
+
+    /// <summary>A tenant owner corrected a ledger account's opening balance and date. Subject = account id. Appended only by Modules.Ledger.</summary>
+    LedgerAccountOpeningBalanceCorrect = 7,
+
+    /// <summary>A tenant owner deleted a ledger account that held no transaction (self-service). Subject = account id. Appended only by Modules.Ledger.</summary>
+    LedgerAccountDelete = 8,
 }

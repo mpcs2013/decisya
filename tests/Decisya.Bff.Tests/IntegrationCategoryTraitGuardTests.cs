@@ -1,4 +1,5 @@
 using System.Reflection;
+using Ostium.Keycloak.Testing;
 
 namespace Decisya.Bff.Tests;
 
@@ -7,8 +8,12 @@ namespace Decisya.Bff.Tests;
 /// via assembly-fixture constructor injection needs Docker and must carry
 /// <c>[Trait("Category", "Integration")]</c>, so ci.yml's unit step
 /// (<c>--filter-not-trait "Category=Integration"</c>) excludes it. Mirrors
-/// <c>Decisya.Identity.Tests/IntegrationCategoryTraitGuardTests</c>.
+/// <c>Decisya.Identity.Tests/IntegrationCategoryTraitGuardTests</c>. #374 (T374-15):
+/// <see cref="KeycloakBffFixture"/> is now Decisya's declaration over Ostium's
+/// <see cref="KeycloakFixture"/>; the guard matches the declaration, the package's base type and the
+/// Redis fixture.
 /// </summary>
+[Trait("Category", "Unit")]
 public class IntegrationCategoryTraitGuardTests
 {
     [Fact]
@@ -35,9 +40,20 @@ public class IntegrationCategoryTraitGuardTests
             "[Trait(\"Category\", \"Integration\")] to stay excluded from ci.yml's unit step");
     }
 
+    [Fact]
+    public void The_Keycloak_BFF_fixture_is_a_declaration_over_the_Ostium_fixture_and_has_a_consumer()
+    {
+        typeof(KeycloakBffFixture).BaseType.Should().Be<KeycloakFixture>();
+        typeof(IntegrationCategoryTraitGuardTests).Assembly.GetTypes()
+            .Where(type => type.IsPublic)
+            .Where(type => type.GetConstructors().Any(constructor => constructor.GetParameters()
+                .Any(parameter => parameter.ParameterType == typeof(KeycloakBffFixture))))
+            .Should().NotBeEmpty("at least one class must consume the Keycloak fixture for the guard above to bind to it");
+    }
+
     private static bool UsesAContainerFixture(Type type) =>
         type.GetConstructors().Any(constructor => constructor.GetParameters().Any(parameter =>
-            parameter.ParameterType == typeof(KeycloakBffFixture) || parameter.ParameterType == typeof(RedisFixture)));
+            typeof(KeycloakFixture).IsAssignableFrom(parameter.ParameterType) || parameter.ParameterType == typeof(RedisFixture)));
 
     private static bool HasIntegrationCategoryTrait(Type type) =>
         type.GetCustomAttributes<TraitAttribute>(inherit: true)

@@ -1,4 +1,6 @@
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.ServiceDefaults.Logging;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 
 namespace Decisya.Api.Authentication;
@@ -44,6 +46,16 @@ internal static class CallerContextMiddleware
             return;
         }
 
+        // M401-02: a claim equal to the platform scope is refused before the admin check and before
+        // the resolver, so no role changes the outcome. Compared as parsed TenantId (case and padding
+        // variants match). Fixed text: no claim value.
+        if (resolution.Kind == TenantResolutionKind.Tenant && resolution.TenantId == IdentityOpsScopes.Platform)
+        {
+            CallerContextMiddlewareLog.PlatformScopeClaimRefused(ResolveLogger(context));
+            await WriteForbiddenAsync(context).ConfigureAwait(false);
+            return;
+        }
+
         var requestCaller = context.RequestServices.GetRequiredService<RequestCaller>();
         var isPlatformAdmin = identity.HasPlatformAdminRole && resolution.Kind == TenantResolutionKind.None;
         if (identity.HasPlatformAdminRole && resolution.Kind == TenantResolutionKind.Tenant)
@@ -53,7 +65,39 @@ internal static class CallerContextMiddleware
             CallerContextMiddlewareLog.PlatformAdminRoleWithTenant(ResolveLogger(context));
         }
 
-        requestCaller.Set(resolution, identity.UserId, isPlatformAdmin, identity.HasMfaLevel);
+        // The scope the link lives under: the claim tenant for a tenant caller, the platform scope for
+        // a platform admin, none for any other tenant-less caller (no person, no lookup).
+        TenantResolution? linkScope = resolution.Kind == TenantResolutionKind.Tenant
+            ? resolution
+            : isPlatformAdmin ? TenantResolution.For(IdentityOpsScopes.Platform) : null;
+
+        PersonId? person = null;
+        if (linkScope is { } scope)
+        {
+            if (!IdentitySubject.TryCreate(identity.UserId, out var subject))
+            {
+                CallerContextMiddlewareLog.IdentitySubjectRefused(ResolveLogger(context));
+                await WriteForbiddenAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            // A resolver failure propagates to UseExceptionHandler: the generic 500 (M401-01, NFR-97).
+            var personResolver = context.RequestServices.GetRequiredService<IPersonResolver>();
+            var resolved = await personResolver
+                .ResolveOrProvisionAsync(scope, subject, context.RequestAborted)
+                .ConfigureAwait(false);
+
+            if (resolved.Status == PersonResolutionStatus.Refused)
+            {
+                // The resolver has already counted and logged the refusal.
+                await WriteForbiddenAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            person = resolved.Person;
+        }
+
+        requestCaller.Set(resolution, identity.UserId, person, isPlatformAdmin, identity.HasMfaLevel);
 
         var enrichment = context.RequestServices.GetRequiredService<ILogEnrichmentContext>();
         var tenantIdForLogs = resolution.Kind == TenantResolutionKind.Tenant

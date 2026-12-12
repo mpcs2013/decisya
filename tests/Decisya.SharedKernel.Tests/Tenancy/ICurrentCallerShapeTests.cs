@@ -7,20 +7,25 @@ namespace Decisya.SharedKernel.Tests.Tenancy;
 public class ICurrentCallerShapeTests
 {
     [Fact]
-    public void ICurrentCaller_declares_exactly_two_members_read_only_UserId_and_IsPlatformAdmin()
+    public void ICurrentCaller_declares_exactly_three_members_read_only_UserId_IsPlatformAdmin_and_PersonId()
     {
         var type = typeof(ICurrentCaller);
 
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
-        properties.Select(p => p.Name).Should().Equal(nameof(ICurrentCaller.IsPlatformAdmin), nameof(ICurrentCaller.UserId));
+        properties.Select(p => p.Name).Should().Equal(
+            nameof(ICurrentCaller.IsPlatformAdmin), nameof(ICurrentCaller.PersonId), nameof(ICurrentCaller.UserId));
 
         var isPlatformAdmin = properties[0];
         isPlatformAdmin.PropertyType.Should().Be<bool>();
         isPlatformAdmin.SetMethod.Should().BeNull("ICurrentCaller.IsPlatformAdmin must have no public setter");
 
-        var userIdProperty = properties[1];
+        var personIdProperty = properties[1];
+        personIdProperty.PropertyType.Should().Be<Decisya.SharedKernel.Identity.PersonId>();
+        personIdProperty.SetMethod.Should().BeNull("ICurrentCaller.PersonId must have no public setter (#401, ADR-0028)");
+
+        var userIdProperty = properties[2];
         userIdProperty.PropertyType.Should().Be<string>();
         userIdProperty.SetMethod.Should().BeNull("ICurrentCaller.UserId must have no public setter");
 
@@ -44,6 +49,19 @@ public class ICurrentCallerShapeTests
         var getter = typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.IsPlatformAdmin))!.GetMethod!;
 
         getter.IsAbstract.Should().BeFalse();
+    }
+
+    [Fact]
+    public void PersonId_is_a_default_interface_member_that_throws_InvalidOperationException_for_a_caller_that_does_not_override_it()
+    {
+        var getter = typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.PersonId))!.GetMethod!;
+        getter.IsAbstract.Should().BeFalse("the interim shape of #401 is a default interface member");
+
+        ICurrentCaller caller = new UserIdOnlyCaller();
+
+        var act = () => caller.PersonId;
+
+        act.Should().Throw<InvalidOperationException>();
     }
 
     private sealed class UserIdOnlyCaller : ICurrentCaller

@@ -22,6 +22,7 @@ internal sealed class CreateAccountHandler(
     ICurrentTenant tenant,
     IAuditWriter audit,
     IClock clock,
+    OpeningDateLimit limit,
     ILogger<CreateAccountHandler> logger)
 {
     private const string BookTenantIndex = "ux_account_books_tenant";
@@ -58,6 +59,13 @@ internal sealed class CreateAccountHandler(
     {
         var tenantId = tenant.Resolution.TenantId;
         var now = clock.GetCurrentInstant();
+        var today = LedgerToday.From(now);
+
+        // Every date set on a create is new, so the limit always applies. No query has run yet (G2).
+        if (command.OpeningDate is { } openingDate && !limit.Allows(openingDate, today))
+        {
+            return new AccountCommandResult(LedgerOutcome.OpeningDateTooFarAhead, null);
+        }
 
         // ADR-0013: the account and its audit record commit together or not at all. An early return or any
         // exception leaves the transaction uncommitted, and disposal rolls it back.
@@ -65,7 +73,7 @@ internal sealed class CreateAccountHandler(
 
         await EnsureBookAsync(tenantId, now, cancellationToken).ConfigureAwait(false);
 
-        var locked = await LockBookAsync(cancellationToken).ConfigureAwait(false);
+        var locked = await AccountBookLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         if (locked != 1)
         {
             throw new InvalidOperationException("The account book lock did not match exactly one row.");
@@ -88,7 +96,7 @@ internal sealed class CreateAccountHandler(
             cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        return new AccountCommandResult(LedgerOutcome.Succeeded, AccountMapper.ToDto(account, default), accountId);
+        return new AccountCommandResult(LedgerOutcome.Succeeded, AccountMapper.ToDto(account, default, today), accountId);
     }
 
     /// <summary>
@@ -113,12 +121,4 @@ internal sealed class CreateAccountHandler(
             db.ChangeTracker.Clear();
         }
     }
-
-    // G3 M341-02: the only bulk statement in the module. The tenant filter limits it to the space's own row,
-    // and the UPDATE holds that row's lock until commit or rollback, so a second create in the same space waits
-    // here. Kept in its own method with no TenantId expression, so BulkTenantMoveRule never sees SetProperty next to one.
-    private Task<int> LockBookAsync(CancellationToken cancellationToken) =>
-        db.AccountBooks.ExecuteUpdateAsync(
-            setters => setters.SetProperty(book => book.LockVersion, book => book.LockVersion + 1),
-            cancellationToken);
 }

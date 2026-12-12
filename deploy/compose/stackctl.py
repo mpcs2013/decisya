@@ -120,8 +120,8 @@ REDIS_ACL_POLICY = (
 )
 
 LOGICAL_SECRETS = (
-    "postgres_superuser", "migrator_db", "tenancy_db", "entitlements_db", "ledger_db", "keycloak_db",
-    "keycloak_bootstrap", "redis", "bff_client", "user_id_hash_key",
+    "postgres_superuser", "migrator_db", "tenancy_db", "entitlements_db", "ledger_db", "identity_ops_db",
+    "keycloak_db", "keycloak_bootstrap", "redis", "bff_client", "user_id_hash_key",
 )
 # Credentials whose role the stack's Postgres holds: rotate must change the role and the file together.
 ROTATE_SQL_ROLE = {"postgres_superuser": "postgres", "migrator_db": "decisya_migrator", "keycloak_db": "keycloak"}
@@ -131,6 +131,7 @@ NEXT_STEPS = {
     "tenancy_db": "Run the migrator (it re-sets the role's SCRAM verifier), then restart the api.",
     "entitlements_db": "Run the migrator (it re-sets the role's SCRAM verifier), then restart the api.",
     "ledger_db": "Run the migrator (it re-sets the role's SCRAM verifier), then restart the api.",
+    "identity_ops_db": "Run the migrator (it re-sets the role's SCRAM verifier), then restart the api.",
     "keycloak_db": "Restart keycloak.",
     "keycloak_bootstrap": "Single use: it only matters at a Keycloak start on an empty database (the first start, or after `realm rebuild`).",
     "redis": "Restart redis and the bff. Sessions end (Redis is not persistent).",
@@ -141,7 +142,7 @@ NEXT_STEPS = {
         "to your own store. After 90 days and 10 hours (or the date in the bff's `keyring.previous_certificate` event, plus 10 hours), "
         "run `secrets retire dataprotection_previous` and restart the bff."),
 }
-DB_ROLES = {"migrator_db": "decisya_migrator", "tenancy_db": "decisya_tenancy", "entitlements_db": "decisya_entitlements", "ledger_db": "decisya_ledger"}
+DB_ROLES = {"migrator_db": "decisya_migrator", "tenancy_db": "decisya_tenancy", "entitlements_db": "decisya_entitlements", "ledger_db": "decisya_ledger", "identity_ops_db": "decisya_identity_ops"}
 
 
 class StackError(Exception):
@@ -345,6 +346,11 @@ def files_for(logical: str, value: str) -> dict:
             "Migrator__LedgerRolePassword": value,
             "ConnectionStrings__ledger": connection_string("decisya_ledger", value),
         }
+    if logical == "identity_ops_db":
+        return {
+            "Migrator__IdentityOpsRolePassword": value,
+            "ConnectionStrings__identity_ops": connection_string("decisya_identity_ops", value),
+        }
     if logical == "keycloak_db":
         return {"keycloak_db_password": value}
     if logical == "keycloak_bootstrap":
@@ -367,13 +373,14 @@ SECRET_FILE_NAMES = tuple(sorted(guards.ALL_SECRETS))
 _PASSWORD_FILES = {
     "postgres_superuser_password", "migrator_db_password", "keycloak_db_password",
     "Migrator__TenancyRolePassword", "Migrator__EntitlementsRolePassword",
-    "Migrator__LedgerRolePassword", "Bff__Oidc__ClientSecret",
+    "Migrator__LedgerRolePassword", "Migrator__IdentityOpsRolePassword", "Bff__Oidc__ClientSecret",
 }
 _CONNECTION_USERS = {
     "ConnectionStrings__decisya": "decisya_migrator",
     "ConnectionStrings__tenancy": "decisya_tenancy",
     "ConnectionStrings__entitlements": "decisya_entitlements",
     "ConnectionStrings__ledger": "decisya_ledger",
+    "ConnectionStrings__identity_ops": "decisya_identity_ops",
 }
 
 
@@ -448,6 +455,7 @@ def derived_problems(contents: dict) -> list[str]:
         ("ConnectionStrings__tenancy", "Migrator__TenancyRolePassword"),
         ("ConnectionStrings__entitlements", "Migrator__EntitlementsRolePassword"),
         ("ConnectionStrings__ledger", "Migrator__LedgerRolePassword"),
+        ("ConnectionStrings__identity_ops", "Migrator__IdentityOpsRolePassword"),
     )
     for derived, source in pairs:
         if derived in contents and source in contents and shape_problem(derived, contents[derived]) is None:

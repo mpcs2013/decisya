@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Decisya.SharedKernel.Identity;
 
 namespace Decisya.Modules.Admin.Endpoints;
 
@@ -15,5 +16,8 @@ internal static class AdminJson
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
         MaxDepth = 4,
+
+        // ADR-0028 decision 1 (rule R-P12): a PersonId never crosses the HTTP boundary.
+        Converters = { new PersonIdRefusingJsonConverter() },
     };
 }

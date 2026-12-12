@@ -73,6 +73,7 @@ public sealed class TenantMembershipGateRaceLogCaptureTests(PostgresFixture pg)
             new TestCurrentTenant { Resolution = TenantResolution.For(t) },
             new StubCurrentCaller(userId),
             SystemClock.Instance,
+            new ReservedTenantIds([]),
             loggerFactory.CreateLogger<TenantMembershipGate>());
 
         await gate.EnsureAsync(cancellationToken);

@@ -1,9 +1,11 @@
 using Decisya.Modules.Audit.Contracts;
+using Decisya.Modules.Ledger.Domain;
 using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using NodaTime;
 
 namespace Decisya.Modules.Ledger.Application;
 
@@ -18,6 +20,8 @@ internal sealed class ChangeAccountCurrencyHandler(
     ICurrentTenant tenant,
     IAuditWriter audit,
     IAccountActivity activity,
+    IClock clock,
+    OpeningDateLimit limit,
     ILogger<ChangeAccountCurrencyHandler> logger)
 {
     public async Task<AccountCommandResult> HandleAsync(ChangeAccountCurrency command, CancellationToken cancellationToken)
@@ -50,6 +54,7 @@ internal sealed class ChangeAccountCurrencyHandler(
     private async Task<AccountCommandResult> ExecuteAsync(ChangeAccountCurrency command, CancellationToken cancellationToken)
     {
         var tenantId = tenant.Resolution.TenantId;
+        var today = LedgerToday.From(clock.GetCurrentInstant());
 
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -64,6 +69,12 @@ internal sealed class ChangeAccountCurrencyHandler(
         if (account.Currency == command.Currency)
         {
             return new AccountCommandResult(LedgerOutcome.CurrencyUnchanged, null);
+        }
+
+        // D9 (Marco, Q2 A): a restated date that differs from the stored one is subject to the limit.
+        if (!limit.AllowsRestated(command.OpeningDate, account.OpeningDate, today))
+        {
+            return new AccountCommandResult(LedgerOutcome.OpeningDateTooFarAhead, null);
         }
 
         var summaries = await activity.SummarizeAsync([account.Id], cancellationToken).ConfigureAwait(false);
@@ -83,6 +94,6 @@ internal sealed class ChangeAccountCurrencyHandler(
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         // The change only happens while the account holds no transaction, so its net is zero.
-        return new AccountCommandResult(LedgerOutcome.Succeeded, AccountMapper.ToDto(account, default), command.AccountId);
+        return new AccountCommandResult(LedgerOutcome.Succeeded, AccountMapper.ToDto(account, default, today), command.AccountId);
     }
 }

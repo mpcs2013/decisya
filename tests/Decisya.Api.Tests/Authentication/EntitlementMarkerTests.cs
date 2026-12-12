@@ -96,7 +96,7 @@ public class EntitlementMarkerTests : IDisposable
         var (fallback, resolved) = await ServicesAsync("/api/ledger");
 
         fallback.AuthenticationSchemes.Should().NotBeEmpty("the live fallback names its scheme, so a dropped Combine is visible here");
-        resolved.Should().HaveCount(5, "the five ledger operations");
+        resolved.Should().HaveCount(7, "the seven ledger operations");
         foreach (var (endpoint, combined) in resolved)
         {
             combined.Should().NotBeNull(Describe(endpoint));
@@ -131,7 +131,7 @@ public class EntitlementMarkerTests : IDisposable
         var (_, resolved) = await ServicesAsync("/api/ledger");
         var endpoints = resolved.Select(r => r.Endpoint).ToList();
 
-        endpoints.Should().HaveCount(5);
+        endpoints.Should().HaveCount(7);
         foreach (var endpoint in endpoints)
         {
             var method = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single();

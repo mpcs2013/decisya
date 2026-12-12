@@ -87,6 +87,15 @@ public class ModuleBoundaryTests
         result.IsSuccessful.Should().BeTrue(string.Join(", ", result.FailingTypeNames ?? []));
     }
 
+    // #401 (G2 R-P09): the tenancy rules above run over IdentityOps too, so IdentityLink must stay ITenantScoped
+    // with an immutable TenantId and the module's context a TenantDbContext.
+    [Fact]
+    public void The_architecture_scope_includes_the_IdentityOps_module_and_its_Contracts()
+    {
+        ArchitectureScope.Assemblies.Select(a => a.GetName().Name).Should().Contain("Decisya.Modules.IdentityOps");
+        ContractsScope.Assemblies.Select(a => a.GetName().Name).Should().Contain("Decisya.Modules.IdentityOps.Contracts");
+    }
+
     [Fact]
     public void The_architecture_scope_includes_the_Audit_module_and_its_Contracts()
     {

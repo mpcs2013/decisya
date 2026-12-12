@@ -42,6 +42,7 @@ internal sealed class TenantMembershipGate(
     ICurrentTenant currentTenant,
     ICurrentCaller caller,
     IClock clock,
+    ReservedTenantIds reservedTenantIds,
     ILogger<TenantMembershipGate> logger)
 {
     /// <summary>EF Core's default name for a primary key constraint declared with no explicit name (<c>PK_&lt;table&gt;</c>).</summary>
@@ -63,6 +64,16 @@ internal sealed class TenantMembershipGate(
     public async Task<TenantMembershipResult> EnsureAsync(CancellationToken cancellationToken)
     {
         Debug.Assert(db.Database.CurrentTransaction is null, "TenantMembershipGate must never run inside an explicit or ambient transaction (S-1, T-07).");
+
+        // S334-01: a reserved tenant id (the identity-link scope of platform admins) never gets a tenant or a
+        // membership row, whatever the source. Refused before any query.
+        var ambient = currentTenant.Resolution;
+        if (ambient.Kind == TenantResolutionKind.Tenant && reservedTenantIds.Contains(ambient.TenantId))
+        {
+            TenantMembershipGateLog.ReservedTenantRefused(logger);
+            TenancyModule.Meter.CreateCounter<long>("decisya.tenancy.memberships.refused").Add(1);
+            return TenantMembershipResult.Refused;
+        }
 
         if (await db.Tenants.AnyAsync(cancellationToken).ConfigureAwait(false))
         {

@@ -99,12 +99,12 @@ What is in place:
 | `ci` / `apphost-tests` | `contents: read`, `packages: read` | `Restore`, lane-gated, before the build |
 | `ci` / `e2e`, `zap` | `contents: read`, `packages: read` | `Restore (AppHost)`, lane-gated, before the Release build |
 | `ci` / `deploy-guards` | `contents: read`, `packages: read` | `Restore (AppHost)`, unconditional, before the drift check |
-| `ci` / `realm-guard` | `contents: read` | none: `Decisya.Identity.Tests` has no `Ostium.*` in its graph |
+| `ci` / `realm-guard` | `contents: read`, `packages: read` (since #374) | `Restore (Identity tests)`, unconditional, a locked restore of `Decisya.Identity.Tests` (the test-only `Ostium.Keycloak.Testing` since #374 and `Ostium.Keycloak.Realm` since #375); the test step runs `--no-restore` |
 | `ci` / `changes`, `claude-config`, `image-scan` | `contents: read` (the workflow default or the job's own block) | none: no dotnet |
 | `release` / `build` | `contents: read`, `packages: read` | `Restore (Api, Ostium feed)`; the BFF and migrator restore without a credential |
 | `release` / the other jobs | unchanged | none: no dotnet |
 
-If `realm-guard` ever fails with `NU1301` or `401` on an `Ostium.*` id, `Decisya.Identity.Tests` gained an `Ostium.*` dependency. Do not give the job `packages: read`. Remove the dependency, or decide with Marco and change this table and the test together.
+If `realm-guard` fails with `NU1301`, `401` or `403` on an `Ostium.*` id, the credential is missing from its `Restore (Identity tests)` step, or the package does not grant Decisya's repository Read access (package settings, Manage Actions access; #374, exchange D-026). Keep the credential on that restore step only, never on the test step, and keep the job unconditional: it is a required check. A new `Ostium.*` package in `Decisya.Identity.Tests` is a dependency change: decide it with Marco and change this table and `OstiumSupplyChainTests` together.
 
 ### Change a package version and its lock files
 

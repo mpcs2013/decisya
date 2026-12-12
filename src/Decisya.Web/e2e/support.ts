@@ -4,12 +4,41 @@ import { expect, type Page } from '@playwright/test';
 // environment, and goes only to Keycloak's password field. Never log it, never put it in a
 // test or step title.
 
-export type DevUser = 'dev-alice' | 'dev-admin';
+export type DevUser = 'dev-alice' | 'dev-bob' | 'dev-admin';
 
 export const EMAILS: Record<DevUser, string> = {
   'dev-alice': 'alice@decisya.test',
+  'dev-bob': 'bob@decisya.test',
   'dev-admin': 'admin@decisya.test',
 };
+
+/**
+ * The owner whose space the real-stack accounts journey uses (G2 D9): one per browser project,
+ * so the two projects of one run never share a space. Any other project name is a mistake.
+ */
+export function accountsOwnerFor(projectName: string): DevUser {
+  if (projectName === 'firefox') {
+    return 'dev-alice';
+  }
+  if (projectName === 'chromium') {
+    return 'dev-bob';
+  }
+  throw new Error(`No accounts journey owner is defined for the project "${projectName}".`);
+}
+
+/** The other dev user, who must not see this run's accounts (two-tenant check). */
+export function otherAccountsOwnerFor(projectName: string): DevUser {
+  return accountsOwnerFor(projectName) === 'dev-alice' ? 'dev-bob' : 'dev-alice';
+}
+
+/**
+ * True exactly when the run is on GitHub Actions, where the stack is fresh and the journey must
+ * take its full path. The only place the specs read this variable; a stricter run is never a
+ * weaker one (fail closed).
+ */
+export function accountsJourneyRequiresFullPath(): boolean {
+  return process.env.GITHUB_ACTIONS === 'true';
+}
 
 export const XSRF_COOKIE = '__Host-decisya-xsrf';
 export const SESSION_COOKIE = '__Host-decisya-session';

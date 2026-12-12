@@ -9,6 +9,7 @@ namespace Decisya.Identity.Tests;
 /// run in CI's unit step (no trait), unlike the <c>Category=Integration</c> tests that read
 /// the same file through a running Keycloak container.
 /// </summary>
+[Trait("Category", "Unit")]
 public class RealmExportFileTests
 {
     private static readonly Regex PlaceholderToken = new(@"\$\{[^}]*\}", RegexOptions.Compiled);
@@ -61,6 +62,9 @@ public class RealmExportFileTests
         bff.GetProperty("secret").GetString().Should().Be(RealmSecretRules.BffClientSecretPlaceholderLiteral);
     }
 
+    // #375 M-3: kept beside Ostium's rule export.secret-undeclared. Its mutation case
+    // (export-secret-on-a-second-client) uses a placeholder value, while this test catches any secret value on
+    // a second client, so the deletion proof is not exact.
     [Fact]
     public void The_client_secret_field_appears_only_on_the_decisya_bff_client()
     {
@@ -276,9 +280,10 @@ public class RealmExportFileTests
         mapper.GetProperty("config").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
 
     // G4-17-12 (T-02) moved to RealmGuardTests.No_file_in_the_working_tree_offends_the_scoped_guard
-    // (issue #77, G4-77-03): the guard's rules are now a pure function (RealmGuard.Offends),
-    // scoped by realm-guard-cases.json, instead of the inline, unanchored prefix check that
-    // used to live here (T77-11). See docs/security/threat-models/realm-guard-scope.md.
+    // (issue #77, G4-77-03): the guard's rules are a pure decision (since #375 the Ostium.Keycloak.Realm
+    // guard engine, configured in DecisyaRealmGuard), scoped by realm-guard-cases.json, instead of the
+    // inline, unanchored prefix check that used to live here (T77-11). See
+    // docs/security/threat-models/realm-guard-scope.md.
 
     private static JsonElement FindClient(JsonDocument document, string clientId) =>
         document.RootElement.GetProperty("clients").EnumerateArray()

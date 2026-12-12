@@ -32,6 +32,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Decisya.SharedKernel\Decisya.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\..\src\Decisya.Infrastructure.Persistence\Decisya.Infrastructure.Persistence.csproj" />
+    <!-- #401 R-P21: IdentitySubject for the personal-data log rule's subject.Value red fixture
+         (project entry only, no package; Marco approved 2026-12-10). -->
+    <ProjectReference Include="..\..\..\..\src\Modules\IdentityOps\Decisya.Modules.IdentityOps.Contracts\Decisya.Modules.IdentityOps.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

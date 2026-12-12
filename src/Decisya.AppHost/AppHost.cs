@@ -56,6 +56,15 @@ var ledgerDbPassword = builder.AddParameter(
     secret: true,
     persist: true);
 
+// Issue #401 (Modules.IdentityOps, G2 "Composition"): the decisya_identity_ops role's password,
+// the same shape and handling as the ones above. Carried to decisya-migrator as
+// Migrator__IdentityOpsRolePassword and to decisya-api only inside ConnectionStrings__identity_ops.
+var identityOpsDbPassword = builder.AddParameter(
+    "identity-ops-db-password",
+    new GenerateParameterDefault { MinLength = 32, Special = false },
+    secret: true,
+    persist: true);
+
 // Issue #17 G4 fix: never hard-code Marco's dev volume name. A Category=AppHost test
 // (Decisya.AppHost.Tests) passes a unique, throwaway name here instead and removes it
 // afterwards, so a test AppHost can never attach to, and contend with, Marco's own
@@ -127,6 +136,7 @@ var migrator = builder.AddProject<Projects.Decisya_Infrastructure_Migrator>("dec
     .WithEnvironment("Migrator__TenancyRolePassword", tenancyDbPassword)
     .WithEnvironment("Migrator__EntitlementsRolePassword", entitlementsDbPassword)
     .WithEnvironment("Migrator__LedgerRolePassword", ledgerDbPassword)
+    .WithEnvironment("Migrator__IdentityOpsRolePassword", identityOpsDbPassword)
     .WaitFor(decisyaDb);
 
 var keycloak = builder.AddKeycloak("keycloak", port: 8080) // admin password: Aspire-generated, persisted
@@ -175,7 +185,7 @@ if (!useEphemeralContainers)
 // decisya-migrator to finish creating the schema and the role before it ever opens that
 // connection; G3 G4-21-05 requires the API's ConnectionStrings__* set to stay least-privilege only.
 // Issue #23 (G3 G4-23-04): one key per module, each its own role (tenancy, entitlements and,
-// since #341, ledger).
+// since #341, ledger; since #401, identity_ops).
 var api = builder.AddProject<Projects.Decisya_Api>("decisya-api", launchProfileName: "https")
     .WithEnvironment("Api__Jwt__Authority", ReferenceExpression.Create(
         $"{keycloak.GetEndpoint("http").Property(EndpointProperty.Url)}/realms/decisya"))
@@ -191,6 +201,8 @@ var api = builder.AddProject<Projects.Decisya_Api>("decisya-api", launchProfileN
         $"Host={pg.Property(EndpointProperty.Host)};Port={pg.Property(EndpointProperty.Port)};Database=decisya;Username=decisya_entitlements;Password={entitlementsDbPassword}"))
     .WithEnvironment("ConnectionStrings__ledger", ReferenceExpression.Create(
         $"Host={pg.Property(EndpointProperty.Host)};Port={pg.Property(EndpointProperty.Port)};Database=decisya;Username=decisya_ledger;Password={ledgerDbPassword}"))
+    .WithEnvironment("ConnectionStrings__identity_ops", ReferenceExpression.Create(
+        $"Host={pg.Property(EndpointProperty.Host)};Port={pg.Property(EndpointProperty.Port)};Database=decisya;Username=decisya_identity_ops;Password={identityOpsDbPassword}"))
     .WaitFor(keycloak)
     .WaitForCompletion(migrator);
 

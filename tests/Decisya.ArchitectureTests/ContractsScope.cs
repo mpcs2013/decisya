@@ -2,6 +2,7 @@ using System.Reflection;
 using Decisya.Modules.Admin.Contracts;
 using Decisya.Modules.Audit.Contracts;
 using Decisya.Modules.Entitlements.Contracts;
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.Modules.Ledger.Contracts;
 using Decisya.Modules.Tenancy.Contracts;
 
@@ -22,5 +23,6 @@ public static class ContractsScope
         typeof(IAuditWriter).Assembly,
         typeof(OverrideGrantRequest).Assembly,
         typeof(AccountDto).Assembly,
+        typeof(IPersonResolver).Assembly,
     ];
 }

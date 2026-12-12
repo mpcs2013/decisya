@@ -401,3 +401,7 @@ These were open questions in the first draft. Marco answered them on 2026-11-20 
 ## Amendments
 
 <!-- Dated, attributed additions only; earlier text is never rewritten. -->
+
+### Pointer (2026-12-08, #334)
+
+(2026-12-08) Decision 10 step 4: before IdentityOps removes the link, the person's BFF sessions are ended again, and the removal then waits at least the longest accepted token lifetime plus clock skew. This holds on both paths: after a confirmed deletion, and after a recorded manual step under option (d). IdentityOps refuses an earlier removal. See [ADR-0028](0028-pseudonymous-internal-person-id.md) (Accepted, Marco, 2026-12-08) decision 9.

@@ -1,88 +1,59 @@
-using System.Security.Cryptography;
 using Decisya.AppHost;
-using Testcontainers.Keycloak;
+using Ostium.Keycloak.Testing;
 
 namespace Decisya.Bff.Tests;
 
 /// <summary>
-/// One throwaway Keycloak container per test run, shared by every <c>Category=Integration</c>
-/// class that needs a real login (mirrors <c>Decisya.Identity.Tests/KeycloakRealmFixture</c>,
-/// lazy start per the testcontainers skill: containers and secrets are resolved only in
-/// <see cref="EnsureStartedAsync"/>, never in <see cref="InitializeAsync"/>, which xUnit v3
-/// runs unconditionally even for the unit lane).
+/// Decisya's declaration of the throwaway Keycloak for this project, shared by every
+/// <c>Category=Integration</c> class that needs a real login. The pinned image
+/// (<see cref="ContainerImages"/>, linked source), the committed <c>deploy/keycloak/decisya-realm.json</c>,
+/// the realm name and the two placeholders are Decisya's; the container, the admin password, the secret
+/// resolution and the start order are Ostium.Keycloak.Testing's (#374, ADR-0019 block 2).
 /// </summary>
-public sealed class KeycloakBffFixture : IAsyncLifetime, IAsyncDisposable
+/// <remarks>
+/// Lazy by construction (xUnit v3 constructs an assembly fixture for every run, the unit lane included):
+/// the constructor only checks the options' shape; no container starts and no secret is resolved before
+/// the first <c>EnsureStartedAsync</c>. This project runs its Integration classes serialized
+/// (<c>ParallelMode.None</c>, see AssemblyInfo.cs) because of Keycloak login races.
+/// </remarks>
+public sealed class KeycloakBffFixture() : KeycloakFixture(CreateOptions())
 {
-    private readonly SemaphoreSlim _startLock = new(1, 1);
+    private const string ClientSecretVariable = "DECISYA_BFF_CLIENT_SECRET";
+    private const string DevUserPasswordVariable = "DECISYA_DEV_USER_PASSWORD";
 
-    private KeycloakContainer? _container;
-    private bool _started;
+    /// <summary>The pinned image: <c>registry/image:tag@sha256:digest</c>, always from <see cref="ContainerImages"/>.</summary>
+    internal static string ImageReference { get; } = ContainerImages.Reference(
+        ContainerImages.KeycloakRegistry, ContainerImages.KeycloakImage,
+        ContainerImages.KeycloakTag, ContainerImages.KeycloakSha256);
 
-    /// <summary>The value supplied to the container as <c>DECISYA_BFF_CLIENT_SECRET</c>.</summary>
-    public string ClientSecret { get; private set; } = string.Empty;
+    /// <summary>The value supplied to the container as <c>DECISYA_BFF_CLIENT_SECRET</c>. Valid once started.</summary>
+    public string ClientSecret => GetValue(ClientSecretVariable);
 
-    /// <summary>The value supplied to the container as <c>DECISYA_DEV_USER_PASSWORD</c>.</summary>
-    public string DevUserPassword { get; private set; } = string.Empty;
+    /// <summary>The value supplied to the container as <c>DECISYA_DEV_USER_PASSWORD</c>. Valid once started.</summary>
+    public string DevUserPassword => GetValue(DevUserPasswordVariable);
 
-    /// <summary>The container's base HTTP address, e.g. <c>http://localhost:32835</c>.</summary>
-    public string BaseAddress => (_container ?? throw NotStarted()).GetBaseAddress();
-
-    /// <summary>The realm issuer this container serves, e.g. <c>http://localhost:32835/realms/decisya</c>.</summary>
-    public string Authority => $"{BaseAddress.TrimEnd('/')}/realms/decisya";
-
-    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
-
-    public async ValueTask DisposeAsync()
+    /// <summary>Everything Decisya owns about this Keycloak: the pinned image, the committed realm file, no data volume.</summary>
+    internal static KeycloakFixtureOptions CreateOptions() => new()
     {
-        if (_container is not null)
-        {
-            await _container.DisposeAsync();
-        }
-
-        _startLock.Dispose();
-    }
-
-    public async Task EnsureStartedAsync(CancellationToken cancellationToken)
-    {
-        if (_started)
-        {
-            return;
-        }
-
-        await _startLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (_started)
+        ImageReference = ImageReference,
+        RealmFilePath = RepoPaths.Find(Path.Combine("deploy", "keycloak", "decisya-realm.json")),
+        RealmName = "decisya",
+        Placeholders =
+        [
+            new KeycloakPlaceholder
             {
-                return;
-            }
-
-            ClientSecret = TestSecrets.ResolveOrFail("DECISYA_BFF_CLIENT_SECRET");
-            DevUserPassword = TestSecrets.ResolveOrFail("DECISYA_DEV_USER_PASSWORD");
-            var adminPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-
-            var image = ContainerImages.Reference(
-                ContainerImages.KeycloakRegistry, ContainerImages.KeycloakImage,
-                ContainerImages.KeycloakTag, ContainerImages.KeycloakSha256);
-            var realmFilePath = RepoPaths.Find(Path.Combine("deploy", "keycloak", "decisya-realm.json"));
-
-            _container = new KeycloakBuilder(image)
-                .WithUsername("admin")
-                .WithPassword(adminPassword)
-                .WithRealm(realmFilePath)
-                .WithEnvironment("DECISYA_BFF_CLIENT_SECRET", ClientSecret)
-                .WithEnvironment("DECISYA_DEV_USER_PASSWORD", DevUserPassword)
-                .Build();
-
-            await _container.StartAsync(cancellationToken);
-            _started = true;
-        }
-        finally
-        {
-            _startLock.Release();
-        }
-    }
-
-    private static InvalidOperationException NotStarted() =>
-        new("KeycloakBffFixture has not started yet. Call EnsureStartedAsync first.");
+                Name = ClientSecretVariable,
+                IsValid = TestSecrets.IsValid,
+                RuleName = TestSecrets.RuleName,
+                GenerateFallback = TestSecrets.GenerateFallback,
+            },
+            new KeycloakPlaceholder
+            {
+                Name = DevUserPasswordVariable,
+                IsValid = TestSecrets.IsValid,
+                RuleName = TestSecrets.RuleName,
+                GenerateFallback = TestSecrets.GenerateFallback,
+            },
+        ],
+    };
 }

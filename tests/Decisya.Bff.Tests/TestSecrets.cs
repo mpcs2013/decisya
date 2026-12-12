@@ -1,37 +1,28 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace Decisya.Bff.Tests;
 
 /// <summary>
-/// Resolves the two realm-placeholder secrets the same way
-/// <c>Decisya.Identity.Tests/KeycloakRealmFixture.ResolveSecret</c> does (testcontainers
-/// skill: "generated per run... a fixture-generated value on the host... In CI a missing
-/// value fails the test"). Not linked from <c>RealmSecretRules</c> (G2's csproj table links
-/// only <c>ContainerImages.cs</c> into this project), so this is a small, self-contained
-/// copy of just the resolution policy, not the shape validation.
+/// The rule and the host fallback for the two realm-placeholder secrets of <see cref="KeycloakBffFixture"/>
+/// (testcontainers skill: "generated per run... a fixture-generated value on the host... In CI a missing
+/// value fails the test"). The resolution policy itself (host fallback, unset-in-CI failure, invalid-value
+/// failure, never a value in a message) is Ostium.Keycloak.Testing's start order, step 5 (#374). This
+/// project does not link <c>RealmSecretRules</c> (G2's csproj table links only <c>ContainerImages.cs</c>),
+/// so the rule is a small, self-contained copy: a value must be set (this project's previous rule) and
+/// use only letters, digits, <c>_</c> and <c>-</c>, so it can never break or inject into the realm JSON
+/// (G3 T-04).
 /// </summary>
 internal static class TestSecrets
 {
-    internal static string ResolveOrFail(string variableName)
-    {
-        var value = Environment.GetEnvironmentVariable(variableName);
-        if (!string.IsNullOrEmpty(value))
-        {
-            return value;
-        }
+    private static readonly Regex Charset =
+        new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        if (IsRunningInCi())
-        {
-            throw new InvalidOperationException($"{variableName} must be set in CI.");
-        }
+    internal const string RuleName = "BffTestSecretRule";
 
-        return GenerateHex(32);
-    }
+    internal static bool IsValid(string? value) =>
+        !string.IsNullOrEmpty(value) && Charset.IsMatch(value);
 
-    private static bool IsRunningInCi() =>
-        string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
-
-    private static string GenerateHex(int length) =>
-        Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(length))[..length];
+    internal static string GenerateFallback() =>
+        Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32))[..32];
 }

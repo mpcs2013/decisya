@@ -69,9 +69,10 @@ public class ScanExclusionsTests : IDisposable
         found.Should().BeEquivalentTo(scanned);
 
         // The scanned .py files with that content do offend; only the skip hides the cache copy.
+        var guard = DecisyaRealmGuard.Create();
         foreach (var rel in scanned)
         {
-            RealmGuard.Offends(rel, content).Should().BeTrue($"'{rel}' is a .py source and must stay scanned");
+            guard.Offends(rel, content).Should().BeTrue($"'{rel}' is a .py source and must stay scanned");
         }
     }
 

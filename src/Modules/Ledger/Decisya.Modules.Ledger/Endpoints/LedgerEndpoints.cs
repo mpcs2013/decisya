@@ -14,7 +14,7 @@ using Microsoft.Net.Http.Headers;
 namespace Decisya.Modules.Ledger.Endpoints;
 
 /// <summary>
-/// The five <c>/api/ledger</c> operations (issue #341, G2 "API surface"). The group requires the entitlement
+/// The seven <c>/api/ledger</c> operations (issues #341 and #393, G2 "API surface"). The group requires the entitlement
 /// policy of <c>ledger.transactions</c>, which both plans hold; each write also requires
 /// <see cref="LedgerModule.OwnerPolicy"/> and carries a <see cref="LedgerOperationMetadata"/>. There is no
 /// <c>NoEntitlementRequired</c> marker. Handlers are thin: they parse, validate, call the module's handler or
@@ -76,6 +76,25 @@ internal static class LedgerEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapPut("/accounts/{accountId}/opening-balance", CorrectOpeningBalanceAsync)
+            .RequireAuthorization(LedgerModule.OwnerPolicy)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationOpeningBalanceCorrect))
+            .WithName("Ledger_CorrectOpeningBalance")
+            .Produces<AccountDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapDelete("/accounts/{accountId}", DeleteAccountAsync)
+            .RequireAuthorization(LedgerModule.OwnerPolicy)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationDelete))
+            .WithName("Ledger_DeleteAccount")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         return group;
     }
 
@@ -101,6 +120,7 @@ internal static class LedgerEndpoints
     private static async Task<IResult> CreateAccountAsync(
         HttpContext http,
         CreateAccountHandler handler,
+        OpeningDateLimit limit,
         ILogger<LedgerRequests> logger,
         CancellationToken cancellationToken)
     {
@@ -134,7 +154,7 @@ internal static class LedgerEndpoints
 
         return result.Outcome == LedgerOutcome.Succeeded
             ? TypedResults.Created($"/api/ledger/accounts/{result.Account!.Id:D}", result.Account)
-            : Refusal(http, result.Outcome);
+            : Refusal(http, result.Outcome, limit);
     }
 
     private static async Task<IResult> RenameAccountAsync(
@@ -166,13 +186,14 @@ internal static class LedgerEndpoints
 
         return result.Outcome == LedgerOutcome.Succeeded
             ? TypedResults.Ok(result.Account!)
-            : Refusal(http, result.Outcome);
+            : Refusal(http, result.Outcome, null);
     }
 
     private static async Task<IResult> ChangeAccountCurrencyAsync(
         string accountId,
         HttpContext http,
         ChangeAccountCurrencyHandler handler,
+        OpeningDateLimit limit,
         ILogger<LedgerRequests> logger,
         CancellationToken cancellationToken)
     {
@@ -206,7 +227,62 @@ internal static class LedgerEndpoints
 
         return result.Outcome == LedgerOutcome.Succeeded
             ? TypedResults.Ok(result.Account!)
-            : Refusal(http, result.Outcome);
+            : Refusal(http, result.Outcome, limit);
+    }
+
+    private static async Task<IResult> CorrectOpeningBalanceAsync(
+        string accountId,
+        HttpContext http,
+        CorrectOpeningBalanceHandler handler,
+        OpeningDateLimit limit,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationOpeningBalanceCorrect;
+
+        if (!TryReadId(accountId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var body = await ReadBodyAsync<CorrectOpeningBalanceRequest>(http, cancellationToken).ConfigureAwait(false);
+        if (body is null)
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var openingError = AccountInput.ReadCorrection(body.OpeningBalance, body.OpeningDate, out var balance, out var date);
+        if (openingError is not null)
+        {
+            return Reject(http, logger, operation, openingError);
+        }
+
+        var result = await handler
+            .HandleAsync(new CorrectOpeningBalance(id, balance, date), cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Outcome == LedgerOutcome.Succeeded
+            ? TypedResults.Ok(result.Account!)
+            : Refusal(http, result.Outcome, limit);
+    }
+
+    private static async Task<IResult> DeleteAccountAsync(
+        string accountId,
+        HttpContext http,
+        DeleteAccountHandler handler,
+        CancellationToken cancellationToken)
+    {
+        // No body is read. A malformed id is the same 404 as a missing one (M393-01).
+        if (!TryReadId(accountId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var result = await handler.HandleAsync(new DeleteAccount(id), cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == LedgerOutcome.Succeeded
+            ? TypedResults.NoContent()
+            : Refusal(http, result.Outcome, null);
     }
 
     /// <summary>
@@ -288,8 +364,17 @@ internal static class LedgerEndpoints
         return Problem(http, StatusCodes.Status400BadRequest, code);
     }
 
-    private static ProblemHttpResult Refusal(HttpContext http, LedgerOutcome outcome) => outcome switch
+    private static ProblemHttpResult Refusal(HttpContext http, LedgerOutcome outcome, OpeningDateLimit? limit) => outcome switch
     {
+        LedgerOutcome.OpeningDateTooFarAhead when limit is not null => Problem(
+            http,
+            StatusCodes.Status400BadRequest,
+            LedgerErrorCodes.OpeningDateTooFarAhead,
+            detail: $"The opening date can be at most {limit.MaxDaysAhead} days in the future.",
+            maxDaysAhead: limit.MaxDaysAhead),
+        LedgerOutcome.OpeningBalanceUnchanged => Problem(http, StatusCodes.Status400BadRequest, LedgerErrorCodes.OpeningBalanceUnchanged),
+        LedgerOutcome.CurrencyMismatch => Problem(http, StatusCodes.Status400BadRequest, LedgerErrorCodes.CurrencyMismatch),
+        LedgerOutcome.AccountHasTransactions => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.AccountHasTransactions),
         LedgerOutcome.Forbidden => Problem(http, StatusCodes.Status403Forbidden),
         LedgerOutcome.NotFound => NotFound(http),
         LedgerOutcome.LimitReached => Problem(
@@ -312,7 +397,7 @@ internal static class LedgerEndpoints
     /// contains an entity, column, value or name.
     /// </summary>
     private static ProblemHttpResult Problem(
-        HttpContext http, int statusCode, string? code = null, string? detail = null, int? limit = null)
+        HttpContext http, int statusCode, string? code = null, string? detail = null, int? limit = null, int? maxDaysAhead = null)
     {
         var extensions = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -327,6 +412,11 @@ internal static class LedgerEndpoints
         if (limit is { } value)
         {
             extensions["limit"] = value;
+        }
+
+        if (maxDaysAhead is { } days)
+        {
+            extensions["maxDaysAhead"] = days;
         }
 
         return TypedResults.Problem(statusCode: statusCode, detail: detail, extensions: extensions);

@@ -35,4 +35,13 @@ public static class LedgerErrorCodes
 
     /// <summary>The account holds a transaction, so its currency can no longer change.</summary>
     public const string CurrencyLocked = "ledger.currency_locked";
+
+    /// <summary>The opening date lies further in the future than the configured limit (the body carries <c>maxDaysAhead</c>).</summary>
+    public const string OpeningDateTooFarAhead = "ledger.opening_date_too_far_ahead";
+
+    /// <summary>A correction restated the stored opening balance and date.</summary>
+    public const string OpeningBalanceUnchanged = "ledger.opening_balance_unchanged";
+
+    /// <summary>The account holds a transaction, so its opening balance cannot be corrected and it cannot be deleted here.</summary>
+    public const string AccountHasTransactions = "ledger.account_has_transactions";
 }

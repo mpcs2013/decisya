@@ -153,28 +153,29 @@ public class ApiBoundaryTests
         result.IsSuccessful.Should().BeTrue(string.Join(", ", result.FailingTypeNames ?? []));
     }
 
-    // #20 G2 static rule, updated by #21, #23, #24, #25 and #341 (R-L14; G2's "Static rule, update" rows):
-    // Decisya.Api.csproj carries exactly six ProjectReferences (Decisya.ServiceDefaults,
+    // #20 G2 static rule, updated by #21, #23, #24, #25, #341 and #401 (R-L14; G2's "Static rule, update" rows):
+    // Decisya.Api.csproj carries exactly seven ProjectReferences (Decisya.ServiceDefaults,
     // Decisya.Modules.Tenancy, Decisya.Modules.Entitlements, Decisya.Modules.Audit,
-    // Decisya.Modules.Admin, Decisya.Modules.Ledger) and exactly three PackageReferences (since #164 the
+    // Decisya.Modules.Admin, Decisya.Modules.Ledger, Decisya.Modules.IdentityOps) and exactly three PackageReferences (since #164 the
     // Ostium JWT package, which brings JwtBearer transitively; since #231 WolverineFx, the one approved
     // messaging package, in-process only per ADR-0024 point 2, so no Wolverine store or transport package;
     // since #341 Microsoft.AspNetCore.OpenApi, in Decisya.Api only, G3 M341-06): EF Core reaches Decisya.Api
     // only transitively, through the modules, never as a direct package reference.
     [Fact]
-    public void Decisya_Api_csproj_has_exactly_the_ServiceDefaults_Tenancy_Entitlements_Audit_Admin_and_Ledger_ProjectReferences_and_only_the_Ostium_Jwt_WolverineFx_and_OpenApi_packages()
+    public void Decisya_Api_csproj_has_exactly_the_ServiceDefaults_Tenancy_Entitlements_Audit_Admin_Ledger_and_IdentityOps_ProjectReferences_and_only_the_Ostium_Jwt_WolverineFx_and_OpenApi_packages()
     {
         var csprojPath = RepoPaths.Find(Path.Combine("src", "Decisya.Api", "Decisya.Api.csproj"));
         var content = File.ReadAllText(csprojPath);
 
         var projectReferenceCount = System.Text.RegularExpressions.Regex.Count(content, "<ProjectReference\\b");
-        projectReferenceCount.Should().Be(6, "Decisya.Api should reference only Decisya.ServiceDefaults, Decisya.Modules.Tenancy, Decisya.Modules.Entitlements, Decisya.Modules.Audit, Decisya.Modules.Admin and Decisya.Modules.Ledger");
+        projectReferenceCount.Should().Be(7, "Decisya.Api should reference only Decisya.ServiceDefaults, Decisya.Modules.Tenancy, Decisya.Modules.Entitlements, Decisya.Modules.Audit, Decisya.Modules.Admin, Decisya.Modules.Ledger and Decisya.Modules.IdentityOps");
         content.Should().Contain("Decisya.ServiceDefaults.csproj");
         content.Should().Contain("Decisya.Modules.Tenancy.csproj");
         content.Should().Contain("Decisya.Modules.Entitlements.csproj");
         content.Should().Contain("Decisya.Modules.Audit.csproj");
         content.Should().Contain("Decisya.Modules.Admin.csproj");
         content.Should().Contain("Decisya.Modules.Ledger.csproj");
+        content.Should().Contain("Decisya.Modules.IdentityOps.csproj");
 
         var packageReferenceIds = System.Text.RegularExpressions.Regex
             .Matches(content, "<PackageReference Include=\"([^\"]+)\"")
@@ -310,6 +311,14 @@ public class ApiBoundaryTests
     public void No_file_under_src_logs_or_buffers_a_request_body(string banned) =>
         FilesUnderSrcContaining(banned, "*.cs").Should().BeEmpty($"'{banned}' must never appear under src/ (G4-25-04)");
 
+    // #401 (G3 S401-01, orchestrator's recorded call at G4): the one narrow exception. Exactly this file may
+    // assign the switch, and only the value false (IdentityOpsConnection forces the redaction on by code).
+    // Any other value in this file, and the switch in any other file, still fails.
+    private const string IdentityOpsConnectionRelativePath =
+        "src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/IdentityOpsConnection.cs";
+
+    private const string AllowedErrorDetailAssignment = @"\bIncludeErrorDetail\s*=(?!=)\s*false\s*[,;]";
+
     [Theory]
     [InlineData("Include Error Detail")]
     [InlineData("IncludeErrorDetail(?!s)")] // not JwtBearer's unrelated IncludeErrorDetails (false since #20)
@@ -317,7 +326,54 @@ public class ApiBoundaryTests
     {
         foreach (var pattern in new[] { "*.cs", "*.json", "*.csproj", "*.props", "*.targets" })
         {
-            FilesUnderSrcContaining(banned, pattern, asRegex: true).Should().BeEmpty($"'{banned}' must never appear under src/ ({pattern}; G4-25-04)");
+            FilesUnderSrcContaining(banned, pattern, asRegex: true)
+                .Where(path => !IsOnlyTheAllowedErrorDetailAssignment(path, banned))
+                .Should().BeEmpty($"'{banned}' must never appear under src/ ({pattern}; G4-25-04)");
+        }
+    }
+
+    private static bool IsOnlyTheAllowedErrorDetailAssignment(string path, string banned)
+    {
+        var relative = Path.GetRelativePath(RepoPaths.Find(string.Empty), path).Replace('\\', '/');
+        return IsOnlyTheAllowedErrorDetailAssignment(relative, File.ReadAllText(path), banned);
+    }
+
+    private static bool IsOnlyTheAllowedErrorDetailAssignment(string relative, string content, string banned)
+    {
+        if (!string.Equals(relative, IdentityOpsConnectionRelativePath, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var withoutAllowed = System.Text.RegularExpressions.Regex.Replace(
+            content, AllowedErrorDetailAssignment, string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return !System.Text.RegularExpressions.Regex.IsMatch(
+            withoutAllowed, banned, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    // #401 red fixtures (G3 S401-01): the exception is one file and one value. A file the scan finds that is not
+    // "only the allowed assignment" is reported by the test above.
+    [Theory]
+    [InlineData("Include Error Detail")]
+    [InlineData("IncludeErrorDetail(?!s)")]
+    public void The_Npgsql_error_detail_exception_covers_the_assignment_of_false_in_one_file_only(string banned)
+    {
+        const string False = "var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = false, };";
+        const string True = "var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = true, };";
+        const string Keyword = "var s = \"Host=h;Include Error Detail=true\";";
+        const string Other = "src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerConnection.cs";
+
+        if (banned.StartsWith("IncludeErrorDetail", StringComparison.Ordinal))
+        {
+            IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, False, banned).Should().BeTrue();
+            IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, True, banned).Should().BeFalse("true is never exempt, even in that file");
+            IsOnlyTheAllowedErrorDetailAssignment(Other, False, banned).Should().BeFalse("false is exempt in that file only");
+            IsOnlyTheAllowedErrorDetailAssignment(Other, True, banned).Should().BeFalse();
+        }
+        else
+        {
+            IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, Keyword, banned).Should().BeFalse("the connection-string keyword is never exempt");
+            IsOnlyTheAllowedErrorDetailAssignment(Other, Keyword, banned).Should().BeFalse();
         }
     }
 

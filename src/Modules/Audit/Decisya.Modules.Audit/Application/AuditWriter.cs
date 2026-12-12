@@ -109,5 +109,9 @@ internal sealed partial class AuditWriter(ICurrentTenant ambient, ICurrentCaller
     }
 
     private static bool IsLedgerAction(AuditAction action) =>
-        action is AuditAction.LedgerAccountCreate or AuditAction.LedgerAccountRename or AuditAction.LedgerAccountCurrencyChange;
+        action is AuditAction.LedgerAccountCreate
+            or AuditAction.LedgerAccountRename
+            or AuditAction.LedgerAccountCurrencyChange
+            or AuditAction.LedgerAccountOpeningBalanceCorrect
+            or AuditAction.LedgerAccountDelete;
 }

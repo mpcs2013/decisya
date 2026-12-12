@@ -90,6 +90,52 @@ internal static class AccountInput
         return null;
     }
 
+    /// <summary>
+    /// The correction's shape checks, before any database access, in this order: the balance's own currency
+    /// (currency_invalid), the amount range (amount_invalid), the date (opening_date_invalid), the pairing
+    /// (opening_pair_invalid). The match with the account's currency needs the account and is the handler's.
+    /// </summary>
+    public static string? ReadCorrection(
+        MoneyDto? openingBalance, string? openingDate, out Money? balance, out LocalDate? date)
+    {
+        balance = null;
+        date = null;
+
+        Currency balanceCurrency = default;
+        if (openingBalance is not null && !TryReadCurrency(openingBalance.Currency, out balanceCurrency))
+        {
+            return LedgerErrorCodes.CurrencyInvalid;
+        }
+
+        if (openingBalance is not null
+            && (openingBalance.AmountMinor < MoneyDto.MinAmountMinor || openingBalance.AmountMinor > MoneyDto.MaxAmountMinor))
+        {
+            return LedgerErrorCodes.AmountInvalid;
+        }
+
+        if (openingDate is not null)
+        {
+            if (!TryReadDate(openingDate, out var parsed))
+            {
+                return LedgerErrorCodes.OpeningDateInvalid;
+            }
+
+            date = parsed;
+        }
+
+        if ((openingBalance is null) != (openingDate is null))
+        {
+            return LedgerErrorCodes.OpeningPairInvalid;
+        }
+
+        if (openingBalance is not null)
+        {
+            balance = Money.FromMinorUnits(openingBalance.AmountMinor, balanceCurrency);
+        }
+
+        return null;
+    }
+
     /// <summary>A strict ISO calendar date <c>yyyy-MM-dd</c> with a year from 1 to 9999 (the <see cref="DateOnly"/> range).</summary>
     private static bool TryReadDate(string text, out LocalDate date)
     {

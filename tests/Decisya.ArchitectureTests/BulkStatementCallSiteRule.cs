@@ -7,7 +7,7 @@ namespace Decisya.ArchitectureTests;
 /// <summary>
 /// Issue #341, G6-341-05 (c), G3 M341-02 (c), threat T341-02. A bulk statement (<c>ExecuteUpdate(Async)</c>,
 /// <c>ExecuteDelete(Async)</c>) bypasses <c>SaveChanges</c> and its guards, so the Ledger module is allowed exactly
-/// one: the book-row lock in <c>CreateAccountHandler.LockBookAsync</c>. The rule collects every call site of the two
+/// one: the book-row lock in <c>AccountBookLock.TakeAsync</c>. The rule collects every call site of the two
 /// bulk-update names and the two bulk-delete names in the types it covers (including compiler-generated closures and
 /// async state machines, credited to the method a human wrote) and fails when:
 /// <list type="bullet">
@@ -19,7 +19,7 @@ namespace Decisya.ArchitectureTests;
 public static class BulkStatementCallSiteRule
 {
     /// <summary>The one permitted bulk-update site in the Ledger module, as <c>Namespace.Type.Method</c>.</summary>
-    public const string LedgerLockSite = "Decisya.Modules.Ledger.Application.CreateAccountHandler.LockBookAsync";
+    public const string LedgerLockSite = "Decisya.Modules.Ledger.Application.AccountBookLock.TakeAsync";
 
     private static readonly HashSet<string> UpdateNames = ["ExecuteUpdate", "ExecuteUpdateAsync"];
     private static readonly HashSet<string> DeleteNames = ["ExecuteDelete", "ExecuteDeleteAsync"];

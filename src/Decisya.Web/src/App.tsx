@@ -1,7 +1,21 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactElement,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
+import { AccountsPage } from './accounts/AccountsPage';
 import { loginUrl, PLATFORM_ADMIN_ROLE, TOO_MANY_REQUESTS_MESSAGE } from './api/bff';
-import { isAllowed } from './api/capabilities';
+import {
+  createManifestRefresher,
+  isAllowed,
+  loadManifest,
+  type ManifestRefresher,
+} from './api/capabilities';
 import { LegalPage } from './legal/LegalPage';
 import { findLegalPage, languageFromSearch } from './legal/pages';
 import { PageHeading } from './PageHeading';
@@ -67,13 +81,20 @@ function NotFoundPage(): ReactElement {
   );
 }
 
-function GatedPage(props: { route: RouteDef; session: Session }): ReactElement {
-  const { route, session } = props;
+function GatedPage(props: {
+  route: RouteDef;
+  session: Session;
+  onForbidden: () => void;
+}): ReactElement {
+  const { route, session, onForbidden } = props;
   if (!session.me.isAuthenticated) {
     return <SignedOut />;
   }
   if (!isAllowed(session.manifest, route.feature)) {
     return <DeniedPage />;
+  }
+  if (route.view === 'accounts') {
+    return <AccountsPage heading={route.heading} onForbidden={onForbidden} />;
   }
   return (
     <>
@@ -89,17 +110,68 @@ export function App(): ReactElement {
   const alertRef = useRef<HTMLParagraphElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const signingOut = useRef(false);
+  const loadId = useRef(0);
+  const refresher = useRef<ManifestRefresher | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    loadId.current += 1;
+    const id = loadId.current;
     void loadSession().then((loaded) => {
-      if (!cancelled) {
+      if (loadId.current === id) {
         setSession(loaded);
       }
     });
     return () => {
-      cancelled = true;
+      loadId.current += 1;
     };
+  }, []);
+
+  // M342-03: the back-forward cache must not keep names, balances or the e-mail address. When
+  // the page enters the cache, the session and every page's state are dropped synchronously (so
+  // the snapshot is empty); when it comes back from the cache, the session is loaded again.
+  useEffect(() => {
+    function onPageHide(event: PageTransitionEvent): void {
+      if (event.persisted) {
+        loadId.current += 1;
+        flushSync(() => {
+          setSession(null);
+        });
+      }
+    }
+    function onPageShow(event: PageTransitionEvent): void {
+      if (event.persisted) {
+        loadId.current += 1;
+        const id = loadId.current;
+        setSession(null);
+        void loadSession().then((loaded) => {
+          if (loadId.current === id) {
+            setSession(loaded);
+          }
+        });
+      }
+    }
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, []);
+
+  // ADR-0008 amendment 1, point 4: a 403 on a gated /api call re-fetches the manifest once per
+  // page load. A ready answer replaces the manifest; a key now denied turns the route into the
+  // denial page on the next render.
+  const handleForbidden = useCallback((): void => {
+    refresher.current ??= createManifestRefresher(() => loadManifest());
+    void refresher.current.onForbidden().then((result) => {
+      if (result !== null && result.status === 'ready') {
+        setSession((previous) =>
+          previous === null
+            ? previous
+            : { ...previous, manifest: result.manifest, manifestStatus: 'ready' },
+        );
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -211,7 +283,7 @@ export function App(): ReactElement {
                   route.feature === null ? (
                     <HomePage session={session} />
                   ) : (
-                    <GatedPage route={route} session={session} />
+                    <GatedPage route={route} session={session} onForbidden={handleForbidden} />
                   )
                 }
               />

@@ -72,7 +72,8 @@ public sealed class EnvelopeTenantMiddleware(
         {
             // The message scope's RequestCaller is fresh: it is set exactly once, here, and the
             // platform-admin and MFA facts are false by construction.
-            requestCaller.Set(resolution, callerId, isPlatformAdmin: false, hasMfaLevel: false);
+            // Message scopes carry no person until #402 (ADR-0028 interim state): person is null.
+            requestCaller.Set(resolution, callerId, person: null, isPlatformAdmin: false, hasMfaLevel: false);
         }
         else if (requestCaller.Resolution != resolution
             || !string.Equals(requestCaller.UserId, callerId, StringComparison.Ordinal)

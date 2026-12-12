@@ -1,6 +1,7 @@
 using Decisya.Modules.Ledger.Contracts;
 using Decisya.Modules.Ledger.Domain;
 using Decisya.SharedKernel;
+using NodaTime;
 using NodaTime.Text;
 
 namespace Decisya.Modules.Ledger.Application;
@@ -12,7 +13,7 @@ namespace Decisya.Modules.Ledger.Application;
 /// </summary>
 internal static class AccountMapper
 {
-    public static AccountDto ToDto(Account account, AccountActivitySummary activity) =>
+    public static AccountDto ToDto(Account account, AccountActivitySummary activity, LocalDate today) =>
         new(
             account.Id,
             account.Name,
@@ -20,7 +21,8 @@ internal static class AccountMapper
             ToMoneyDto(account.OpeningBalance),
             account.OpeningDate is { } date ? LocalDatePattern.Iso.Format(date) : null,
             ToMoneyDto(account.BalanceWith(activity.NetMinor)),
-            activity.HoldsTransaction);
+            activity.HoldsTransaction,
+            OpeningDateLimit.DaysAhead(account.OpeningDate, today));
 
     private static MoneyDto ToMoneyDto(Money money)
     {

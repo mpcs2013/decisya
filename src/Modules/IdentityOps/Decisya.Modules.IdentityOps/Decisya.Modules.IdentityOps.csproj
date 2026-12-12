@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- TargetFramework, Nullable, ImplicitUsings and analyzers come from Directory.Build.props. -->
+  <!-- No FrameworkReference to Microsoft.AspNetCore.App and no Endpoints/ (#401 G2, Audit's shape):
+       the module has no HTTP surface; the Api resolves the caller's person through its Contracts. -->
+  <ItemGroup>
+    <!-- Npgsql.EntityFrameworkCore.PostgreSQL (already pinned): IdentityOpsDbContext and its migration.
+         It brings Microsoft.Extensions.DependencyInjection.Abstractions transitively, so the scaffold's
+         direct reference is dropped (NU1510 pruning), as in Audit. -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <!-- NodaTime (already pinned): Instant on IdentityLink, IClock (invariant 4). -->
+    <PackageReference Include="NodaTime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Decisya.Modules.IdentityOps.Contracts\Decisya.Modules.IdentityOps.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Decisya.SharedKernel\Decisya.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\Decisya.Infrastructure.Persistence\Decisya.Infrastructure.Persistence.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- G2: exactly the module's own test assembly. -->
+    <InternalsVisibleTo Include="Decisya.Modules.IdentityOps.Tests" />
+  </ItemGroup>
+
+</Project>

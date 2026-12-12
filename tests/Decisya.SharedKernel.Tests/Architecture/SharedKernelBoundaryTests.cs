@@ -21,11 +21,25 @@ public class SharedKernelBoundaryTests
     ];
 
     [Fact]
-    public void Tenancy_types_only_depend_on_System_and_Tenancy()
+    public void Tenancy_types_only_depend_on_System_Tenancy_and_Identity()
     {
+        // #401 (ADR-0028): ICurrentCaller.PersonId is a Decisya.SharedKernel.Identity.PersonId, the one extra namespace.
         var result = Types.InAssembly(typeof(TenantId).Assembly)
             .That().ResideInNamespace("Decisya.SharedKernel.Tenancy")
-            .Should().OnlyHaveDependenciesOn("System", "Decisya.SharedKernel.Tenancy")
+            .Should().OnlyHaveDependenciesOn("System", "Decisya.SharedKernel.Tenancy", "Decisya.SharedKernel.Identity")
+            .GetResult();
+
+        result.IsSuccessful.Should().BeTrue(FailureDetail(result));
+    }
+
+    [Fact]
+    public void Identity_types_only_depend_on_System_Identity_and_the_Observability_marker()
+    {
+        // PersonId's files use System.Text.Json (converters; covered by "System") and
+        // Decisya.SharedKernel.Observability (the [Sensitive] marker on PersonId).
+        var result = Types.InAssembly(typeof(TenantId).Assembly)
+            .That().ResideInNamespace("Decisya.SharedKernel.Identity")
+            .Should().OnlyHaveDependenciesOn("System", "Decisya.SharedKernel.Identity", "Decisya.SharedKernel.Observability")
             .GetResult();
 
         result.IsSuccessful.Should().BeTrue(FailureDetail(result));

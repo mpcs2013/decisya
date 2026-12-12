@@ -18,7 +18,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("audit")
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -77,7 +77,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
 
                     b.ToTable("audit_records", "audit", t =>
                         {
-                            t.HasCheckConstraint("ck_audit_records_action", "action IN ('entitlements.trial.start', 'entitlements.override.grant', 'entitlements.override.revoke', 'ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change')");
+                            t.HasCheckConstraint("ck_audit_records_action", "action IN ('entitlements.trial.start', 'entitlements.override.grant', 'entitlements.override.revoke', 'ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete')");
 
                             t.HasCheckConstraint("ck_audit_records_actor", "length(btrim(actor_user_id)) > 0");
 
@@ -85,7 +85,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_audit_records_outcome", "outcome IN ('succeeded')");
 
-                            t.HasCheckConstraint("ck_audit_records_subject", "(action IN ('ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change')) = (subject_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_audit_records_subject", "(action IN ('ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete')) = (subject_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_audit_records_trace_id", "trace_id IS NULL OR trace_id ~ '^[0-9a-f]{32}$'");
                         });

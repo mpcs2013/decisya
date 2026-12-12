@@ -25,9 +25,20 @@ public class NoSensitiveEfSwitchesTests
     /// <summary>The Npgsql connection-string keyword (G3): case-insensitive, and spelled with a space in a connection string.</summary>
     private const string BannedConnectionStringKeyword = "Include Error Detail";
 
+    /// <summary>
+    /// #401 (G3 S401-01, the orchestrator's recorded call at G4): the one narrow exception. Exactly this file
+    /// forces the Npgsql error-detail redaction on by code, so it may assign the switch, and only the value
+    /// <c>false</c>. Any other value in this file, and the switch in any other file, still fails.
+    /// </summary>
+    private const string IdentityOpsConnectionRelativePath =
+        "src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/IdentityOpsConnection.cs";
+
+    private const string AllowedErrorDetailAssignment = @"\bIncludeErrorDetail\s*=(?!=)\s*false\s*[,;]";
+
     [Fact]
     public void No_file_under_src_enables_a_sensitive_EF_or_Npgsql_diagnostic_switch()
     {
+        var repoRoot = RepoPaths.Find(string.Empty);
         var srcRoot = RepoPaths.Find("src");
         var violations = new List<string>();
 
@@ -39,32 +50,81 @@ public class NoSensitiveEfSwitchesTests
                 continue;
             }
 
-            var rawText = File.ReadAllText(file);
+            var relative = Path.GetRelativePath(repoRoot, file).Replace('\\', '/');
+            var isCs = file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
 
-            // A .cs file's own comments may legitimately name a banned identifier to explain
-            // why it must never be used (e.g. TenantDbContext's own remarks on
-            // AddDbContextPool). Only executable text is checked; .json has no comments to
-            // strip.
-            var text = file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) ? StripComments(rawText) : rawText;
-
-            foreach (var identifier in BannedIdentifiers)
-            {
-                // Word-boundary, not a plain substring match: ASP.NET's own (unrelated, and
-                // already correctly used) JwtBearerOptions.IncludeErrorDetails must never trip
-                // the ban on Npgsql's distinct, singular IncludeErrorDetail.
-                if (Regex.IsMatch(text, $@"\b{Regex.Escape(identifier)}\b", RegexOptions.None))
-                {
-                    violations.Add($"{file}: {identifier}");
-                }
-            }
-
-            if (text.Contains(BannedConnectionStringKeyword, StringComparison.OrdinalIgnoreCase))
-            {
-                violations.Add($"{file}: {BannedConnectionStringKeyword}");
-            }
+            violations.AddRange(ViolationsIn(relative, File.ReadAllText(file), isCs).Select(name => $"{file}: {name}"));
         }
 
         violations.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The banned names one file holds. A .cs file's own comments may legitimately name a banned identifier to
+    /// explain why it must never be used (e.g. TenantDbContext's own remarks on AddDbContextPool). Only
+    /// executable text is checked; .json has no comments to strip. Only an assignment of false, and only in the
+    /// one exempt file, is taken out of the scanned text (#401).
+    /// </summary>
+    internal static List<string> ViolationsIn(string relativePath, string rawText, bool isCsFile)
+    {
+        var found = new List<string>();
+        var text = isCsFile ? StripComments(rawText) : rawText;
+
+        if (string.Equals(relativePath, IdentityOpsConnectionRelativePath, StringComparison.Ordinal))
+        {
+            text = Regex.Replace(text, AllowedErrorDetailAssignment, string.Empty);
+        }
+
+        foreach (var identifier in BannedIdentifiers)
+        {
+            // Word-boundary, not a plain substring match: ASP.NET's own (unrelated, and
+            // already correctly used) JwtBearerOptions.IncludeErrorDetails must never trip
+            // the ban on Npgsql's distinct, singular IncludeErrorDetail.
+            if (Regex.IsMatch(text, $@"\b{Regex.Escape(identifier)}\b", RegexOptions.None))
+            {
+                found.Add(identifier);
+            }
+        }
+
+        if (text.Contains(BannedConnectionStringKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            found.Add(BannedConnectionStringKeyword);
+        }
+
+        return found;
+    }
+
+    // ---- #401 red fixtures (G3 S401-01): the exception covers one file and one value, nothing else ----
+
+    [Fact]
+    public void The_exempt_file_may_assign_IncludeErrorDetail_false_and_nothing_is_reported()
+    {
+        var content = "var b = new NpgsqlConnectionStringBuilder(s) { MaxPoolSize = 20, IncludeErrorDetail = false, };";
+
+        ViolationsIn(IdentityOpsConnectionRelativePath, content, isCsFile: true).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = true, };")]
+    [InlineData("var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = true };")]
+    [InlineData("b.IncludeErrorDetail = !false;")]
+    [InlineData("b.IncludeErrorDetail = flag;")]
+    [InlineData("b.IncludeErrorDetail = false || true;")]
+    [InlineData("b.ConnectionString = \"Host=h;Include Error Detail=true\";")]
+    [InlineData("b.IncludeErrorDetail = false; b.IncludeErrorDetail = true;")]
+    public void IncludeErrorDetail_with_any_value_other_than_false_still_fails_in_the_exempt_file(string content)
+    {
+        ViolationsIn(IdentityOpsConnectionRelativePath, content, isCsFile: true).Should().NotBeEmpty(content);
+    }
+
+    [Theory]
+    [InlineData("src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/OtherFile.cs")]
+    [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/IdentityOpsConnection.cs")]
+    [InlineData("src/Decisya.Api/Program.cs")]
+    public void IncludeErrorDetail_false_and_true_both_still_fail_in_any_other_file(string relativePath)
+    {
+        ViolationsIn(relativePath, "b.IncludeErrorDetail = false;", isCsFile: true).Should().Contain("IncludeErrorDetail");
+        ViolationsIn(relativePath, "b.IncludeErrorDetail = true;", isCsFile: true).Should().Contain("IncludeErrorDetail");
     }
 
     /// <summary>Naive but sufficient for this scan: strips <c>//</c> and <c>/* */</c> comments so a doc comment explaining why a switch is banned does not trip the ban itself.</summary>

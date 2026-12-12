@@ -69,7 +69,7 @@ public class LogCaptureTests : IDisposable
         // sharing the same capturing provider, so its records land in the same scan below.
         await using var outageFactory = ApiTestFactory.Create(
             _issuer,
-            configurationManager: UnreachableConfigurationManager.Create(),
+            frameworkKeySource: UnreachableConfigurationManager.Create(), // #374: through Configure, so the Ostium wrapper is in the path
             configureLogging: logging =>
             {
                 logging.AddProvider(capturingProvider);

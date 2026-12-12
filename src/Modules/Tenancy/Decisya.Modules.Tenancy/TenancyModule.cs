@@ -4,6 +4,7 @@ using Decisya.Modules.Tenancy.Application;
 using Decisya.Modules.Tenancy.Contracts;
 using Decisya.Modules.Tenancy.Endpoints;
 using Decisya.Modules.Tenancy.Infrastructure;
+using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -33,9 +34,18 @@ public static class TenancyModule
     /// the JIT provisioning gate and the <c>Tenancy.Owner</c> authorization policy.
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="connectionString"/> is null or blank. Never includes the connection string itself in the message.</exception>
-    public static IServiceCollection AddTenancyModule(this IServiceCollection services, string connectionString)
+    /// <param name="services">The service collection.</param>
+    /// <param name="connectionString">The <c>tenancy</c> connection string.</param>
+    /// <param name="reservedTenantIds">
+    /// Tenant ids the membership gate refuses before any query (S334-01). Required, with no default: the
+    /// application owns the value. Null throws <see cref="ArgumentNullException"/>; an uninitialized id throws
+    /// <see cref="ArgumentException"/>.
+    /// </param>
+    public static IServiceCollection AddTenancyModule(
+        this IServiceCollection services, string connectionString, IReadOnlyCollection<TenantId> reservedTenantIds)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(reservedTenantIds);
 
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -46,6 +56,7 @@ public static class TenancyModule
         services.AddDbContext<TenancyDbContext>(
             options => TenancyDbContextOptions.Configure(options, connectionString));
 
+        services.AddSingleton(new ReservedTenantIds(reservedTenantIds));
         services.AddScoped<TenantMembershipGate>();
         services.AddScoped<ITenantExistence, TenantExistence>();
         services.AddScoped<ICallerTenantRole, CallerTenantRole>();

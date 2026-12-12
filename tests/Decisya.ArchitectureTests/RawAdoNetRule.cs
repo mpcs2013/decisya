@@ -21,12 +21,27 @@ public static class RawAdoNetRule
     /// <summary>
     /// What the scope uses today: reading <c>DbTransaction.Connection</c> (the writer) and the
     /// <c>DbException.SqlState</c> (as the <c>PostgresException</c> pattern reads it) and <c>PostgresException.ConstraintName</c> (<c>UniqueViolation</c>, <c>TenantMembershipGate</c>).
+    /// Since #401, also the <c>NpgsqlConnectionStringBuilder</c> members <c>IdentityOpsConnection</c> uses to
+    /// build a limited connection string; a string builder does no data access.
     /// </summary>
     internal static readonly IReadOnlySet<(string DeclaringType, string MemberName)> AllowedMembers = new HashSet<(string, string)>
     {
         ("System.Data.Common.DbTransaction", "get_Connection"),
         ("System.Data.Common.DbException", "get_SqlState"),
         ("Npgsql.PostgresException", "get_ConstraintName"),
+
+        // #401, IdentityOpsConnection: exactly the builder members it calls, nothing else from Npgsql.
+        ("Npgsql.NpgsqlConnectionStringBuilder", ".ctor"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "set_Pooling"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "set_MaxPoolSize"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "set_MinPoolSize"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "set_CommandTimeout"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "set_Timeout"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "set_IncludeErrorDetail"),
+        ("Npgsql.NpgsqlConnectionStringBuilder", "get_ConnectionString"),
+
+        // The compiler may reference the getter on the declaring base class when Npgsql does not override it.
+        ("System.Data.Common.DbConnectionStringBuilder", "get_ConnectionString"),
     };
 
     public static NetArchTest.Rules.TestResult Evaluate(params Assembly[] assemblies) =>

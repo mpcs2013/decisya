@@ -30,7 +30,7 @@ test('login, identity, navigation, denial and logout', async ({ page, baseURL, c
   const scenariosAllowed = live['forecasting.scenarios'] === true;
   const expectedNavigation = [
     'Home',
-    ...(transactionsAllowed ? ['Transactions'] : []),
+    ...(transactionsAllowed ? ['Accounts', 'Transactions'] : []),
     ...(scenariosAllowed ? ['Scenarios'] : []),
   ];
   expect(await navigationNames(page)).toEqual(expectedNavigation);
@@ -119,5 +119,5 @@ test('the keyboard order is skip link, header actions, navigation', async ({ pag
       await page.evaluate(() => document.activeElement?.textContent?.trim() ?? '(none)'),
     );
   }
-  expect(order).toEqual(['Skip to main content', 'Sign out', 'Home', 'Transactions']);
+  expect(order).toEqual(['Skip to main content', 'Sign out', 'Home', 'Accounts']);
 });

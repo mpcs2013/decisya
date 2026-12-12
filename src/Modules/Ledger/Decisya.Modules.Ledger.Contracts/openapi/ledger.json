@@ -77,6 +77,33 @@
         },
         "security": [ { "bffSession": [] } ],
         "x-decisya-feature": "ledger.transactions"
+      },
+      "delete": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_DeleteAccount",
+        "parameters": [
+          { "name": "accountId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
       }
     },
     "/api/ledger/accounts/{accountId}/name": {
@@ -150,12 +177,50 @@
         "security": [ { "bffSession": [] } ],
         "x-decisya-feature": "ledger.transactions"
       }
+    },
+    "/api/ledger/accounts/{accountId}/opening-balance": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_CorrectOpeningBalance",
+        "parameters": [
+          { "name": "accountId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CorrectOpeningBalanceRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
     }
   },
   "components": {
     "schemas": {
       "AccountDto": {
-        "required": [ "id", "name", "currency", "openingBalance", "openingDate", "balance", "currencyLocked" ],
+        "required": [ "id", "name", "currency", "openingBalance", "openingDate", "balance", "currencyLocked", "openingDateDaysAhead" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -164,7 +229,8 @@
           "openingBalance": { "$ref": "#/components/schemas/MoneyDto" },
           "openingDate": { "type": [ "null", "string" ], "format": "date" },
           "balance": { "$ref": "#/components/schemas/MoneyDto" },
-          "currencyLocked": { "type": "boolean" }
+          "currencyLocked": { "type": "boolean" },
+          "openingDateDaysAhead": { "type": [ "null", "integer" ], "format": "int32" }
         }
       },
       "AccountListResponse": {
@@ -199,6 +265,15 @@
         "properties": {
           "name": { "type": "string" },
           "currency": { "type": "string" },
+          "openingBalance": { "oneOf": [ { "type": "null" }, { "$ref": "#/components/schemas/MoneyDto" } ] },
+          "openingDate": { "type": [ "null", "string" ], "format": "date" }
+        },
+        "additionalProperties": false
+      },
+      "CorrectOpeningBalanceRequest": {
+        "required": [ "openingBalance", "openingDate" ],
+        "type": "object",
+        "properties": {
           "openingBalance": { "oneOf": [ { "type": "null" }, { "$ref": "#/components/schemas/MoneyDto" } ] },
           "openingDate": { "type": [ "null", "string" ], "format": "date" }
         },
@@ -240,10 +315,14 @@
               "ledger.opening_pair_invalid",
               "ledger.currency_unchanged",
               "ledger.account_limit_reached",
-              "ledger.currency_locked"
+              "ledger.currency_locked",
+              "ledger.opening_date_too_far_ahead",
+              "ledger.opening_balance_unchanged",
+              "ledger.account_has_transactions"
             ]
           },
-          "limit": { "type": "integer", "format": "int32" }
+          "limit": { "type": "integer", "format": "int32" },
+          "maxDaysAhead": { "type": "integer", "format": "int32" }
         }
       },
       "RenameAccountRequest": {
