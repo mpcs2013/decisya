@@ -6,17 +6,17 @@ Plan gate (addendum check): Free, gated by the existing feature key `ledger.tran
 
 Dates are provisional until the COND-03 re-plan (manifest).
 
-## Status: BLOCK, five questions for Marco plus one confirmation (see "Open questions")
+## Status: PASS, with Marco's answers of 2026-12-12 as binding input
 
-The stories below are written on the recommended answers, marked `[Qn]`. Each answer other than the recommendation changes the named scenarios only; the table in each question says which.
+Marco's decisions (`docs/ai/pipeline/413.md`, "G1 decisions") are recorded word for word in the manifest and summarised under "Decisions of Marco" below. They are marked `[Qn]` in the stories. They supersede my first-run recommendations where they differ: Q1 matches payees case-sensitively, Q5 allows a move to any account of the space including another currency, and the opening balance is an anchor at the start of its date.
 
 ## Who needs this, and does it change behaviour someone relies on
 
 - ACT-01 (the owner of a space) and ACT-02 (a member) record, correct and remove transactions. EP-21 (who added it and who changed it last) and EP-17 (per-person counts) read the creator and editor data later; EP-05, EP-06, EP-07 and #394 build on the transaction.
 - **Behaviour changes (announcement needed):**
   1. **An account that holds a transaction changes meaning in three existing places.** `currencyLocked` becomes true (#341, until now false for every account through the seam), and the correction of the opening balance (#393 Story 2) and the deletion of an account (#393 Story 3) refuse with the existing "account has transactions" code. Until now these refusals were proved only through the seam; from here they are reachable over HTTP. Who relies on it: the #342/#393 screens, which already handle these answers, and #394. Announce to frontend-dev, G5 (the HTTP proof #393 A6 and #341 "manual until EP-04" move to automated) and #394.
-  2. **The account balance becomes the opening balance plus its live transactions** (AC-02-4 of #341). An account response read before and after an add differs by the amount. Who relies on it: the #342 list and #394. Announce to the same readers.
-  3. **The ledger database role gains `DELETE` on the transactions table** (and, if Q1 option B, on nothing else new: payees are never deleted here). This narrows NFR-84's "select, insert and update" a second time, after the accounts-only grant of #393. G2 and G3 own the grant.
+  2. **The account balance becomes the opening balance (anchor) plus its live transactions dated on or after the opening date** (AC-02-4 of #341). An account response read before and after an add differs by the amount, unless the transaction is dated before the opening date (history, no effect on the current balance). Who relies on it: the #342 list and #394. Announce to the same readers.
+  3. **The ledger database role gains `DELETE` on the transactions table** (payees get insert and select only: they are never deleted here). This narrows NFR-84's "select, insert and update" a second time, after the accounts-only grant of #393. G2 and G3 own the grant.
   4. **The closed audit action set grows** by transaction actions (Story 8), a reviewed change of the Audit contract (G2).
   5. Nothing else existing changes. No external user exists yet (Phase 1, synthetic data only).
 
@@ -35,15 +35,17 @@ Clock note (invariant 4): "now" and "today" are read through the injected NodaTi
 
 ## Assumptions (decided here; each can be reversed by Marco)
 
-- A1. Balance of an account = its opening balance (#341, zero when none) + the signed sum of its live transactions. Income adds, spending subtracts. A transaction in the undo window (deleted, not yet gone) is not live: it is out of the balance at once.
+- A1. Opening anchor [Marco]. The opening balance and date are a virtual anchor: the balance at the START of the opening date. Current balance of an account = opening balance (zero when none) + the signed sum of its live transactions dated on or after the opening date. Income adds, spending subtracts. A transaction dated before the opening date is accepted as history and does not change the current balance; the balance at the start of any earlier date is reconstructed backward from the anchor (anchor minus the signed sum of the live transactions from that date up to the day before the opening date). Historical balances reflect only the transactions entered. An account with no opening date has the anchor at zero from the start: every live transaction counts. A transaction in the undo window (deleted, not yet gone) is not live: it is out of the balance and out of the history at once. Earlier-dated transactions still count as transactions for the #393 rules (currency lock, deletion, opening-balance correction). Users should set or correct the anchor before adding history; nothing stops them entering earlier-dated transactions.
+- A1b. Stable order [Marco]. Transactions are ordered by date, then by creation instant, then by id, always the same for equal dates; the reconstructed historical balance after the n-th transaction of a date follows that order.
 - A2. The wire carries a direction (income or spending) and a positive amount in minor units, never a signed amount and never a currency (the currency is the account's). Amount zero is refused. Names of members are G2's.
 - A3. Amount: integer minor units, 1 to 2^53 - 1 (the #341 range), no floating point, a decimal such as `12.5`, `1e3` or a string refused. A write that would take the account balance outside -(2^53 - 1) to 2^53 - 1 is refused with `ledger.balance_out_of_range`; nothing changes.
-- A4. Date: a calendar date in ISO form, from 1990-01-01 up to the server's date plus 365 days, UTC (Marco to confirm, item C).
-- A5. A transaction dated before its account's opening date is accepted (the opening date stamps the opening balance, it is not a floor). Reversible.
-- A6. Payee: required, trimmed, 1 to 80 characters. Note: optional, trimmed, 0 to 500 characters, line breaks allowed. Both are Unicode text counted in characters (Unicode scalar values), control characters other than the line break in a note are refused, text is stored and returned exactly as typed after trimming and never interpreted as markup. Request body at most 8 KB. (Marco to confirm, item C.)
+- A4. Date: a calendar date in ISO form, from 1990-01-01 up to the server's date plus 365 days, UTC (confirmed by Marco).
+- A5. A transaction dated before its account's opening date is accepted as history (see A1); the opening date is not a floor.
+- A6. Payee: required, trimmed, 1 to 80 characters. Note: optional, trimmed, 0 to 500 characters, line breaks allowed. Both are Unicode text counted in characters (Unicode scalar values), control characters other than the line break in a note are refused, text is stored and returned exactly as entered after trimming and never interpreted as markup. Request body at most 8 KB (confirmed by Marco). Payees match case-sensitively on the trimmed name: `ACME` and `acme` are two payees until EP-05 merges them.
 - A7. Edit sends the version the caller saw; a stale version is refused with 409 `ledger.transaction_changed` and changes nothing, so that two people editing one transaction never silently overwrite each other. The version is an opaque value; its form is G2's.
 - A8. Delete is idempotent in effect only once: a second delete or an undo of something that is not pending is a generic not-found.
-- A9. Creation sets creator and last editor to the caller. An edit sets last editor to the caller. A delete and an undo do not change either. The wire values are exactly `you`, `member`, `formerMember` (R-P22); no person id, name or email is ever on the wire (NFR-95).
+- A8b. Move [Q5, Marco]. An edit may change the transaction's account to any account of the same space, also one in another currency, as one edit. The destination account supplies the currency; no exchange rate and no conversion exist; the amount sent is the amount in the destination currency's minor units (the caller may edit it in the same request; when the amount is unchanged it keeps its number). The transaction id and creator are kept; last editor is the caller; both balances change atomically. The destination's opening-anchor rule (A1) applies after the move: a moved transaction dated before the destination's opening date is history there and does not change its current balance. A move to the same account is no move. An account in another space is refused as not found. A move to an account whose balance would leave the range is refused with `ledger.balance_out_of_range` and nothing changes.
+- A9. Creation sets creator and last editor to the caller. An edit (including a move) sets last editor to the caller. A delete and an undo do not change either. The wire values are exactly `you`, `member`, `formerMember` (R-P22); no person id, name or email is ever on the wire (NFR-95).
 - A10. No cap on the number of transactions per account or space in this issue (Phase 1 backlog candidate).
 - A11. The screen, list, filters and search (EP-07), transfers between accounts, recurring entries, import (EP-08 and later), split transactions and attachments are out of scope.
 
@@ -53,11 +55,11 @@ Clock note (invariant 4): "now" and "today" are read through the injected NodaTi
 
 As an owner or member of a space, I want to add a transaction to one of my accounts with a date, a direction, an amount, a payee and an optional note, so that my balance and records stay true.
 
-Plan gate: `ledger.transactions`, Free. Not a behaviour change by itself (see 1 and 2 above for its effects). Category: see Q2; the scenarios assume option A (no category field).
+Plan gate: `ledger.transactions`, Free. Not a behaviour change by itself (see 1 and 2 above for its effects). Category: Q2 A, no category field; the category part of AC-04-1 is deferred to EP-06 and recorded as deferred, not passed.
 
 ```gherkin
 Scenario Outline: An owner or a member adds a transaction
-  Given a space with an account "Everyday" in "EUR" with an opening balance of 100000 minor units
+  Given a space with an account "Everyday" in "EUR" with an opening balance of 100000 minor units dated 2026-12-01
   And a signed-in <role>
   When the <role> adds a spending of 4550 minor units dated 2026-12-10 with payee "Albert Heijn" and note "weekly shop"
   Then the transaction is created and the response returns it as typed, with the account's currency "EUR"
@@ -69,9 +71,37 @@ Scenario Outline: An owner or a member adds a transaction
     | member |
 
 Scenario: Income adds and spending subtracts
-  Given an account in "EUR" with a balance of 0
+  Given an account in "EUR" with a balance of 0 and no opening date
   When a person adds an income of 250000 and then a spending of 4550
   Then the balance reads 245450
+
+Scenario Outline: The opening anchor decides what moves the balance
+  Given an account in "EUR" with an opening balance of 100000 minor units dated 2026-12-01
+  When a person adds a spending of 4550 dated <date>
+  Then the current balance reads <balance> minor units
+  And the transaction is stored and counts as a transaction for currencyLocked and for the account-deletion and opening-balance-correction refusals of #393
+  Examples:
+    | date       | balance | note                                   |
+    | 2026-11-30 | 100000  | before the anchor: history only        |
+    | 2026-12-01 | 95450   | on the anchor date: counts             |
+    | 2026-12-02 | 95450   | after the anchor: counts               |
+
+Scenario: Historical balances are reconstructed backward from the anchor
+  Given an account with an opening balance of 100000 dated 2026-12-01 and a spending of 4550 dated 2026-11-30 and an income of 1000 dated 2026-11-29
+  Then the balance at the start of 2026-12-01 is 100000
+  And the balance at the start of 2026-11-30 is 104550 (the anchor minus the signed sum of the transactions of 2026-11-30: 100000 - (-4550))
+  And the balance at the start of 2026-11-29 is 103550 (104550 minus the signed sum of 2026-11-29: 104550 - 1000)
+  And a historical balance reflects only the transactions entered
+
+Scenario: Several transactions on one date have a stable order
+  Given three transactions dated 2026-12-05 added in turn
+  Then every read returns them in the same order: by date, then creation instant, then id
+  And the running balance after each, reconstructed in that order, is the same on every read
+
+Scenario: An earlier-dated transaction still locks the anchor
+  Given an account whose only transaction is dated before its opening date
+  When the owner corrects the opening balance or deletes the account
+  Then it is refused with "account has transactions" and the balance is unchanged
 
 Scenario Outline: The currency is the account's, in its own exponent
   Given an account in <currency>
@@ -164,7 +194,7 @@ Scenario: A request without antiforgery is refused
 
 As an owner or member, I want to correct a transaction and see the balance change with it, so that a typing mistake does not stay in my records.
 
-Plan gate: Free. Role rule: Q3 (the scenarios assume option A). The account of a transaction cannot be changed, Q5 (the scenarios assume option A).
+Plan gate: Free. Role rule: Q3 A, owners and members edit and delete any transaction of their space; accepted risk: a member can change the owner's entries, attributable through creator, last editor and the audit actor. The account may be changed by an edit, Q5 (Story 3b).
 
 ```gherkin
 Scenario: An edit changes the transaction and the balance in one step
@@ -198,9 +228,10 @@ Scenario: A stale version is refused
 Scenario: The same schema as Story 2 applies to an edit
   Then every invalid input of Story 2 is refused for an edit too, and the transaction and the balance are unchanged
 
-Scenario: The account cannot be changed by an edit  [Q5 option A]
-  When an edit carries an account id
-  Then it is refused as invalid (field not in the schema) and the transaction stays on its account
+Scenario: A member edits the owner's transaction  [Q3 A]
+  Given the owner added a transaction
+  When a member edits or deletes it
+  Then it succeeds, the creator still reads the owner ("member" for the member), the last editor reads "you" for the member, and the audit record names the member as actor
 
 Scenario: A transaction in the undo window cannot be edited
   Given a transaction that was just deleted
@@ -216,11 +247,82 @@ Scenario: Creator and last editor, two people  [R-P22]
   And the member reads creator "member" and last editor "you"
 ```
 
+### Story 3b: move a transaction to another account of the space (AC-04-3, edit; Q5)
+
+As an owner or member, I want to correct the account of a transaction I put in the wrong place, also when that account is in another currency, so that I do not have to delete and re-enter it.
+
+Plan gate: Free. Marco's decision Q5 (changed from my first recommendation, which was to refuse). The selected account supplies the currency; there is no exchange rate and no conversion.
+
+```gherkin
+Scenario: A move to an account of the same currency updates both balances at once
+  Given "Everyday" in "EUR" with an opening balance of 100000 dated 2026-12-01 and a spending of 4550 dated 2026-12-10
+  And "Savings" in "EUR" with an opening balance of 20000 dated 2026-12-01
+  When a person edits the transaction to the account "Savings", the same amount, date and payee
+  Then the transaction keeps its id and creator and its last editor reads "you"
+  And "Everyday" reads 100000 and "Savings" reads 15450, in one atomic change, never one without the other
+  And exactly one audit record is written
+
+Scenario: A move to an account in another currency takes that currency with no conversion
+  Given "Everyday" in "EUR" holding a spending of 4550, and "Yen" in "JPY"
+  When a person edits the transaction to the account "Yen" with the amount 5000 (in JPY minor units)
+  Then the transaction reads 5000 in "JPY"
+  And "Everyday" no longer counts the 4550 and "Yen" counts 5000 as a spending
+  And no exchange rate is read, stored or applied
+
+Scenario: The amount is not converted when it is not edited
+  When a person moves a spending of 4550 (EUR) to the JPY account and sends the amount 4550 unchanged
+  Then the transaction reads 4550 JPY minor units (the number is kept, the currency is the destination's)
+
+Scenario Outline: The destination's opening anchor applies after the move
+  Given a spending of 4550 dated <date>, moved to an account with an opening balance dated 2026-12-01
+  Then the destination's current balance <effect>
+  Examples:
+    | date       | effect                                |
+    | 2026-11-30 | does not change (history there)       |
+    | 2026-12-01 | falls by 4550                         |
+    | 2026-12-10 | falls by 4550                         |
+
+Scenario: A move can take a transaction from counting to history and back
+  Given a spending dated 2026-11-30 on an account with the anchor 2026-12-01 (history) and a destination account with the anchor 2026-11-01
+  When it is moved to the destination
+  Then the source balance is unchanged and the destination balance falls by the amount
+
+Scenario: A move that is also an edit of other fields is one edit
+  When a person moves it and changes the date and the payee in the same request
+  Then one audit record is written and one last-editor change is made
+
+Scenario: A move to the same account is no move
+  When a person sends the transaction's own account id and nothing else changed
+  Then the response is 409 `ledger.transaction_unchanged`
+
+Scenario: A move to another space's or a missing account is refused
+  When a person moves it to an account id of another space or one that does not exist
+  Then the response is the generic not-found response and nothing changes in either space
+
+Scenario: A move that would leave the destination's balance range is refused
+  Then the response is 409 `ledger.balance_out_of_range` and both balances are unchanged
+
+Scenario: Both accounts lock
+  Given a moved transaction
+  Then the destination reads currencyLocked true, and the source reads currencyLocked true only if it still holds another transaction (live or pending undo)
+  And a source that is now empty can change its currency again, and one in the undo window cannot
+
+Scenario: Failure leaves nothing half moved
+  Given the audit write or the destination write fails
+  Then the transaction is still on its source account, both balances are unchanged and no success is reported
+
+Scenario: Parallel opposite moves never lose a balance
+  Given accounts A and B in the same currency, each with 10 transactions
+  When 20 requests run in parallel: 10 moves from A to B and 10 moves from B to A, with no deadlock
+  Then no request ends in a 5xx, and each balance equals its opening balance plus the signed sum of its live transactions on or after its anchor
+  # repeated for 20 rounds
+```
+
 ### Story 4: delete with confirmation, and undo (AC-04-3, delete and undo)
 
 As an owner or member, I want a deletion to be confirmed first and to be able to undo it right after, so that I do not lose an entry by accident.
 
-Plan gate: Free. The window and the server's part: Q4 (the scenarios assume option B, 60 seconds). At the API level, the confirmation is the API's required confirmation of intent and the undo display is the response of the delete; the screen's dialog and countdown are the follow-up issue.
+Plan gate: Free. Q4 B (Marco): server-side undo, 60 seconds initial window, the same id, creator and editor restored, delete and undo audited separately. The 60 seconds are the initial window only: the screen follow-up must offer an accessible way to turn off, adjust or extend the time limit (WCAG 2.2.1: for "extend", a warning and at least 20 seconds to extend, at least ten extensions); the 60-second window alone does not establish 2.2.1. The API of this issue states the deadline in each response and stays ready for an extended deadline (whether through an extend call or a configured window is G2's); NFR-101 and the clean-up bound follow the final deadline when it is extended. At the API level, the confirmation is the API's required confirmation of intent and the undo display is the response of the delete; the screen's dialog and countdown are the follow-up issue.
 
 ```gherkin
 Scenario: A delete without confirmation of intent is refused
@@ -253,7 +355,7 @@ Scenario Outline: The undo edge
 Scenario: Once the window has passed, the transaction is gone
   Given a transaction deleted more than 60 seconds ago
   Then no undo is possible, even if the clean-up has not yet run
-  And within 5 minutes after the window ends no row of that transaction, with its payee or note, remains in the ledger tables  [see proposal below]
+  And within 5 minutes after the window ends no row of that transaction, with its payee or note, remains in the ledger tables  [clean-up rule below]
   And the balance and the audit records are unchanged by the clean-up
 
 Scenario: The account cannot be deleted or corrected while an undo is pending
@@ -277,7 +379,7 @@ Scenario: The undo of another space's transaction is refused
   Then the response is the same generic not-found response as for an id that does not exist and space A's is untouched
 ```
 
-Proposal for the clean-up (Marco confirms with Q4): a scheduled sweep removes the rows of every transaction deleted more than 60 seconds ago, at least once per minute, in batches; correctness never depends on it (an expired transaction is already out of the balance, every read and the undo). A pending-undo transaction is held through the sweep only until its window ends.
+Clean-up rule (Q4 B, bound follows the final deadline if the window is extended): a scheduled sweep removes the rows of every transaction deleted more than 60 seconds ago, at least once per minute, in batches; correctness never depends on it (an expired transaction is already out of the balance, every read and the undo). A pending-undo transaction is held through the sweep only until its window ends.
 
 ### Story 5: two spaces are isolated (AC-04-4)
 
@@ -297,6 +399,7 @@ Scenario Outline: Another space's transaction is never reachable
     | edits   |
     | deletes |
     | undoes  |
+    | moves it to an account id of space B |
 
 Scenario: A tenant-less or unresolved caller gets no rows
   Given a caller whose tenant resolution is "none" or "invalid", or who is no member of the resolved space
@@ -363,11 +466,11 @@ Plan gate: Free. Needs a decision of G2 on how the write is serialised (a lock p
 
 ```gherkin
 Scenario: Parallel adds, edits, deletes and undos on one account
-  Given an account in "EUR" with an opening balance of 100000 and 20 seeded transactions
-  When 40 requests run in parallel from an owner and a member: 16 adds, 10 edits, 10 deletes and 4 undos, on the seeded and the new transactions
+  Given an account in "EUR" with an opening balance of 100000 dated 2026-12-01 and 20 seeded transactions, some dated before 2026-12-01 and some on or after it
+  When 40 requests run in parallel from an owner and a member: 16 adds, 10 edits (some changing amount, direction or date across the anchor), 10 deletes and 4 undos, on the seeded and the new transactions
   Then no request ends in a 5xx
   And every refusal is one of a not-found, a `ledger.transaction_changed` or a `ledger.balance_out_of_range`
-  And the account balance read afterwards equals 100000 plus the signed sum of the live transactions read afterwards
+  And the account balance read afterwards equals 100000 plus the signed sum of the live transactions dated on or after 2026-12-01 read afterwards
   And the audit holds exactly one record per successful write and none for a refusal
   # repeated for 20 rounds on fresh spaces, as #341 Story 4 and #393 Story 3
 
@@ -375,10 +478,19 @@ Scenario: The same, with reads in between
   When balance reads run during the writes
   Then every balance read equals the opening balance plus the signed sum of the transactions of that same read (one consistent snapshot), 0 torn reads
 
-Scenario: Two adds of the same new payee
-  Given Q1 option B
+Scenario: Parallel moves between two accounts, with other writes  [Q5]
+  Given accounts A (EUR) and B (JPY) each with an opening anchor and 10 transactions
+  When 40 requests run in parallel: 10 moves A to B, 10 moves B to A (amounts restated in the destination currency), 10 adds, 5 edits and 5 deletes
+  Then no request ends in a 5xx and no deadlock is reported
+  And each account's balance equals its opening balance plus the signed sum of its own live transactions dated on or after its anchor, in its own currency
+  And the sum of transactions of the two accounts equals the number of live transactions before plus the successful adds minus the successful deletes (none lost, none duplicated)
+  # repeated for 20 rounds
+
+Scenario: Two adds of the same new payee  [Q1 B]
   When 16 adds with the same new payee name run in parallel
-  Then the space holds exactly 1 payee of that name (case and outer spaces ignored) and 16 transactions point at it
+  Then the space holds exactly 1 payee of that name and 16 transactions point at it
+  Given 8 adds of "ACME" and 8 adds of "acme" run in parallel
+  Then the space holds exactly 2 payees (case-sensitive match on the trimmed name) and each transaction returns the text entered after trimming
 
 Scenario: A delete of the account and the first transaction at the same time  [#393 Story 3, carried]
   Given an account with no transaction
@@ -424,87 +536,41 @@ Scenario: The clean-up writes no content anywhere
   Then the sweep of Story 4 writes no audit row and logs no payee, note or amount, only a count
 ```
 
-## Open questions for Marco
+## Decisions of Marco (2026-12-12, binding; word for word in `docs/ai/pipeline/413.md`)
 
-Each has a recommendation. Marco's answers re-run G1 and turn the verdict to PASS.
+No question is open. Where my first-run recommendation differed, Marco's decision is the one below.
 
-### Q1. The payee on the transaction: free text, or a payee record created on first use
-
-| Option | What it is | Consequence |
+| Q | Decision | Where it shows |
 | --- | --- | --- |
-| A | Free text on the transaction | Fewest parts now. EP-05 (suggest, rename on all, merge) then needs a data migration that groups the free texts into payees: spelling variants, casing and trimming have to be decided by a script on real data, and a rename or merge has no reference to follow until it runs. Highest rework risk. |
-| **B (recommended)** | A payee record per space, created on first use by the add; the transaction references it; the response still shows the payee name as typed | EP-05 builds on it with no migration: rename is one row, merge is a re-point. Costs here: one more table, a unique key per space on the name with case and outer spaces ignored, a race rule (Story 7, 16 parallel adds, one payee), and no endpoint for suggest, rename or merge (these stay in EP-05). The name is stored once, so the casing of the first use wins and "exactly as typed" holds for the first typed form only; a later typing with a different casing shows the stored payee name. Marco confirms that trade-off by choosing B. |
-| C | B plus suggest (list the space's payees) in this issue | EP-05#1's read half now. Larger PR, more tests, no gain for AC-04-1 to AC-04-5. Not recommended. |
-
-If A: "exactly as typed" holds for every transaction, Story 7's payee race goes, and `payee` is a 1 to 80 characters column. If B: "shown back exactly as typed" of AC-04-2 applies to what the person typed at first use, and changes in casing on later use are shown as the stored name (stated here).
-
-### Q2. The category
-
-| Option | Consequence |
-| --- | --- |
-| **A (recommended)** | Leave the field out of the API and the table until EP-06. EP-06 adds a nullable column with the categories table in one additive migration; no data rewrite. The "optional category" of EP-04#1 is carried by EP-06; G5 records AC-04-1's category part as deferred, with the reason, not as passed. |
-| B | A nullable column, always null, no reference. Same later migration as A, plus a dead column and a contract member nobody can set. No gain. |
-| C | A nullable category reference now, with the categories table. This is EP-06 (limit of 20, the create, the delete rules) brought forward. Not for this issue's size. |
-
-### Q3. Who may edit and delete
-
-| Option | Consequence |
-| --- | --- |
-| **A (recommended)** | Owner and member alike, for every transaction in their space. EP-04's actors are both, a shared household needs either to fix an entry, and the creator and editor data of Story 6 already gives the accountability. Simplest rule and test. |
-| B | Everyone edits and deletes their own; only the owner acts on others'. Two test families more, and a closed member's entries ("formerMember") can then be fixed by the owner only. Protects against a member changing the owner's records, which the audit and the stored editor already record. |
-| C | The owner only. Contradicts EP-04's "an owner or member records, corrects and removes". |
-
-Behaviour change only for the #341 pattern that account writes are owner-only: transactions are not accounts and take their own rule.
-
-### Q4. Undo: window length and who holds it
-
-| Option | Consequence |
-| --- | --- |
-| A | Client-only undo: the server deletes at once; the screen keeps the entry and re-adds it on undo. The restored transaction has a new id, a new creator and a new audit trail; an undo after a reload or a second device is impossible; the "gone once the undo has passed" is true immediately; no sweep, no extra grant. A reload inside the window loses the undo, which a keyboard or screen-reader user needing more time may hit. |
-| **B (recommended)** | Server timed restore: delete takes the entry out of the balance and every read at once and keeps the row for 60 seconds (the window; the 60 is the proposal, chosen over 10 or 30 so a keyboard or screen-reader user has time, WCAG 2.2.1); undo restores the same row, id, creator and editor; a sweep removes it after the window; an expired undo answers 410. Costs: a sweep, a state per transaction, the account-delete interplay of Story 4 (an account with a pending entry still "has transactions"), and one extra audit action. |
-| C | B with a window of 10 seconds. Same cost, shorter risk of a held payee or note; too short for slower users. |
-
-State of the "gone" promise under B: after the window an undo is refused at once and the rows are removed by the sweep within 5 minutes; this is a stated delay, not an instant erase.
-
-### Q5. Moving a transaction to another account
-
-| Option | Consequence |
-| --- | --- |
-| **A (recommended)** | Refused: an edit never carries an account; to move one, delete it and add it again (the screen can offer that later). Both balance updates, the lock order across two accounts, a currency mismatch and a double audit are avoided. Same-currency moves are a one-line follow-up if people ask. |
-| B | Allowed only between accounts of the same currency, with both balances updated in one transaction (a lock order rule to avoid a deadlock; a test of parallel opposite moves). More code, a larger isolation test, no plan criterion asks for it. |
-| C | Allowed also across currencies. Needs a rate and a conversion rule, which the plan does not have. Not recommended; it would be a different epic. |
-
-### Confirmation C (limits, to confirm as numbers)
-
-| Field | Proposed limit |
-| --- | --- |
-| Amount | integer minor units 1 to 2^53 - 1 per transaction; the account balance stays within ±(2^53 - 1) |
-| Date | 1990-01-01 to the server's UTC date + 365 days |
-| Payee | 1 to 80 characters, trimmed |
-| Note | 0 to 500 characters, trimmed, line breaks allowed |
-| Request body | at most 8 KB |
-| Undo window | 60 seconds (Q4) and clean-up within 5 minutes after it ends |
-| Transactions per account or space | no cap in this issue |
+| Q1 payee | B with exact-case matching: a payee per space, created on first use; the trimmed name matches case-sensitively (`ACME` and `acme` stay distinct until EP-05 merges them); the stored and returned text equals the input after trimming. No suggest, rename or merge here | A6; Story 7 payee race |
+| Q2 category | A: deferred to EP-06; G5 records the category part of AC-04-1 as deferred, not passed | Story 1; mapping |
+| Q3 who edits | A: owners and members edit or delete any transaction of their space; attributable through creator, last editor and audit actor. Accepted risk: a member can change the owner's entries | Story 3 |
+| Q4 undo | B: server-side undo, 60-second initial window, same id, creator and editor restored, delete and undo audited separately. The screen follow-up must offer an accessible way to turn off, adjust or extend the limit (WCAG 2.2.1: a warning, at least 20 s to extend, at least ten extensions); 60 s alone does not establish 2.2.1; NFR-101 and the clean-up bound follow the final deadline if extended | Story 4; NFR-101 |
+| Q5 move | Changed from my recommendation: an edit may move a transaction to any account of the same space, also with another currency, as one edit; the selected account supplies the currency, no conversion; the amount may be edited (destination minor units); id and creator kept, last editor updated; both balances atomically; the destination's anchor rule applies after the move | A8b; Story 3b; Story 7 |
+| Limits | As proposed: amount 1 to 2^53-1, balance within ±(2^53-1), dates 1990-01-01 to server UTC date + 365 days, payee 1 to 80, note 0 to 500 (trimmed), body at most 8 KB, no transaction cap | A3, A4, A6, A10 |
+| NFR-100 | p95 at most 300 ms, 10,000-transaction case, 200 sequential requests, informational until a CI baseline exists. NFR-99 accepted | nfr.md |
+| Opening anchor | The opening balance and date are the balance at the START of the opening date; earlier-dated transactions are history and do not change the current balance; stable order on one date; earlier-dated transactions still count for the #393 rules | A1, A1b; Stories 1, 3b, 7 |
 
 ## Non-functional targets (new rows in `nfr.md`, NFR-98 to NFR-101)
 
-Added to `docs/requirements/nfr.md` with this gate. Proposed numbers need Marco's confirmation with item C: NFR-100's latency in particular is a proposal.
+Added to `docs/requirements/nfr.md` with this gate and confirmed by Marco (NFR-100 informational until a CI baseline exists).
 
 ## Contract and test mapping (what G5 maps)
 
 | Criterion | Stories | Test level |
 | --- | --- | --- |
-| AC-04-1 (add; category part deferred to EP-06 under Q2 A) | 1, 2 | Contract, Integration |
+| AC-04-1 (add; opening-anchor before/on/after; payee case-sensitive match) | 1, 2 | Contract, Integration |
+| AC-04-1, category part: **deferred to EP-06 (Q2 A), recorded as deferred, not passed** | none here | none; EP-06 carries it |
 | AC-04-2 (schema, limits, text as typed, no markup) | 2 | Contract, Unit (schema), Integration |
-| AC-04-3 (edit and balance at once; delete confirmation, undo display, expiry at the API level; the screen's dialog and countdown in the follow-up issue) | 3, 4, 7 | Contract, Integration (real Postgres), time with a fake `IClock` |
+| AC-04-3 (edit and balance at once; move to another account with both balances and currency; delete confirmation, undo display, expiry at the API level; the screen's dialog, countdown and the WCAG 2.2.1 time-limit controls in the follow-up issue) | 3, 3b, 4, 7 | Contract, Integration (real Postgres), time with a fake `IClock` |
 | AC-04-4 (isolation, two tenants) | 5 | Integration, two-tenant tests |
 | AC-04-5 (creator and editor, R-P22; `LedgerActorViewTests`) | 6 | Unit and Integration |
-| Done-when: parallel-write balance | 7 | Integration, 20 rounds |
+| Done-when: parallel-write balance (adds, edits, deletes, undos; opposite moves) | 7, 3b | Integration, 20 rounds each |
 | Audit (EP-14#2, NFR-83) | 8 | Integration with canary values |
 | Moves #341, #393 "has transactions" proof from the seam to HTTP | 1, 4 | Integration |
 
 ## Out of scope
 
-The screen and the fixed messages (follow-up issue); list, filter and search (EP-07); payee suggest, rename and merge (EP-05); categories (EP-06); transfers, recurring entries, import, splits, attachments; a time-zone date rule; a transaction cap; changing an account on an edit (Q5); the whole-space wipe and closing an account (EP-12); the admin display of the person id.
+The screen and the fixed messages (follow-up issue); list, filter and search (EP-07); payee suggest, rename and merge (EP-05); categories (EP-06); transfers (a paired debit and credit; a move is one transaction changing account), currency conversion, recurring entries, import, splits, attachments; a time-zone date rule; a transaction cap; the screen's time-limit controls (follow-up issue); the whole-space wipe and closing an account (EP-12); the admin display of the person id.
 
-<!-- gate: G1 | verdict: BLOCK | issue: #413 | reason: open questions -->
+<!-- gate: G1 | verdict: PASS | issue: #413 -->
