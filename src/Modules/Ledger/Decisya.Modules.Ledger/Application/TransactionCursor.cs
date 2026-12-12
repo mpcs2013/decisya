@@ -52,7 +52,22 @@ internal sealed record TransactionCursor(LocalDate OccurredOn, Instant CreatedAt
         }
 
         var buffer = new byte[Base64Url.GetMaxDecodedLength(text.Length)];
-        if (!Base64Url.TryDecodeFromChars(text, buffer, out var written))
+        int written;
+        try
+        {
+            if (!Base64Url.TryDecodeFromChars(text, buffer, out written))
+            {
+                return false;
+            }
+        }
+        catch (FormatException)
+        {
+            // Malformed base64url (for example a single character) throws instead of returning false.
+            return false;
+        }
+
+        // Only the issued canonical form is valid: spare base64 bits that decode to the same bytes are refused.
+        if (!string.Equals(Base64Url.EncodeToString(buffer.AsSpan(0, written)), text, StringComparison.Ordinal))
         {
             return false;
         }
