@@ -2,6 +2,7 @@
 # Threat delta: postgres onto an 18-alpine rebuild with the OpenSSL and libxml2 fixes, or the fallback; redis rows before 2026-12-18 (#373, #325 S-3)
 
 - Written 2026-12-01 by security-reviewer (G3, full tier), before G4. Marco's timing decision "G3 now, decide fallback" (manifest): this file rules on both postgres routes and the redis renewal, and drafts the texts. Marco picks the route by the date in ruling 4.
+- **Re-checked 2026-12-12** after Marco's route decision D-5 to D-7 (next section). Where the re-check and the 2026-12-01 text below disagree, the re-check governs; superseded parts are marked in place and kept as history.
 - **Scope.** Only the planned change:
   - the postgres pin (a rebuild, a re-pin to the head, or no change);
   - the 29 #347 entries in `exceptions.json` (10 postgres, 19 redis), and any new postgres entries;
@@ -22,7 +23,278 @@
 
   The registry and Alpine secdb facts are the orchestrator's (manifest), taken as data.
 
-## Verdict
+## Re-check 2026-12-12: route change (D-5 to D-7)
+
+- **Written** 2026-12-12 by security-reviewer (G3 re-check of this artifact).
+- **Scope.** Only Marco's route decision of 2026-12-12, "postgres 18-alpine3.24, redis 8.10.5, no waiver" (manifest D-5 to D-7):
+  - the postgres pin and its tag change from `18-alpine` to `18-alpine3.24`;
+  - the redis pin `8.10.5-alpine`;
+  - the busybox CVE-2026-140044 rows on both pins;
+  - the removal of every #347 postgres and redis entry, the `test_stackctl.py` cap, and the one-day window of D-7.
+
+  Nothing else is re-audited. The keycloak and caddy rows that are red on `main` (manifest :30) are outside #373 and already with the orchestrator.
+- **Sources read (Read and Grep only; I ran no scanner and read no registry):**
+  - the manifest :22-35 ("Missed dates", "Upstream on 2026-12-12", "Route decision, replacing D-1");
+  - `ContainerImages.cs` :13-50, :84-113; `images.Dockerfile` :22, :29; `ContainerImageParityTests.cs` :201-232; the users of `PostgresTag` and `RedisTag` in `src/` and `tests/` (constants only, no literal except :231);
+  - ADR-0007 :27, :33, :36; ADR-0015 item 3 (:89-95);
+  - `image_scan.py`: `_utc_today` :194, `exception_errors` :274-280, `resolve_tag_state` :405-426, `split_ref` :429-436, `REF_RE` :100, `TAG_RE` :362, `_keeps_fixed_exception` :634-644, `evaluate` :647-699, `scan_targets` :764-773;
+  - `exceptions.json`: 29 postgres and redis entries, all `#347`; `test_stackctl.py` :718-747; `deploy/compose/docker-compose.yaml` :1-39;
+  - `.claude/tests`: the only `18-alpine` strings are synthetic references (`test_image_scan.py` :302, `test_image_scan_delta.py` :179-181), not tied to the constants; no `#347` pin.
+- **Scan data** (pinned Grype v0.120.0, database built 2026-12-12T06:22:59Z, linux/amd64; searched, not run):
+  - `grype-pg-18-alpine3.24-ac1095d3.json`: distro alpine 3.24.4. High rows: CVE-2026-140044 on `busybox`, `busybox-binsh` and `ssl_client` 1.37.0-r31 (`apk`), namespace `alpine:distro:alpine:3.24`, matched on the source package `busybox` with the constraint `< 1.37.0-r32 (apk)`, fix state `fixed` 1.37.0-r32, CVSS 4.0 8.7 (`AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N`, CNA). Other matches: CVE-2025-60876 Medium 6.5 (`nvd:cpe`, busybox wget) on the same three. Nothing else, and no Unknown or Negligible row that S-05 would raise to High.
+  - `grype-redis-8.10.5-alpine-2a58d422.json`: distro alpine 3.23.8. High rows: CVE-2026-140044 on the same three packages at 1.37.0-r30, namespace `alpine:distro:alpine:3.23`, `fixed` 1.37.0-r31. Other matches: CVE-2025-60876 Medium on the same three, CVE-2025-49112 Low on `redis` 8.10.5 (binary).
+  - Grype lists matched packages only, so neither file shows the libssl3, libcrypto3, libxml2 or zlib versions that cleared the old rows (N-2 records them). In the comparison files I only counted CVE-2026-140044: present in all five.
+  - Advisory text (Alpine record in the scan): "busybox-extras-openrc 1.38.0-r8 starts BusyBox httpd without an explicit document root or reduced-privilege user when HTTPD_OPTS is unset … runs as UID/GID 0 with / as its working directory and listens on port 80 … an unauthenticated network client can retrieve URL-addressable files … that the root process can open."
+
+### Verdict of the re-check
+
+**PASS-WITH-NOTES** (the single verdict line at the top). D-5 to D-7 are sound. On the new pins the whole exception set is one id of class (a), not present, on six rows, where the 2026-12-01 routes had 25 postgres and 19 redis rows of three classes.
+- G4 may prepare now, within N-2's rule on running an image before its cooldown ends.
+- The commit waits for three things: Marco's D-4 approval of T-7 and T-8, the ADR-0007 amendment (F-3, N-3), and Marco's fallback decision D-8 (F-5).
+- No High or Medium flaw found in unchanged code.
+
+### Answers to the five questions
+
+**1. The postgres tag change to `18-alpine3.24`.**
+- **The script needs no change.**
+  - `split_ref` takes the tag from the reference built from the `ContainerImages.cs` constants (`rsplit(":", 1)`), and `18-alpine3.24` matches `REF_RE` and `TAG_RE`.
+  - `resolve_tag_state` asks the registry for the index digest of `library/postgres:18-alpine3.24` and compares it with the pin. Item 3 is therefore judged on `18-alpine3.24`.
+  - That is the right tag for item 3's premise: a busybox fix for this variant arrives as a rebuild under this tag.
+- **One test pins the text, and it will fail:** `ContainerImageParityTests.cs:231`, `PostgresTag.Should().Be("18-alpine")`. That test encodes ADR-0007 (F-3, N-3).
+  - Every other test compares the constants with each other (`images.Dockerfile`, the Compose file, the fixtures). They pass once `images.Dockerfile` :22 and the published Compose file change in the same commit.
+  - The `.claude/tests` strings are synthetic and need no change.
+- **The tag is maintained, on the orchestrator's data.** `18-alpine3.24` was pushed on 2026-12-10 at 19:08 UTC, three hours after `18-alpine` moved to Alpine 3.25, so docker-library builds both Alpine variants of 18.
+  - docker-library usually keeps the two newest Alpine releases (upstream practice, inference), so 3.24 should drop out only at the next Alpine release, after 2027-01-08.
+  - A tag dropped from the official-images listing is frozen. Item 3's "unchanged" then proves nothing (F-4). N-1 reads the listing.
+- **The head qualifies for item 3:**
+  - the rows are `apk`;
+  - the span is 30 days (2026-12-09 ≤ D);
+  - no 3.24 rebuild with busybox 1.37.0-r32 exists;
+  - the tag must hold the digest at the commit and on the merge day (ruling 1 (c), now N-1).
+- **The narrower tag keeps item 3 alive where `18-alpine` would not:** its head has 9 High busybox 1.38 rows with no fix. I accept the choice on content, not bookkeeping. The 3.24 head has one class (a) id with a fix pending, and the 3.25 head has three unfixed ids. Recorded in S-1.
+- **G4 checks:**
+  - both tag reads and the listing (N-1);
+  - provenance: path `18/alpine3.24`, PG_VERSION 18.7, Alpine 3.24.4 (N-2);
+  - the test and the ADR amendment together (N-3);
+  - the local evaluation with the new tag (N-4).
+
+**2. Redis 8.10.5.** This is a patch bump inside 8.10, from 8.10.3 to 8.10.5, not a minor bump. ADR-0007's "major 8 only" and the tag rule `^8\.\d+\.\d+-alpine$` hold.
+- **Not re-run.** No OpenSSL or zlib row remains, and no entry argues about OpenSSL, zlib or GCM-SIV reachability. So #325's and #347's GCM-SIV counts, OpenSSL scanelf lists and libz size and symbol checks are not needed.
+- **Re-run (N-2):**
+  - the two-way digest read, the push time and the cooldown;
+  - the provenance: docker-library/redis revision and path, Redis 8.10.5, Alpine 3.23.8;
+  - the module set that the image entrypoint loads, and each module's linkage. Expected: the four modules. Another set is a stop, because the stack's ACL argument and S-4 rest on it;
+  - `apk info -v` for libssl3, libcrypto3, zlib and the three busybox packages;
+  - the stack's `redis.conf` and ACL under 8.10.5, through the BFF Integration suite and the AppHost tests on the pin.
+- **New:** the busybox class (a) evidence (question 3).
+- **8.10.5's ACL fix is a gain.** The fix: commands queued or blocked by a deleted or revoked user ran as `default`. In the stack the `default` user is off and no ACL user changes at runtime, so no text depends on the fix.
+
+**3. CVE-2026-140044: class (a), not present.**
+- **What is affected.** The OpenRC service files of `busybox-extras-openrc` (the httpd init and conf files). They start BusyBox `httpd` as root with `/` as its home when `HTTPD_OPTS` is unset, on an OpenRC boot.
+- **Why Grype flags these packages.** Grype matches the id on the `busybox` source package, so it flags every installed subpackage: `busybox`, `busybox-binsh` and `ssl_client`. None of them contains those files.
+- **Why it is not present.** These images install neither `busybox-extras` nor its `-openrc` subpackage nor OpenRC. Each container starts through the image entrypoint, which hands over to the PostgreSQL server or to `redis-server`. Inference from the image builds; N-2 confirms.
+- **Even if the httpd applet were present,** nothing starts it. Starting it would need code execution in the container first. The text then takes form H-B.
+- **Rating: Low (Info in practice).** The CVSS 4.0 8.7 network rating assumes an OpenRC system with the service enabled, which neither image is.
+- **The rows are `fixed`, so only item 3 can except them.** The texts are T-7 and T-8.
+- **G4 evidence (N-2), on each pin:**
+  - `apk info -e busybox-extras busybox-extras-openrc openrc` returns nothing;
+  - `apk info -v busybox busybox-binsh ssl_client` shows the scanned versions;
+  - `busybox --list` has no `httpd` (otherwise form H-B);
+  - there is no `/etc/init.d/httpd`, `/etc/conf.d/httpd` or `/sbin/openrc`, and `find / -xdev -name httpd` finds nothing;
+  - the image config `Entrypoint` and `Cmd`, read with `docker image inspect` without running the image;
+  - the stack's entrypoint and command for `postgres` and `redis` (`ComposeStack.cs` and the stack overlay): the image entrypoint, and no other server.
+
+**4. Rulings, MUSTs, texts and dates.** The superseded table below lists what is void, what changed and what stands.
+- **The #347 entries.** All 29 are removed (10 postgres, 19 redis) in the same commit as both pins, because none of their rows exists on the new pins.
+  - Keeping any of them would be a false record (#325 F-2), and the scan would list it as unused.
+  - The removal is valid only together with the pin change. Removing the redis entries while 8.10.3 is still pinned would turn 19 rows red at once.
+- **The `test_stackctl.py` cap** becomes `{"#373": "2027-01-08"}`, with the message "every postgres and redis entry belongs to #373". The 30-day span, the "no dev-only" assertion and the "no postgres #265" assertion stay.
+- **The D-7 window:** "Residual risk of the D-7 window" below; the fallback is F-5 and D-8.
+
+**5. The libxml2 and OpenSSL reachability work (M-3) is no longer needed on the new postgres pin.** No libxml2 or OpenSSL row remains, and no entry argues about them. The k5tls checks (#347 M-6), the XML SQL search and S-2 go with it.
+- One cheap check stays (N-2): `apk info -v` must show that the rows vanished because of fixed versions, not because of a scanner gap.
+  - postgres: libssl3 and libcrypto3 at 3.5.10-r0 or later, and libxml2 at 2.13.9-r5 or later;
+  - redis: an OpenSSL release that secdb v3.23 lists as fixing all nine ids, and zlib 1.4-r0 or later.
+
+  A lower version is a stop.
+
+### Findings of the re-check
+
+- **F-3 (fix-now, Medium, process): the postgres tag change is an ADR-0007 image change, and a test enforces the old tag.**
+  - ADR-0007 names `postgres:18-alpine` (:27) and says that an image change "is an ADR change … only digests bump freely" (:33). `ContainerImages.cs:15` says the same.
+  - `ContainerImageParityTests.cs:231` asserts the literal. CLAUDE.md says to propose an ADR change, not to argue with a test that enforces one.
+  - G2 was skipped because there was "no boundary or surface change". An ADR amendment is outside that reason.
+  - **Fix:** a dated ADR-0007 amendment, decided by Marco, in this PR. The test changes only as the amendment states (N-3). Marco re-decides the G2 skip: either the architect drafts the amendment, or he approves a short amendment directly.
+  - **My recommendation:** the amendment allows the Alpine-qualified variant of the same image, `18-alpine` or `18-alpine3.<n>`, with the major and the distribution fixed, and records why: the floating tag's head can be worse than the previous Alpine variant.
+- **F-4 (fix-now, Low, no code; checked in N-1): both new tags can freeze.**
+  - `8.10.5-alpine` stops being rebuilt the day Redis 8.10.6 ships.
+  - `18-alpine3.24` stops when docker-library drops Alpine 3.24.
+  - A frozen tag reads `unchanged`, so item 3 keeps excepting a row after a fixed image exists under another tag.
+  - The 30-day span limits this. N-1 reads the official-images listings at the commit and on the merge day. A new 8.10.x release before the merge is treated as a moved tag (D-8).
+- **F-5 (fix-now by decision, Medium, process): D-7's one-day window has no fallback.**
+  - If either tag is rebuilt before the commit or before the merge, or 8.10.6 ships, the pinned digest is no longer the head.
+  - That image's three item-3 entries would never apply (ruling 2.2), and the rebuilt head is inside its cooldown, which D-7 does not waive.
+  - With no decision taken in advance, 2026-12-18 would end in a stall, and a stall lets the 19 redis #347 entries lapse on 2026-12-19 while their rows are on `main`.
+  - **Fix:** Marco decides D-8 before 2026-12-18.
+
+### Superseded, changed and standing parts of the 2026-12-01 text
+
+| Part | Status after 2026-12-12 |
+| --- | --- |
+| Verdict 1 (how the script treats each row) | The rule stands; its counts are void |
+| Verdict 2 and F-1 (a rebuild will not fix OpenSSL) | **Superseded, moot.** The 2026-12-12 data does not support F-1's premise either: the 2026-12-10 `18-alpine3.24` rebuild cleared every OpenSSL row on the same Alpine 3.24.4, while busybox stayed at r31. N-2 records the owning layer (record only) |
+| Verdict 3, rulings 2.1 to 2.3, routes B1 and B2 | **Void**: `18-alpine` moved to Alpine 3.25 on 2026-12-10 |
+| Verdict 4, ruling 2.4, T373-04, T373-05, M-3, S-2 | **Void**: no libxml2 row on the new pin |
+| Verdict 5, ruling 3 (R-A), D-2 | **Superseded** by D-6 (8.10.5) |
+| Verdict 6 and the expiry and D rule of ruling 4 | **Stand**: `expires` 2027-01-08 for every #373 entry; 2026-12-09 ≤ D ≤ the commit date |
+| Ruling 1 (route A criteria) | **Superseded** by D-5, which is route A in substance on `18-alpine3.24`. Its (a), "no High outside today's 25", is met by this re-check, which rules on CVE-2026-140044; (b) holds under D-7; (c) carries into N-1 |
+| Ruling 2.2 (no entry for a `fixed` row on a pin that is not the head) | **Stands**, and applies to all six new entries |
+| Ruling 2.5 (no waiver) | **Stands**; it matches D-7 |
+| Ruling 4, D-1 date (2026-12-11) | **Void**: missed; replaced by Marco's 2026-12-12 decision |
+| Ruling 4, merge "by 2026-12-17" | **Changed** by D-7: commit and merge on 2026-12-18 (UTC), after 03:05 UTC; never after 2026-12-18 UTC (`image_scan.py:194` uses the UTC date) |
+| Ruling 4, cap `{"#373": "2027-01-08"}` | **Stands** |
+| Ruling 5 (form), "edit every #347 entry in place" | **Void**: all 29 are removed and 6 new entries appended. The other form rules stand (`package` = `artifact.name`, one approval phrase, no backtick, no IP literal, no "dev-only", no claim about the dev host) |
+| F-2, T373-06, the fix sentences P-U, P-R2, P-R2c, R-U, R-R2 | **Void**: no OpenSSL entry |
+| T373-03 | **Closed**: no OpenSSL row on either pin |
+| M-1 to M-5, including M-4's expected counts and file set | **Superseded** by N-1 to N-5 |
+| T-1 to T-6 | **Superseded; not for approval.** T-7 and T-8 replace them |
+| S-1 | **Changed** (below) |
+| S-3 | **Closed** (not kept after 2026-12-01; manifest "Missed dates") |
+| S-4 | Unchanged |
+| D-1 to D-3 | **Replaced** by D-5 to D-7; D-3's expiry stands |
+| D-4 | **Now** approves T-7 and T-8 only |
+
+### Residual risk of the D-7 window (full scope)
+
+- **Exposure does not change while the commit waits.**
+  - Nothing is deployed (D-008), and the deploy gate refuses any row that is not excepted.
+  - On `main`, postgres has shown 28 blocking rows since 2026-12-10 and redis shows 3 (busybox). Every scheduled scan detects them; nothing prevents them.
+  - The dev host keeps running the old pins until the merge, with the 2026-12-01 classes (b) and (c), contained only by local use.
+- **A slip past 2026-12-18 UTC.**
+  - The 19 redis #347 entries lapse on 2026-12-19 while their rows are on `main`, and redis then shows 22 blocking rows.
+  - The Done-when's clause "no #347 entry has lapsed while its row was still present" is then broken for good. A later merge cannot repair it.
+  - The postgres #347 entries are already void (tag moved since 2026-12-10), not lapsed, so they add nothing.
+  - **Prevention:** N-5 (merge the same day) and D-8, decided in advance so that the day carries no open decision. **Detection:** the scheduled scan. Once the lapse happens, nothing contains it.
+- **A tag rebuilt, or 8.10.6 published, before the commit.** The new head is inside its cooldown, so D-8 applies to that image. The other image goes ahead.
+- **A tag rebuilt between the commit and the merge.**
+  - The PR's delta run was green on the old tag state.
+  - N-1's read just before the merge catches the move. D-8 (a) then removes that image's three entries in a new commit before the merge, so that no entry is a false record (T373-01), and CI runs again.
+  - If the read is skipped, nothing catches the move before the merge. The post-merge scan shows it.
+- **A tag rebuilt after the merge.**
+  - That image's three entries end at once ("tag moved"), and its three rows block on `main`.
+  - This fails closed and is visible. The follow-up pins the rebuild after its cooldown.
+  - Detection only, at the next push or scheduled scan.
+
+### MUSTs for G4 (re-check; replace M-1 to M-5)
+
+- **N-1. Tag, listing and scan evidence (T373-01, T373-08, T373-11).** At the commit (2026-12-18, after 03:05 UTC) and again just before the merge:
+  - Read `18-alpine3.24` and `8.10.5-alpine` two ways each (Docker Hub tags API `digest`, and the registry `Docker-Content-Digest` with the index `Accept` header), with push times.
+  - Check that the official-images listings show `18-alpine3.24` (directory `18/alpine3.24`) in `library/postgres` and `8.10.5-alpine` in `library/redis`, and that no Redis 8.10.6 has been published.
+  - At the commit, scan both pins with the pinned Grype. Record the database build time and, per row, `artifact.name`, version, id, namespace and `fix.state`.
+  - **Stop and report, then apply D-8** if:
+    - a tag does not resolve to its pin;
+    - a tag is not listed, or 8.10.6 exists;
+    - any High or Critical row other than the six appears.
+- **N-2. Pin and image evidence (T373-02, T373-09).**
+  - **Per pin:**
+    - two-way digest read, push time, and cooldown end; the commit comes after both cooldowns (2026-12-18 03:05 UTC), with no waiver;
+    - provenance from the build attestation: for postgres, the docker-library/postgres revision, path `18/alpine3.24`, PG_VERSION 18.7 and Alpine 3.24.4; for redis, the docker-library/redis revision and path, Redis 8.10.5 and Alpine 3.23.8.
+  - **Before an image's cooldown ends,** run it only for read-only inspection: `docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges`, with no mount, no environment variable and no secret.
+    - The Integration and AppHost suites run only after the cooldown of every image they start: a postgres-only suite from 2026-12-17 19:08 UTC, and anything that starts redis, the AppHost tests included, from 2026-12-18 03:05 UTC.
+  - **The busybox evidence of question 3, on each pin.** Any result other than an httpd applet (form H-B) is a stop.
+  - **The fixed versions that cleared the old rows** (question 5), plus the layer that owns libssl and busybox (record only). A lower version is a stop.
+  - **Redis:** the module set and linkage (question 2). Any set other than the four is a stop.
+  - **The code and test files:**
+    - `ContainerImages.cs` comments for both pins: provenance, tag state at the commit, "no waiver", and one history line each (`b6972e11…`, #325; `7958cfbb…`, #325);
+    - `images.Dockerfile` kept equal;
+    - the Compose file regenerated by the publish, never edited by hand;
+    - the Identity, Api and Bff Integration suites and the AppHost tests on the pins, with bounded run times, one project at a time on the shared Docker.
+- **N-3. ADR-0007 and the tag test (T373-10, F-3).**
+  - Write a dated ADR-0007 amendment, decided by Marco, in this PR.
+  - `ContainerImageParityTests.cs:231` changes only as the amendment states. Recommended: `^18-alpine(3\.\d+)?$`, with the test renamed and the registry and image assertions unchanged.
+  - Marco re-decides the G2 skip before the commit.
+- **N-4. File set, caps and a local evaluation.**
+  - **Changed paths:**
+    - `ContainerImages.cs`, `images.Dockerfile`, and `deploy/compose/docker-compose.yaml` (publish);
+    - `exceptions.json` and `deploy/tests/test_stackctl.py`;
+    - `ContainerImageParityTests.cs` and ADR-0007;
+    - the docs and the manifest.
+  - **Never touched:** `image_scan.py`, `release_images.py`, `.github/image-scan/Dockerfile`, `ci.yml`, `stackguards.py`.
+  - **`exceptions.json`:**
+    - remove all 29 `#347` entries, so that no `#347` issue remains;
+    - append exactly six `#373` entries: T-7 for `busybox`, `busybox-binsh` and `ssl_client` on `postgres`, and T-8 for the same three on `redis`;
+    - change no other entry.
+  - **Cap:** as in answer 4.
+  - **Local evaluation before the commit.** Load `image_scan.py` with `python -I`.
+    - `exception_errors()` with today set to the commit date returns no error.
+    - `evaluate()` on the N-1 JSONs with `tag_state="unchanged"`: postgres 3 excepted, 0 FAIL; redis 3 excepted, 0 FAIL; all six with "still at the pinned digest".
+    - Control, with `tag_state="moved"`: 3 FAIL and 0 excepted per image.
+    - Any other count is a stop.
+  - **Before the push:** the full .NET unit suite, `deploy/tests` and `.claude/tests` (the Git Bash preflight in its own call).
+- **N-5. Approvals, dates, merge and the post-merge check (T373-07, T373-11).**
+  - **Approval.** Marco approves T-7 and T-8 in his own words, with a date D, where 2026-12-09 ≤ D ≤ the commit date.
+    - `added` = D, and exactly one `approved by Marco D` per text.
+    - A script compares each text word for word with the approved template, placeholders filled.
+  - **D-8** is decided before 2026-12-18.
+  - **Dates.** The commit comes after 2026-12-18 03:05 UTC, and the merge on 2026-12-18 UTC, never later, after N-1's read just before the merge.
+  - **The PR's `image-scan`:** `mode: delta`, postgres and redis scanned, 0 new blocking.
+  - **After the merge,** a dispatched `image-scan` on `main` shows for postgres and redis:
+    - "tag state unchanged";
+    - 3 excepted and 0 blocking each, all with the pinned-digest note;
+    - no `stale` note, and no "exception not applied" on a #373 entry.
+
+    Keycloak and caddy rows do not count against the Done-when. Anything else: stop and report.
+
+### SHOULDs (re-check)
+
+- **S-1 (backlog #243; replaces the 2026-12-01 S-1).** Add #373 to the existing ADR-0015 item 3 premise line (S-2 of #325) as the fifth case: item 3 was kept by moving to an Alpine-qualified tag, because the floating tag's head was worse. Any future move of this kind needs the same content comparison. F-1's observation is dropped, unless G4's layer record supports it. One line at G7.
+- **S-5 (G4, optional, a few lines in `test_stackctl.py`).** Assert the exact set of postgres and redis entry keys (image, package, id), so that a stale entry fails a test, not only the scan's `stale` note.
+
+### Exception texts for Marco's D-4 approval (re-check)
+
+- **Placeholders:**
+  - `D` is the approval date;
+  - `<package>` is `busybox`, `busybox-binsh` or `ssl_client`, one entry each;
+  - `<httpd clause>` is H-A, or H-B if N-2 finds the applet.
+
+  Every other word is fixed. The JSON text carries no backtick.
+- **Fields:** `id` `CVE-2026-140044`, `package` `<package>`, `issue` `#373`, `added` D, `expires` `2027-01-08`.
+- **`<httpd clause>`:**
+  - **H-A:** "the installed BusyBox binary has no httpd applet"
+  - **H-B:** "the installed BusyBox binary has an httpd applet, which no service file, entrypoint, command or process in the stack starts"
+
+#### T-7: postgres, CVE-2026-140044 × {busybox, busybox-binsh, ssl_client}; new entries (`image` `postgres`)
+
+> CVE-2026-140044, `<package>` 1.37.0-r31 (Alpine apk, source package busybox) in the Postgres 18-alpine3.24 image (sha256:ac1095d3d8f1..., index pushed 2026-12-10 19:08 UTC, PostgreSQL 18.7, Alpine 3.24.4): Grype rates it High (Alpine record; CVSS 4.0 8.7, network attack vector); Alpine fix 1.37.0-r32 exists (secdb v3.24), but no official 18-alpine3.24 rebuild carries it, so ADR-0015 item 3 applies while the tag 18-alpine3.24 resolves to this digest, and the entry ends at once when the tag moves. Grype matches the id on the busybox source package, so it lists every installed busybox subpackage (busybox, busybox-binsh and ssl_client), although none of them contains the affected files. Affected code: the OpenRC service files of busybox-extras-openrc, which start the BusyBox httpd server as root with / as its home directory when HTTPD_OPTS is unset, so that an unauthenticated client on port 80 can read any file that root can open; only systems that boot through OpenRC with that service. Reachability, class (a), not present (G4 evidence on this digest, docker run --network none, recorded in docs/ai/pipeline/373.md): busybox-extras, busybox-extras-openrc and openrc are not installed, the image has no httpd service file and no OpenRC, `<httpd clause>`, and the container starts through the image entrypoint, which runs the PostgreSQL initialisation and then the PostgreSQL server and starts no other server. Postgres sits on the internal pg-app and pg-kc networks only and publishes no port, and only authenticated database roles reach it; the stack is not deployed today (deploy gate shut by Keycloak's guava, ADR-0022, D-008). Void if busybox-extras, busybox-extras-openrc or openrc is installed, if any process in the container runs an HTTP server, or if the stack's entrypoint or command for the service runs any server other than the PostgreSQL server. Ends when a Postgres image with busybox 1.37.0-r32 or later is pinned. Issue #373, approved by Marco D; added D, expires 2027-01-08. Not renewed past this expiry without a new issue and a fresh G3.
+
+#### T-8: redis, CVE-2026-140044 × {busybox, busybox-binsh, ssl_client}; new entries (`image` `redis`)
+
+> CVE-2026-140044, `<package>` 1.37.0-r30 (Alpine apk, source package busybox) in the Redis 8.10.5-alpine image (sha256:2a58d4221636..., index pushed 2026-12-11 03:05 UTC, Redis 8.10.5, Alpine 3.23.8): Grype rates it High (Alpine record; CVSS 4.0 8.7, network attack vector); Alpine fix 1.37.0-r31 exists (secdb v3.23), but no official 8.10.5-alpine rebuild carries it, so ADR-0015 item 3 applies while the tag 8.10.5-alpine resolves to this digest, and the entry ends at once when the tag moves. Grype matches the id on the busybox source package, so it lists every installed busybox subpackage (busybox, busybox-binsh and ssl_client), although none of them contains the affected files. Affected code: the OpenRC service files of busybox-extras-openrc, which start the BusyBox httpd server as root with / as its home directory when HTTPD_OPTS is unset, so that an unauthenticated client on port 80 can read any file that root can open; only systems that boot through OpenRC with that service. Reachability, class (a), not present (G4 evidence on this digest, docker run --network none, recorded in docs/ai/pipeline/373.md): busybox-extras, busybox-extras-openrc and openrc are not installed, the image has no httpd service file and no OpenRC, `<httpd clause>`, and the container starts through the image entrypoint, which hands over to redis-server and starts no other server. Redis sits on the internal cache network only and publishes no port, with the BFF as its only client; the stack is not deployed today (deploy gate shut by Keycloak's guava, ADR-0022, D-008). Void if busybox-extras, busybox-extras-openrc or openrc is installed, if any process in the container runs an HTTP server, or if the stack's entrypoint or command for the service runs any server other than redis-server. Ends when a Redis image with busybox 1.37.0-r31 or later is pinned. Issue #373, approved by Marco D; added D, expires 2027-01-08. Not renewed past this expiry without a new issue and a fresh G3.
+
+- **Why no history sentence:** these are first acceptances. No earlier entry existed for this id.
+- **Why the digests and versions are fixed words, not placeholders:** D-5 and D-6 name the digests, and the 2026-12-12 scan gives the versions. If N-1 or N-2 finds any other value, stop: the texts need a re-check.
+
+### Decision for Marco (re-check)
+
+- **D-8. Fallback if a tag moves, or Redis 8.10.6 ships, before the commit or the merge on 2026-12-18 (F-5).** Decide before 2026-12-18.
+  - **(a) Recommended:** merge on 2026-12-18 anyway, with both pin changes and all 29 #347 removals.
+    - For the affected image, write no busybox entries, or remove them before the merge, so that its 3 busybox rows block on `main`.
+    - Amend the Done-when for those rows only.
+    - Open a follow-up issue that pins the new head after its cooldown.
+    - Risks: the Done-when is amended; up to 3 blocking class (a) rows per image for about 7 days; nothing is deployed. The merge still removes 25 postgres rows and prevents the 19 redis lapses.
+  - **(b) A one-off cooldown waiver for the new head.** Not recommended: it is ruling 2.5's B3 again, and it buys a green scan, not less exposure.
+  - **(c) Hold the merge.** Rejected: the 19 redis #347 entries lapse on 2026-12-19 with their rows on `main` (the Done-when breaks for good), and postgres stays at 28 rows.
+- **D-4 (unchanged rule, new texts):** approve T-7 and T-8 in your own words, with a date D, where 2026-12-09 ≤ D ≤ 2026-12-18. Approving D-8 or the ADR amendment does not approve the texts.
+- **F-3:** the ADR-0007 amendment, and whether G2 runs for it.
+
+### Could not check (re-check)
+
+- The registry, Docker Hub, official-images and Alpine secdb facts: they are the orchestrator's 2026-12-12 reads (N-1 repeats them).
+- Whether `busybox-extras`, its `-openrc` subpackage, OpenRC or an httpd applet is in either image. That is inferred from the image builds and the scan's package list (N-2).
+- The libssl3, libcrypto3, libxml2 and zlib versions on the new pins: they are not in the scan JSON (N-2).
+- How long docker-library keeps the `18/alpine3.24` variant: upstream practice, inference (F-4).
+
+## Verdict (2026-12-01; superseded in part by the re-check of 2026-12-12, see its table)
 
 **PASS-WITH-NOTES.** G4 may start once Marco has decided D-1 to D-3 and approved the texts for his route (D-4). These facts decide the plan:
 
@@ -61,7 +333,9 @@ flowchart LR
 
 ## Rulings
 
-### 1. Postgres route A: a rebuild
+> **Status 2026-12-12:** rulings 1, 2.1 to 2.4, 3 and the D-1 and merge rows of 4 are superseded or void, and ruling 5's in-place rule is void. Rulings 2.2, 2.5, the expiry, D and cap rows of 4, and the rest of 5 stand. See the re-check's table.
+
+### 1. Postgres route A: a rebuild (superseded 2026-12-12 by D-5)
 
 **Acceptance criteria.** The rebuild is a new `18-alpine` index digest, same variant (`18/alpine3.24`, PostgreSQL 18.x). It qualifies only if all of the following hold.
 - **(a) Content.** Scanned with the pinned Grype, it shows:
@@ -92,7 +366,7 @@ flowchart LR
   - A further rebuild during the cooldown makes the new pin not-head, and its `fixed` rows then fail (c).
   - A PostgreSQL minor change (18.8) would need the full Integration and AppHost runs; M-2 runs them anyway.
 
-### 2. Postgres route B: no qualifying rebuild in time
+### 2. Postgres route B: no qualifying rebuild in time (2.1, 2.3 and 2.4 void 2026-12-12; 2.2 and 2.5 stand)
 
 #### 2.1 The options
 
@@ -173,7 +447,7 @@ The #373 texts use one fix sentence that stays true before and after the databas
 
 No cooldown waiver under #373, whatever the route (B3 above). If a qualifying rebuild is pushed on or after 2026-12-11, it is pinned after its cooldown, in #373 if the issue has not merged, otherwise in a follow-up issue.
 
-### 3. Redis
+### 3. Redis (superseded 2026-12-12 by D-6)
 
 - **R-A renewal (recommended).** Stay on `8.10.3-alpine` (`7958cfbb…`) and renew all 19 #347 entries in place under `#373`: R-1 (8), the five new ids (10) and zlib (1). Texts T-4 to T-6 below.
   - `added` D, `expires` 2027-01-08, span 30 days or less. Item 3 requires this for every `fixed` row (R-1, zlib, and the r2 pair once v3.23 lists it), and `test_stackctl.py` requires it for all entries.
@@ -193,7 +467,7 @@ No cooldown waiver under #373, whatever the route (B3 above). If a qualifying re
   The entries are then rewritten for the new digest, in new texts and with a G3 re-check. A rebuild pushed on or after 2026-12-11 cannot clear its cooldown before 2026-12-18. From its push, the item-3 rows are red until it is pinned in a follow-up issue. Nothing is deployed.
 - **R-B (8.12.x)** stays out of scope (#347 S-3, backlog).
 
-### 4. Dates
+### 4. Dates (D-1 and merge rows changed 2026-12-12 by D-7; the others stand)
 
 | What | Date | Why |
 | --- | --- | --- |
@@ -207,7 +481,7 @@ No cooldown waiver under #373, whatever the route (B3 above). If a qualifying re
 - If Marco approves before 2026-12-09, `expires` = D + 30, which falls on or before 2027-01-08 and inside the holidays. I do not recommend it.
 - An earlier B1 is possible, but Marco would then approve twice (the redis texts need D ≥ 2026-12-09 for the 2027-01-08 date).
 
-### 5. Form
+### 5. Form (the in-place rule void 2026-12-12: all #347 entries are removed; the rest stands)
 
 - Edit every #347 entry **in place**: same `image`/`package`/`id`; `issue` `#373`; new `added`/`expires`; new text. A second entry with the same key fails the validator.
 - Remove entries whose row a new pin clears; a stale entry is a false record (#325 F-2).
@@ -220,30 +494,35 @@ No cooldown waiver under #373, whatever the route (B3 above). If a qualifying re
 
 | Id | Element / flow | STRIDE | Threat | Severity | Mitigation | ASVS 5.0 | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T373-01 | TB-2, item-3 entries (T-2, T-3, the r2 pair) | T, R | Written on a tag that is not the head, or that moves before the merge: they validate, never apply, and read as an acceptance | Medium (process) | Ruling 2.2; M-1 tag reads at commit and on the merge day; M-4 local evaluation; post-merge scan (M-5) | V15.1.1, V15.2.1 | Open, fix-now |
-| T373-02 | TB-1, route A or B1 pin | T, S | A rebuild pinned inside its cooldown, or a pin that is not the scanned digest | Medium | M-2; no waiver (ruling 2.5) | V15.2.1 | Open, G4 |
-| T373-03 | OpenSSL, nine ids, postgres and redis | D, I, T | A QUIC, DANE, CMS/PKCS#7, PEM_X509_INFO or AES-GCM-SIV path is reached by a peer | Low (class (b)) | #325/#347 rulings; M-3 on any new postgres digest; k5tls (M-6 of #347) | V15.2.1 | Accepted to 2027-01-08 if M-3 holds |
-| T373-04 | libxml2 CVE-2026-86138, -86139, -86143 | T, E, D | A role that can run SQL corrupts backend memory through XML parse or serialise, and escalates past the per-module roles | Low (class (c), AV:L, credential needed, not deployed) | Ruling 2.4; internal networks; no XML SQL in the repository; a deploy-time acceptance named in the text | V15.2.1, V15.1.1 | Accepted to 2027-01-08 (B1, or route A while the rows remain) |
-| T373-05 | libxml2 CVE-2026-86140, -86142, -86144; -11979 | T, I, D | DTD validation, XPointer or XInclude reached; xmlcatalog run | Low ((b); (a)) | Ruling 2.4; M-3 import evidence; xml2 never created; xsltproc and xmlcatalog never run | V15.2.1 | Accepted to 2027-01-08 if M-3 holds |
-| T373-06 | TB-2, texts vs Grype's database | R | A text states "fix state unknown" after the database flips to `fixed` (r2) | Low | F-2; the P-R2/R-R2 sentences | V15.1.1 | Open, fix-now |
-| T373-07 | Approval record | R | An entry dated before Marco's approval, approved by an agent's message, or with two approval phrases | Medium (process) | M-5 | V15.1.1 | Open, fix-now |
-| T373-08 | Redis `8.10.3-alpine` | T | A frozen tag keeps item-3 entries on a premise that no longer holds | Low | M-1 official-images check; 30-day span | V15.2.1 | Open, G4 |
+| T373-01 | TB-2, item-3 entries (2026-12-12: the six T-7/T-8 entries) | T, R | Written on a tag that is not the head, or that moves before the merge: they validate, never apply, and read as an acceptance | Medium (process) | Ruling 2.2; N-1 tag reads at commit and just before the merge; N-4 local evaluation with a moved-tag control; post-merge scan (N-5); D-8 | V15.1.1, V15.2.1 | Open, fix-now (re-check 2026-12-12: N-1, N-4, N-5, D-8) |
+| T373-02 | TB-1, the pins (2026-12-12: `18-alpine3.24` and `8.10.5-alpine`) | T, S | A rebuild pinned inside its cooldown, or a pin that is not the scanned digest | Medium | N-2, including no execution beyond `--network none` inspection before the cooldown ends; no waiver (ruling 2.5, D-7) | V15.2.1 | Open, G4 (N-2) |
+| T373-03 | OpenSSL, nine ids, postgres and redis | D, I, T | A QUIC, DANE, CMS/PKCS#7, PEM_X509_INFO or AES-GCM-SIV path is reached by a peer | Low (class (b)) | #325/#347 rulings; M-3 on any new postgres digest; k5tls (M-6 of #347) | V15.2.1 | Closed 2026-12-12: no OpenSSL row on either new pin (N-2 confirms the versions) |
+| T373-04 | libxml2 CVE-2026-86138, -86139, -86143 | T, E, D | A role that can run SQL corrupts backend memory through XML parse or serialise, and escalates past the per-module roles | Low (class (c), AV:L, credential needed, not deployed) | Ruling 2.4; internal networks; no XML SQL in the repository; a deploy-time acceptance named in the text | V15.2.1, V15.1.1 | Closed 2026-12-12: no libxml2 row on the new pin (N-2 confirms the version) |
+| T373-05 | libxml2 CVE-2026-86140, -86142, -86144; -11979 | T, I, D | DTD validation, XPointer or XInclude reached; xmlcatalog run | Low ((b); (a)) | Ruling 2.4; M-3 import evidence; xml2 never created; xsltproc and xmlcatalog never run | V15.2.1 | Closed 2026-12-12: no libxml2 row on the new pin |
+| T373-06 | TB-2, texts vs Grype's database | R | A text states "fix state unknown" after the database flips to `fixed` (r2) | Low | F-2; the P-R2/R-R2 sentences | V15.1.1 | Closed 2026-12-12: no OpenSSL entry |
+| T373-07 | Approval record | R | An entry dated before Marco's approval, approved by an agent's message, or with two approval phrases | Medium (process) | N-5 (was M-5) | V15.1.1 | Open, fix-now (N-5) |
+| T373-08 | Frozen tags (2026-12-12: `18-alpine3.24` and `8.10.5-alpine`) | T | A frozen tag keeps item-3 entries on a premise that no longer holds | Low | N-1 official-images check at commit and before the merge; 8.10.6 treated as a moved tag (D-8); 30-day span | V15.2.1 | Open, G4 (F-4, N-1) |
+| T373-09 | busybox CVE-2026-140044, postgres and redis (6 rows) | I | BusyBox httpd started as root serving `/` to the network | Low (class (a): the OpenRC service files are not installed; nothing starts httpd; internal networks; not deployed) | Re-check answer 3; N-2 evidence; T-7/T-8 void clauses | V15.2.1 | Accepted to 2027-01-08 if N-2 holds and Marco approves T-7/T-8 |
+| T373-10 | ADR-0007 vs the postgres tag change | T, R | A test that enforces an ADR is edited without the ADR changing, so the record and the code disagree | Medium (process) | F-3; N-3 amendment in this PR; G2 skip re-decided by Marco | V15.1.1 | Open, fix-now (N-3) |
+| T373-11 | D-7 one-day window | R, D | A rebuild or a new 8.10.x release, or a slip past 2026-12-18 UTC, leaves no route or lets the 19 redis #347 entries lapse with their rows on `main` | Medium (process) | F-5; D-8 decided in advance; N-1; N-5 | V15.1.1, V15.2.1 | Open, fix-now by decision (D-8) |
 
 ## Findings
 
-- **F-1 (fix-now by decision, Medium, process).** Route A for OpenSSL rests on a premise the evidence does not support. In both images libssl3/libcrypto3 come from the Alpine base layer, and docker-library rebuilds do not upgrade them:
+> **Status 2026-12-12:** F-1 superseded (moot) and F-2 void. The re-check's F-3 to F-5 are open.
+
+- **F-1 (fix-now by decision, Medium, process; superseded 2026-12-12, moot).** Route A for OpenSSL rests on a premise the evidence does not support. In both images libssl3/libcrypto3 come from the Alpine base layer, and docker-library rebuilds do not upgrade them:
   - Alpine listed 3.5.9-r1 on 2026-11-19;
   - the postgres rebuild `0115267a…` of 2026-11-21 still ships 3.5.9-r0;
   - redis has not been rebuilt since 2026-11-11.
 
   An OpenSSL fix therefore most likely needs an Alpine 3.24 base refresh. libxml2 is installed at build time and will follow any rebuild. This is inference: G4 records the layer that owns `/usr/lib/libssl.so.3` and `/usr/lib/libxml2.so.2` on any rebuild (M-2). **Consequence:** do not wait on route A alone. Ruling 1 accepts A-partial, and D-1 falls on 2026-12-11 with B1 ready.
-- **F-2 (fix-now, Low, a few lines in `exceptions.json`, which this PR changes).** The #347 texts for the five new ids say "fix state unknown … so the entry applies whatever the tag state". Once Grype carries r2, that is false for CVE-2026-107493 and -124709:
+- **F-2 (fix-now, Low, a few lines in `exceptions.json`, which this PR changes; void 2026-12-12, no OpenSSL entry).** The #347 texts for the five new ids say "fix state unknown … so the entry applies whatever the tag state". Once Grype carries r2, that is false for CVE-2026-107493 and -124709:
   - postgres: void on the moved tag;
   - redis: kept only by item 3, if v3.23 lists r2.
 
   The #373 texts replace this with a sentence that stays true either way (P-R2, R-R2).
 
-## MUSTs for G4
+## MUSTs for G4 (superseded 2026-12-12 by N-1 to N-5 in the re-check)
 
 - **M-1. Upstream, scan and tag evidence (T373-01, T373-08).** Gather it on the decision day, at commit time and on the merge day.
   - The `18-alpine` head and `8.10.3-alpine`, each read two ways (Docker Hub tags API `digest`, and the registry `Docker-Content-Digest` with the index `Accept` header). Record the push times.
@@ -294,14 +573,14 @@ No cooldown waiver under #373, whatever the route (B3 above). If a qualifying re
   - Merge by 2026-12-17, never after 2026-12-18.
   - After the merge, a dispatched `image-scan` on `main` must show the M-4 counts, no `stale` note, and no "exception not applied" note on a #373 entry except under B2's moved-tag rows. Anything else: stop and report.
 
-## SHOULDs
+## SHOULDs (2026-12-12: S-1 replaced, S-2 void, S-3 closed, S-4 unchanged; see the re-check)
 
-- **S-1 (backlog #243).** Add #373 to the existing S-2 line (ADR-0015 item 3 premise; the fourth case). Add one new observation (F-1): docker-library rebuilds do not upgrade base-layer apk packages, so an OS fix arrives only with an Alpine base refresh. A real remedy is structural and needs its own issue, G2 and G3, and an ADR (for example, a thin own-build layer that upgrades named packages, which then falls under the strict own-build path). One line at G7.
+- **S-1 (backlog #243; replaced 2026-12-12).** Add #373 to the existing S-2 line (ADR-0015 item 3 premise; the fourth case). Add one new observation (F-1): docker-library rebuilds do not upgrade base-layer apk packages, so an OS fix arrives only with an Alpine base refresh. A real remedy is structural and needs its own issue, G2 and G3, and an ADR (for example, a thin own-build layer that upgrades named packages, which then falls under the strict own-build path). One line at G7.
 - **S-2 (G4, record only).** Read PostgreSQL 18.7's `src/backend/utils/adt/xml.c` from the release source (as data) and record its parse options. Expected: no `XML_PARSE_DTDVALID` or `XML_PARSE_XINCLUDE`. If one is present, stop, because the T-3 sentences for CVE-2026-86140 and -86144 would be wrong. If not read, the texts keep "(upstream, not observed in this image)".
 - **S-3 (orchestrator, until 2026-12-10).** Read the `18-alpine` head and Alpine secdb once a day, and append each read to the manifest, so that D-1 rests on dated facts.
 - **S-4 (existing backlog lines, unchanged).** Redis 8.12.x as its own issue (#347 S-3); stop loading the four modules (#325 S-4).
 
-## Exception texts (for Marco's approval, D-4)
+## Exception texts (for Marco's approval, D-4) (superseded 2026-12-12; not for approval: T-7 and T-8 in the re-check replace them)
 
 - **Placeholders:**
   - `D` is the approval date. `<scan date>` is the M-1 scan date.
@@ -398,7 +677,7 @@ Every other word is as approved on 2026-11-26, including the evidence reference 
 2. "renewed under #347 as a fresh acceptance, approved by Marco D; added D, expires 2026-12-18." becomes "renewed under #347 on 2026-11-26 and under #373 as a fresh acceptance, approved by Marco D; added D, expires 2027-01-08."
 3. `issue` becomes `#373`.
 
-## Decisions for Marco
+## Decisions for Marco (2026-12-12: D-1 to D-3 replaced by Marco's D-5 to D-7; D-4 now covers T-7 and T-8; D-8 open, see the re-check)
 
 - **D-1. Postgres route, by 2026-12-11** (rulings 1, 2, 4).
   - **Recommended:** route A if a rebuild that meets ruling 1 is pushed before 2026-12-11 00:00 UTC; A-partial counts.
@@ -415,7 +694,7 @@ Every other word is as approved on 2026-11-26, including the evidence reference 
   - Alternative: D + 30 with an earlier D. Not recommended, because the re-check would fall in the holidays.
 - **D-4. Approve the templates for your route** (T-1 to T-6 and the fix sentences), in your own words, with a date. Approving D-1 to D-3 does not approve the texts.
 
-## Could not check
+## Could not check (2026-12-01; the re-check has its own list)
 
 - The registry, Docker Hub and Alpine secdb facts: they are the orchestrator's 2026-12-01 reads. In particular, whether secdb v3.23 lists openssl 3.5.9-r2 (M-1).
 - Whether docker-library rebuilds upgrade base-layer packages (F-1 is inference from dates and versions; M-2 records the layer).
