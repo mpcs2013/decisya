@@ -10,7 +10,7 @@ MADR format. Status flows Proposed → Accepted → (Deprecated | Superseded by 
 | [0004](0004-vendor-neutral-ai.md) | Vendor-neutral AI via Microsoft.Extensions.AI | Accepted | 2026-09-20 |
 | [0005](0005-modular-monolith-wolverine.md) | Hybrid modular monolith with Wolverine | Accepted | 2026-09-20 |
 | [0006](0006-money-and-time-types.md) | Money as decimal minor units, time as NodaTime | Accepted | 2026-09-20 |
-| [0007](0007-portable-storage.md) | Postgres, Redis, S3-compatible storage only | Accepted; amendment 2026-12-12 (#373: the Alpine-qualified tag `postgres:18-alpine3.<n>` beside `18-alpine`, same image, major and distribution; a move between them needs a content comparison of both heads and a listed variant) Proposed | 2026-09-20 |
+| [0007](0007-portable-storage.md) | Postgres, Redis, S3-compatible storage only | Accepted; amendment 2026-12-12 (#373: the Alpine-qualified tag `postgres:18-alpine3.<n>` beside `18-alpine`, same image, major and distribution; a move between them needs a content comparison of both heads and a listed variant) Accepted (Marco 2026-12-12) | 2026-09-20 |
 | [0008](0008-spa-capability-manifest.md) | React SPA behind the BFF with server-computed capability manifest | Accepted; amendment 1 Accepted (#26, 2026-10-03) | 2026-09-20 |
 | [0009](0009-dotnet-10-lts-baseline.md) | Target .NET 10 LTS and Aspire 13.5 | Accepted | 2026-09-22 |
 | [0010](0010-agent-sandbox-devcontainer.md) | Run Claude Code agents in a network-isolated devcontainer | Accepted (partly superseded by [0011](0011-host-development-default.md)) | 2026-09-23 |

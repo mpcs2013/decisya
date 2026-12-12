@@ -38,7 +38,7 @@ Chosen option: **PostgreSQL 18, one image reference (postgres:18-alpine, pinned 
 
 ## Amendment 2026-12-12 (issue #373): the Alpine-qualified tag of the same Postgres image
 
-- Status: **Proposed (2026-12-12).** Marco decided the direction on 2026-12-12 ("A pattern"; `docs/ai/pipeline/373.md`, "Re-check decisions", F-3 / G2). The amendment is Accepted when Marco accepts this text; the #373 pin commit waits for that (G3 N-3).
+- Status: **Accepted (Marco, 2026-12-12, "accepted as written, 2026-12-12").** Marco decided the direction on 2026-12-12 ("A pattern"; `docs/ai/pipeline/373.md`, "Re-check decisions", F-3 / G2) and accepted this text the same day.
 - Sources: the #373 G3 re-check (`docs/security/threat-models/373-pg-redis-openssl-libxml2.md`, "Re-check 2026-12-12": F-3, F-4, S-1, N-1, N-3; T373-08, T373-10); the G2 note `docs/architecture/373-pg-redis-openssl-libxml2.md`.
 - The decision above stays Accepted. This amendment widens the Postgres tag in the decision outcome from `postgres:18-alpine` to `postgres:18-alpine` or `postgres:18-alpine3.<n>`, and narrows the consequence "an image change is an ADR change" for a move between those tags only. It changes nothing else.
 
