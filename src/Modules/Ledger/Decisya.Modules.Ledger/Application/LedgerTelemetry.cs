@@ -18,6 +18,13 @@ internal static class LedgerTelemetry
     public const string OperationCurrencyChange = "currency_change";
     public const string OperationOpeningBalanceCorrect = "opening_balance_correct";
     public const string OperationDelete = "delete";
+    public const string OperationTransactionCreate = "transaction_create";
+    public const string OperationTransactionGet = "transaction_get";
+    public const string OperationTransactionUpdate = "transaction_update";
+    public const string OperationTransactionDelete = "transaction_delete";
+    public const string OperationTransactionUndo = "transaction_undo";
+    public const string OperationTransactionUndoExtend = "transaction_undo_extend";
+    public const string OperationTransactionList = "transaction_list";
 
     public const string ResultOk = "ok";
     public const string ResultRefused = "refused";
@@ -33,9 +40,27 @@ internal static class LedgerTelemetry
     public const string ReasonOpeningDateTooFar = "opening_date_too_far";
     public const string ReasonOpeningBalanceUnchanged = "opening_balance_unchanged";
     public const string ReasonHasTransactions = "has_transactions";
+    public const string ReasonTransactionChanged = "transaction_changed";
+    public const string ReasonTransactionUnchanged = "transaction_unchanged";
+    public const string ReasonBalanceOutOfRange = "balance_out_of_range";
+    public const string ReasonUndoExpired = "undo_expired";
+    public const string ReasonUndoExtensionLimit = "undo_extension_limit";
+    public const string ReasonConfirmationRequired = "confirmation_required";
 
     private static readonly Counter<long> Requests =
         LedgerModule.Meter.CreateCounter<long>("decisya.ledger.requests", unit: "{request}");
+
+    private static readonly Counter<long> Purged =
+        LedgerModule.Meter.CreateCounter<long>("decisya.ledger.transactions.purged", unit: "{transaction}");
+
+    /// <summary>Adds the rows a committed write purged (G2 "Telemetry"). No attributes. Nothing when none.</summary>
+    public static void RecordPurged(int rows)
+    {
+        if (rows > 0)
+        {
+            Purged.Add(rows);
+        }
+    }
 
     public static void Record(string operation, string result, string reason) =>
         Requests.Add(

@@ -215,6 +215,237 @@
         "security": [ { "bffSession": [] } ],
         "x-decisya-feature": "ledger.transactions"
       }
+    },
+    "/api/ledger/transactions": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_CreateTransaction",
+        "parameters": [
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateTransactionRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": { "Location": { "description": "/api/ledger/transactions/{id}", "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/transactions/{transactionId}": {
+      "get": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_GetTransaction",
+        "parameters": [
+          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDto" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      },
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_EditTransaction",
+        "parameters": [
+          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EditTransactionRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      },
+      "delete": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_DeleteTransaction",
+        "parameters": [
+          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "Decisya-Confirm", "in": "header", "required": true, "schema": { "type": "string", "enum": [ "delete" ] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDeletionDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/transactions/{transactionId}/undo": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_UndoTransactionDelete",
+        "parameters": [
+          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDto" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "410": {
+            "description": "Gone",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/transactions/{transactionId}/undo-extension": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_ExtendTransactionUndo",
+        "parameters": [
+          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDeletionDto" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "410": {
+            "description": "Gone",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/accounts/{accountId}/transactions": {
+      "get": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_ListAccountTransactions",
+        "parameters": [
+          { "name": "accountId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "enum": [ 10, 50, 100 ], "default": 50 } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string", "maxLength": 96, "pattern": "^[A-Za-z0-9_-]+$" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionPageDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
     }
   },
   "components": {
@@ -318,7 +549,19 @@
               "ledger.currency_locked",
               "ledger.opening_date_too_far_ahead",
               "ledger.opening_balance_unchanged",
-              "ledger.account_has_transactions"
+              "ledger.account_has_transactions",
+              "ledger.direction_invalid",
+              "ledger.transaction_date_invalid",
+              "ledger.payee_invalid",
+              "ledger.note_invalid",
+              "ledger.confirmation_required",
+              "ledger.transaction_changed",
+              "ledger.transaction_unchanged",
+              "ledger.balance_out_of_range",
+              "ledger.undo_expired",
+              "ledger.undo_extension_limit",
+              "ledger.cursor_invalid",
+              "ledger.page_size_invalid"
             ]
           },
           "limit": { "type": "integer", "format": "int32" },
@@ -332,6 +575,86 @@
           "name": { "type": "string" }
         },
         "additionalProperties": false
+      },
+      "CreateTransactionRequest": {
+        "required": [ "accountId", "date", "direction", "amount", "payee" ],
+        "type": "object",
+        "properties": {
+          "accountId": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "payee": { "type": "string" },
+          "note": { "type": [ "null", "string" ] }
+        },
+        "additionalProperties": false
+      },
+      "EditTransactionRequest": {
+        "required": [ "version", "accountId", "date", "direction", "amount", "payee", "note" ],
+        "type": "object",
+        "properties": {
+          "version": { "type": "string" },
+          "accountId": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "payee": { "type": "string" },
+          "note": { "type": [ "null", "string" ] }
+        },
+        "additionalProperties": false
+      },
+      "TransactionDto": {
+        "required": [ "id", "accountId", "date", "direction", "amount", "payee", "note", "createdBy", "lastEditedBy", "version" ],
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "accountId": { "type": "string", "format": "uuid" },
+          "date": { "type": "string", "format": "date" },
+          "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "payee": { "type": "string" },
+          "note": { "type": [ "null", "string" ] },
+          "createdBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
+          "lastEditedBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
+          "version": { "type": "string" }
+        }
+      },
+      "TransactionDeletionDto": {
+        "required": [ "transactionId", "undoUntil", "undoRemainingMilliseconds", "extensionsLeft" ],
+        "type": "object",
+        "properties": {
+          "transactionId": { "type": "string", "format": "uuid" },
+          "undoUntil": { "type": "string" },
+          "undoRemainingMilliseconds": { "type": "integer", "format": "int64" },
+          "extensionsLeft": { "type": "integer", "format": "int32" }
+        }
+      },
+      "TransactionListItemDto": {
+        "required": [ "id", "accountId", "date", "direction", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter" ],
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "accountId": { "type": "string", "format": "uuid" },
+          "date": { "type": "string", "format": "date" },
+          "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "payee": { "type": "string" },
+          "note": { "type": [ "null", "string" ] },
+          "createdBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
+          "lastEditedBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
+          "version": { "type": "string" },
+          "balanceAfter": { "$ref": "#/components/schemas/MoneyDto" }
+        }
+      },
+      "TransactionPageDto": {
+        "required": [ "items", "balance", "pageSize", "nextCursor" ],
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/TransactionListItemDto" } },
+          "balance": { "$ref": "#/components/schemas/MoneyDto" },
+          "pageSize": { "type": "integer", "format": "int32" },
+          "nextCursor": { "type": [ "null", "string" ] }
+        }
       }
     },
     "securitySchemes": {

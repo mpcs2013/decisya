@@ -22,7 +22,8 @@ internal sealed class AccountQueries(
 
         try
         {
-            var today = LedgerToday.From(clock.GetCurrentInstant());
+            var now = clock.GetCurrentInstant();
+            var today = LedgerToday.From(now);
 
             var accounts = await db.Accounts
                 .AsNoTracking()
@@ -32,7 +33,7 @@ internal sealed class AccountQueries(
                 .ConfigureAwait(false);
 
             var summaries = await activity
-                .SummarizeAsync(accounts.ConvertAll(a => a.Id), cancellationToken)
+                .SummarizeAsync(accounts.ConvertAll(a => a.Id), now, cancellationToken)
                 .ConfigureAwait(false);
 
             var dtos = new List<AccountDto>(accounts.Count);
@@ -61,7 +62,8 @@ internal sealed class AccountQueries(
 
         try
         {
-            var today = LedgerToday.From(clock.GetCurrentInstant());
+            var now = clock.GetCurrentInstant();
+            var today = LedgerToday.From(now);
 
             var account = await db.Accounts
                 .AsNoTracking()
@@ -77,7 +79,7 @@ internal sealed class AccountQueries(
             }
 
             var summaries = await activity
-                .SummarizeAsync([account.Id], cancellationToken)
+                .SummarizeAsync([account.Id], now, cancellationToken)
                 .ConfigureAwait(false);
 
             LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
