@@ -7,6 +7,7 @@
 - Issue: #266. Origin: exchange G-008 (Greenlight, 2026-11-02). Requirements: `docs/requirements/266-end-user-authenticators-l3.md` (K1 to K10, T1 to T8), NFR-63 to NFR-68. Architecture note: `docs/architecture/266-end-user-authenticators-l3.md`. Threat delta: `docs/security/threat-models/266-end-user-authenticators-l3.md` (G3, PASS-WITH-NOTES).
 - Revised 2026-11-03, before acceptance: G3's MUSTs M266-01 to M266-05 and Marco's acceptance-point decisions of 2026-11-03 (manifest `docs/ai/pipeline/266.md`) are carried in the text below.
 - Refines [ADR-0002](0002-keycloak-identity-provider.md): the MFA mechanism changes from TOTP to WebAuthn. Keycloak stays the only identity provider. Related: [ADR-0001](0001-multi-tenant-single-instance.md) (one tenant per end user, cross-tenant admin), [ADR-0003](0003-bff-session-pattern.md) (BFF session), [ADR-0016](0016-phase-0-hosting.md) (synthetic users only in Phase 0), [ADR-0019](0019-ostium-identity-packages.md) (identity code in Ostium; the BFF is frozen until its switch), exchange D-008 (Ostium owns the Keycloak baseline) and D-012 (Decisya's baseline at the Phase 0 exit).
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* while Ostium's X-6 is open, the class of the platform admins and the master-realm operator is "device-bound, enrolled under witness at the workstation", not "attested", wherever this ADR (its title included) says "attested" for them. See "Amendments".
 
 ## Context and problem statement
 
@@ -212,6 +213,7 @@ Items 1 to 4 are NFR-67's minimum. Items 5 and 6 are added because each would le
 - **The Keycloak master-realm operator account moves to device-bound keys in the same follow-up** (P-2, Marco, 2026-11-03). It gets two keys, and no TOTP is left on it. There is no exception in decision 9.
   - `verify`'s master-realm check (T121-15) changes from "has an OTP" to "has two device-bound credentials and no OTP".
 - **Deadline:** before the first non-synthetic tenant. It becomes a go-live gate item.
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* while Ostium's X-6 is open, "attested" in this decision reads "enrolled under witness at the workstation". The master-realm operator's two keys are enrolled in one sitting, with Keycloak's stock WebAuthn registration action switched on for that sitting only. See "Amendments".
 - `/api/admin/**` requires the `device-bound` level (NFR-66). This supersedes NFR-44's TOTP level when the Api issue lands.
 - The proof's maximum age stays the admin level's 1800 s from #121. The realm issue measures whether the level survives a token refresh past that age (T121-03, observed for the OTP level at 26.7.5). If it does, the Api enforces the age of the device-bound proof itself (section 8, item U-6; S266-04).
 
@@ -281,6 +283,7 @@ Items 1 to 4 are NFR-67's minimum. Items 5 and 6 are added because each would le
   - a negative on U-1;
   - a negative on U-5;
   - a negative on U-7, unless the account console and `kc_action` credential actions can simply be disabled (M-9's fallback).
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* the admin branch above is applied while Ostium's X-6 is open. Keycloak verifies the chain (COND-01), but every certificate in its truststore can anchor it. The end-user branch is not applied by that amendment. See "Amendments".
 
 ### 8. What Keycloak at the pinned version can do
 
@@ -366,6 +369,7 @@ D-012's Level 3 guarantee for authentication and session does **not** stay whole
 >
 > **In force:** the guarantees describe the target once the implementation issues land. Until then the ASVS baseline keeps V6.3.3 as Fail (C-01 at Level 3, C-02), and every user stays synthetic (go-live gate).
 
+- *Amendment 2 (Accepted, Marco 2026-12-12, #414):* while Ostium's X-6 is open, the admin bullet of the text above reads "device-bound authenticators enrolled under witness at the workstation", not "device-bound, attested authenticators". The baseline itself (D-019, which superseded D-016) changes when D-019's successor is pinned. See "Amendments".
 - Change process (D-012's own): a new Decisya contract thread, with `superseded-by` set on D-012, accepted by Marco.
 - Greenlight is told the outcome in G-008 **after Marco accepts**. For Greenlight's discovery, the given constraint of G-008 point 2 changes for end users only.
 
@@ -453,3 +457,49 @@ These are not changed by this issue. Each is changed by the issue that lands the
 - **The console stays the break-glass path.**
 
 The order and dates of the work that puts the path in place are in ADR-0026 §13.
+
+### Amendment 2 (Accepted, Marco 2026-12-12, #414): admins are device-bound and enrolled under witness, not attested, while Ostium's X-6 is open
+
+- Status: **Accepted (Marco, 2026-12-12, "Amendment 2 accepted 2026-12-12").**
+- Decision recorded: **Marco, 2026-12-12**, in exchange thread D-024, as his answer to Greenlight's Q2(b) (manifest `docs/ai/pipeline/414.md`). The decision is Marco's and binding. This amendment writes it down and changes no other decision.
+- Architecture note: [`docs/architecture/414-adr-0025-admin-witness.md`](../architecture/414-adr-0025-admin-witness.md).
+- Where it comes from: decision 7, "What changes on a negative from the spike (M266-04)", and the last sentence of decision 9's "Conditional on Keycloak" paragraph. Both provide for this change by a dated amendment to this ADR. The same admin clause is carried into Decisya's current baseline contract D-019, which superseded D-016. So this is an amendment under this ADR's own re-open rule, not a new ADR.
+
+**Context.**
+- Decision 1 (the class table), decision 2 (level 3), decision 5, decision 9's admin bullet and the Consequences call the class of the platform admins and the master-realm operator "device-bound, attested". Decision 7 defines "attested" as a verified attestation statement plus an AAGUID on Decisya's allow-list. It also says that an AAGUID on its own proves nothing.
+- **Where U-1 stands.** Keycloak verifies the attestation statement's certificate chain (COND-01, met). The gap is the trust anchors. Ostium's open item X-6 records that every certificate in the Keycloak server's truststore can anchor an attestation chain. So a chain that verifies does not show that the authenticator comes from the manufacturer its AAGUID names. An AAGUID on the allow-list then proves no more than decision 7 says an AAGUID proves on its own. G3's S266-01 (trust anchors only from a committed metadata snapshot of the allow-listed models, never a general store) is not met while X-6 is open.
+- Forces: the admin item of the go-live gate must close on text that is true; Greenlight's baseline must not carry a claim Decisya cannot show; one person runs the enrolment, so the procedure must stay one sitting per account.
+
+**Considered options.**
+1. **Witnessed wording for admins now, until X-6 is resolved.** Chosen (Marco, 2026-12-12).
+2. **Keep "attested" and rely on the chain check.** Rejected: it claims a manufacturer assurance that the current trust anchors cannot give (decision 7, T266-06).
+3. **Leave the admin wording open until X-6 has an outcome.** Rejected: the go-live gate's admin item could not close on accurate text in the meantime, and D-019 would keep a claim Decisya cannot show.
+4. **A new ADR that supersedes decision 9's admin bullet.** Rejected: decision 7 already prescribes a dated amendment for this branch, and no class, level, policy or route changes.
+
+**Decision (amends decision 9's admin bullet; reads into decisions 1, 2 and 5 for admins; nothing above is rewritten).**
+1. **The admin class while X-6 is open.** For platform admins (`platform-admin`) and the Keycloak master-realm operator account, the class is **"device-bound, enrolled under witness at the workstation"**, not "device-bound, attested". Wherever decisions 1, 2, 5 and 9 and the Consequences say "attested" for these accounts, this class is meant. No manufacturer assurance is claimed from an AAGUID alone (decision 7), nor from a chain that verifies against the server's current truststore.
+2. **Decision 9's admin bullet** reads, while X-6 is open: "Platform admins and the Keycloak master-realm operator account sign in only with device-bound authenticators enrolled under witness at the workstation, two each, with no TOTP, before the first non-synthetic tenant. `/api/admin` requires that level." The rest of decision 9 stands.
+3. **What stays:**
+   - two keys per account, with no TOTP, before the first non-synthetic tenant;
+   - `/api/admin/**` at the `device-bound` level, with the admin proof age of 1800 s (decision 5);
+   - the master-realm operator's move (P-2) and the identity check's counts (decision 5, Consequences).
+
+   The level's model name `device-bound` stays. For admins it names the witnessed class while X-6 is open.
+4. **Enrolment procedure (decided, not yet done).**
+   - The admins' keys are enrolled in the sitting at Marco's workstation, run by Marco, as decision 5 says. That sitting is the witness.
+   - The master-realm operator's two keys are enrolled in one sitting. Keycloak's stock WebAuthn registration required action is switched on in the master realm for that sitting only (Marco, 2026-12-12, D-024).
+   - Neither sitting has taken place. They belong to the admin and master-realm move (F-6), and the go-live gate records them.
+5. **Interim and exit.**
+   - If X-6 does not establish attestation (anchors limited to the allow-listed models), the witnessed wording stays. The go-live gate's admin item closes against this wording, never against "attested".
+   - Restoring "attested" after X-6 needs a further dated amendment to this ADR, naming the evidence. Greenlight is told in exchange thread D-024.
+6. **The baseline.** Decisya does not edit D-019's text. The baseline itself changes when D-019's successor is pinned, under D-019's change process, and carries this wording. Greenlight gets the acceptance notice in D-024.
+7. **Not changed by this amendment:** the end-user classes (the synced passkey, and "device-bound, attested" for the end-user step-up), decision 7's end-user branch, the AAGUID allow-list (decision 7) and the realm content that the realm issue designs.
+
+**Consequences.**
+- Good: the admin claim names what can be shown today. The go-live gate's admin item, D-019's successor and Greenlight's AC-24-8 (BL-C34, which provides for the same wording) can rely on it.
+- Good: no code, realm file, policy or test changes. AC-24-8's policy (two keys each, no TOTP, `/api/admin` at that level) and the Api's `/api/admin` level check stay. Only the label of what the level proves for admins changes.
+- Bad: while X-6 is open, the admin accounts do not meet the "attested" part of the Level 3 clause. The Consequences line "Admins and the master-realm operator meet the Level 3 clause in full" holds for phishing resistance, user verification, intent and a hardware key seen at enrolment, not for attestation. G3 judged witnessed enrolment for one or two admins "a sound equivalent in practice, but … not 'attested'" (threat delta #266, answer 2). Decision 10's V6.3.3 admin row is recorded against the witnessed class when the admin move lands. Whether that row passes at Level 3 as V6.3's "equivalent mechanism", or passes under a documented relaxation, is the security reviewer's assessment in F-9. It is not decided here.
+- Bad: the witness covers the sitting only. A key registered outside a sitting would carry no assurance at all, and the identity check counts device-bound credentials without telling witnessed from unwitnessed ones. Closed registration paths outside the sitting (M-8, M-9; the master realm's registration action switched on for the sitting only) carry the load.
+- Open, not decided here: the end-user `device-bound` class rests on the same trust anchors and has no witness. Decision 7's end-user branch (suspension) is not applied by this amendment. Marco decides it when X-6 has an outcome, and before the realm issue enables the end-user `device-bound` class.
+- Invariants: no `CLAUDE.md` invariant changes.
+- Enforced by: what decision 5 and the Consequences already name (the `/api/admin` coupling tests, the identity check). The sitting-only switch of the master realm's registration action is held by the F-6 runbook and the go-live gate.
