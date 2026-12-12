@@ -17,10 +17,8 @@
       "name": "User identifier",
       "suppressible": true,
       "members": [
-        "Decisya.SharedKernel.Tenancy.ICurrentCaller::UserId",
-        "Decisya.Modules.Tenancy.Domain.Membership::UserId",
-        "Decisya.Modules.Tenancy.Contracts.MemberDto::UserId",
-        "Decisya.Modules.Audit.Domain.AuditRecord::ActorUserId",
+        "Decisya.Modules.Tenancy.Domain.Membership::PersonId",
+        "Decisya.Modules.Audit.Domain.AuditRecord::ActorPersonId",
         "Decisya.Api.Authentication.CallerIdentity::UserId",
         "Decisya.Api.Authentication.WhoAmIResponse::UserId",
         "Decisya.Api.Messaging.EnvelopeFacts::TryReadCaller",
@@ -34,7 +32,7 @@
         "System.Security.Principal.IIdentity::Name",
         "Microsoft.IdentityModel.JsonWebTokens.JsonWebToken::Subject"
       ],
-      "memberNames": ["UserId", "ActorUserId", "CallerId", "SubjectId", "UserName", "Username", "PersonId"],
+      "memberNames": ["UserId", "ActorUserId", "CallerId", "SubjectId", "UserName", "Username", "PersonId", "ActorPersonId"],
       "types": [
         "Decisya.SharedKernel.Identity.PersonId",
         "Decisya.Modules.IdentityOps.Contracts.IdentitySubject"
@@ -191,7 +189,8 @@
     }
   ],
   "maskers": [
-    "Decisya.ServiceDefaults.Logging.UserIdHasher::Hash"
+    "Decisya.ServiceDefaults.Logging.UserIdHasher::Hash",
+    "Decisya.ServiceDefaults.Logging.UserIdHasher::HashPerson"
   ],
   "redactingTypes": [],
   "suppressions": []
