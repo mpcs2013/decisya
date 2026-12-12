@@ -4,6 +4,7 @@ using Decisya.Modules.Ledger.Application;
 using Decisya.Modules.Ledger.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 
 namespace Decisya.Modules.Ledger.Tests.TestSupport;
 
@@ -47,7 +48,7 @@ internal static class LedgerFaults
 internal sealed class HoldingActivity : IAccountActivity
 {
     public Task<IReadOnlyDictionary<Guid, AccountActivitySummary>> SummarizeAsync(
-        IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken)
+        IReadOnlyCollection<Guid> accountIds, Instant now, CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<Guid, AccountActivitySummary> summaries =
             accountIds.ToDictionary(id => id, _ => new AccountActivitySummary(0, true));

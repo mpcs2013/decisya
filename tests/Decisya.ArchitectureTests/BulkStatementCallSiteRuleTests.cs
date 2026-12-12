@@ -1,55 +1,78 @@
 using Decisya.ArchitectureTests.Fixtures.TenancyCompliant.BulkStatements;
+using Decisya.ArchitectureTests.Fixtures.TenancyCompliant.PurgeStatements;
 using Decisya.ArchitectureTests.Fixtures.TenancyViolations.BulkStatements;
+using Decisya.ArchitectureTests.Fixtures.TenancyViolations.PurgeStatements;
 using Decisya.Modules.Ledger;
 
 namespace Decisya.ArchitectureTests;
 
 /// <summary>
-/// G6-341-05 (c), G3 M341-02 (c), T341-02: the Ledger module has exactly one <c>ExecuteUpdate(Async)</c> call site
-/// (the book-row lock in <c>AccountBookLock.TakeAsync</c>) and no <c>ExecuteDelete(Async)</c>. The rule's
-/// own detection is proven with the fixtures in <c>Fixtures/TenancyViolations/BulkStatements</c> (red) and
-/// <c>Fixtures/TenancyCompliant/BulkStatements</c> (green).
+/// G6-341-05 (c), G3 M341-02 (c), T341-02, changed by #413 (R-413-1): the Ledger module has exactly the named bulk
+/// statement call sites: <c>ExecuteUpdate(Async)</c> in <c>AccountBookLock.TakeAsync</c> and <c>AccountLock.TakeAsync</c>,
+/// <c>ExecuteDelete(Async)</c> in <c>ExpiredTransactionPurge.RunAsync</c> only. The rule's own detection is proven with
+/// the fixtures in <c>Fixtures/TenancyViolations/BulkStatements</c> and <c>PurgeStatements</c> (red) and
+/// <c>Fixtures/TenancyCompliant/BulkStatements</c> and <c>PurgeStatements</c> (green).
 /// </summary>
 [Trait("Category", "Architecture")]
 public class BulkStatementCallSiteRuleTests
 {
     private const string Red = "Decisya.ArchitectureTests.Fixtures.TenancyViolations.BulkStatements";
     private const string Green = "Decisya.ArchitectureTests.Fixtures.TenancyCompliant.BulkStatements";
+    private const string RedPurge = "Decisya.ArchitectureTests.Fixtures.TenancyViolations.PurgeStatements";
+    private const string GreenPurge = "Decisya.ArchitectureTests.Fixtures.TenancyCompliant.PurgeStatements";
+
+    private static readonly string[] NoSites = [];
 
     [Fact]
-    public void The_Ledger_module_has_exactly_one_ExecuteUpdate_call_site_the_book_lock_and_no_ExecuteDelete()
+    public void The_Ledger_module_has_exactly_the_two_row_lock_ExecuteUpdate_sites_and_the_one_purge_ExecuteDelete_site()
     {
-        var outcome = BulkStatementCallSiteRule.Evaluate(BulkStatementCallSiteRule.LedgerLockSite, typeof(LedgerModule).Assembly);
+        var outcome = BulkStatementCallSiteRule.Evaluate(
+            BulkStatementCallSiteRule.LedgerUpdateSites, BulkStatementCallSiteRule.LedgerDeleteSites, typeof(LedgerModule).Assembly);
 
         outcome.IsSuccessful.Should().BeTrue(string.Join("; ", outcome.Violations));
-        outcome.UpdateSites.Should().Equal(BulkStatementCallSiteRule.LedgerLockSite);
-        outcome.DeleteSites.Should().BeEmpty();
+        outcome.UpdateSites.Should().BeEquivalentTo(
+            [BulkStatementCallSiteRule.LedgerLockSite, BulkStatementCallSiteRule.LedgerAccountLockSite]);
+        outcome.DeleteSites.Should().Equal(BulkStatementCallSiteRule.LedgerPurgeSite);
     }
 
     [Fact]
     public void A_second_ExecuteUpdate_call_site_fails_the_rule()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn(Red, $"{Red}.{nameof(TwoUpdateSites)}.{nameof(TwoUpdateSites.LockAsync)}", typeof(TwoUpdateSites).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            Red, [$"{Red}.{nameof(TwoUpdateSites)}.{nameof(TwoUpdateSites.LockAsync)}"], NoSites, typeof(TwoUpdateSites).Assembly);
 
         outcome.IsSuccessful.Should().BeFalse();
         outcome.UpdateSites.Should().Contain(s => s.EndsWith($"{nameof(TwoUpdateSites)}.{nameof(TwoUpdateSites.SecondBulkUpdateAsync)}", StringComparison.Ordinal));
-        outcome.Violations.Should().Contain(v => v.Contains("exactly one", StringComparison.Ordinal));
+        outcome.Violations.Should().Contain(v => v.Contains("unexpected ExecuteUpdate site", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void An_ExecuteDelete_call_site_fails_the_rule()
+    public void An_ExecuteDelete_call_site_fails_the_rule_when_none_is_expected()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn(Red, $"{Red}.{nameof(TwoUpdateSites)}.{nameof(TwoUpdateSites.LockAsync)}", typeof(BulkDeleteSite).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            Red, [$"{Red}.{nameof(TwoUpdateSites)}.{nameof(TwoUpdateSites.LockAsync)}"], NoSites, typeof(BulkDeleteSite).Assembly);
 
         outcome.DeleteSites.Should().ContainSingle().Which.Should().EndWith($"{nameof(BulkDeleteSite)}.{nameof(BulkDeleteSite.PurgeAsync)}");
-        outcome.Violations.Should().Contain(v => v.Contains("bulk delete", StringComparison.Ordinal));
+        outcome.Violations.Should().Contain(v => v.Contains("unexpected ExecuteDelete site", StringComparison.Ordinal));
+        outcome.IsSuccessful.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_second_ExecuteDelete_call_site_fails_the_rule_even_when_one_is_expected()
+    {
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            RedPurge, NoSites, [$"{RedPurge}.{nameof(TwoDeleteSites)}.{nameof(TwoDeleteSites.PurgeAsync)}"], typeof(TwoDeleteSites).Assembly);
+
+        outcome.DeleteSites.Should().HaveCount(2);
+        outcome.DeleteSites.Should().Contain(s => s.EndsWith($"{nameof(TwoDeleteSites)}.{nameof(TwoDeleteSites.SecondBulkDeleteAsync)}", StringComparison.Ordinal));
+        outcome.Violations.Should().Contain(v => v.Contains("unexpected ExecuteDelete site", StringComparison.Ordinal));
         outcome.IsSuccessful.Should().BeFalse();
     }
 
     [Fact]
     public void A_synchronous_ExecuteUpdate_inside_a_lambda_is_found_and_named_after_the_method_a_human_wrote()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn(Red, "unused", typeof(SynchronousLambdaUpdateSite).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(Red, ["unused"], NoSites, typeof(SynchronousLambdaUpdateSite).Assembly);
 
         outcome.UpdateSites.Should().Contain($"{Red}.{nameof(SynchronousLambdaUpdateSite)}.{nameof(SynchronousLambdaUpdateSite.Prepare)}");
     }
@@ -57,25 +80,56 @@ public class BulkStatementCallSiteRuleTests
     [Fact]
     public void A_moved_site_fails_the_rule_even_when_it_is_the_only_one()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn(Green, "Decisya.Modules.Ledger.Application.AccountBookLock.TakeAsync", typeof(OneUpdateSite).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            Green, [BulkStatementCallSiteRule.LedgerLockSite], NoSites, typeof(OneUpdateSite).Assembly);
 
         outcome.UpdateSites.Should().Equal($"{Green}.{nameof(OneUpdateSite)}.{nameof(OneUpdateSite.LockAsync)}");
-        outcome.IsSuccessful.Should().BeFalse("the one site is not the permitted one");
+        outcome.IsSuccessful.Should().BeFalse("the one site is not the permitted one, and the permitted one is missing");
+        outcome.Violations.Should().Contain(v => v.Contains("was not found", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_missing_expected_ExecuteDelete_site_fails_the_rule()
+    {
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            Green, [$"{Green}.{nameof(OneUpdateSite)}.{nameof(OneUpdateSite.LockAsync)}"], [BulkStatementCallSiteRule.LedgerPurgeSite], typeof(OneUpdateSite).Assembly);
+
+        outcome.DeleteSites.Should().BeEmpty();
+        outcome.IsSuccessful.Should().BeFalse("the purge site is expected and is not there");
     }
 
     [Fact]
     public void Exactly_the_one_permitted_site_and_no_delete_passes_the_rule()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn(Green, $"{Green}.{nameof(OneUpdateSite)}.{nameof(OneUpdateSite.LockAsync)}", typeof(OneUpdateSite).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            Green, [$"{Green}.{nameof(OneUpdateSite)}.{nameof(OneUpdateSite.LockAsync)}"], NoSites, typeof(OneUpdateSite).Assembly);
 
         outcome.IsSuccessful.Should().BeTrue(string.Join("; ", outcome.Violations));
         outcome.DeleteSites.Should().BeEmpty();
     }
 
     [Fact]
+    public void Exactly_two_lock_sites_and_one_purge_site_pass_the_rule()
+    {
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            GreenPurge,
+            [
+                $"{GreenPurge}.{nameof(LockAndPurgeStatementSites)}.{nameof(LockAndPurgeStatementSites.BookLockAsync)}",
+                $"{GreenPurge}.{nameof(LockAndPurgeStatementSites)}.{nameof(LockAndPurgeStatementSites.AccountLockAsync)}",
+            ],
+            [$"{GreenPurge}.{nameof(LockAndPurgeStatementSites)}.{nameof(LockAndPurgeStatementSites.PurgeAsync)}"],
+            typeof(LockAndPurgeStatementSites).Assembly);
+
+        outcome.IsSuccessful.Should().BeTrue(string.Join("; ", outcome.Violations));
+        outcome.UpdateSites.Should().HaveCount(2);
+        outcome.DeleteSites.Should().ContainSingle();
+    }
+
+    [Fact]
     public void No_site_at_all_fails_the_rule_so_a_vacuous_scan_cannot_pass()
     {
-        var outcome = BulkStatementCallSiteRule.EvaluateIn("Decisya.ArchitectureTests.Fixtures.NoSuchNamespace", "anything", typeof(OneUpdateSite).Assembly);
+        var outcome = BulkStatementCallSiteRule.EvaluateIn(
+            "Decisya.ArchitectureTests.Fixtures.NoSuchNamespace", ["anything"], NoSites, typeof(OneUpdateSite).Assembly);
 
         outcome.UpdateSites.Should().BeEmpty();
         outcome.IsSuccessful.Should().BeFalse();

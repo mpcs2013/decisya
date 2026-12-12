@@ -96,7 +96,7 @@ public class EntitlementMarkerTests : IDisposable
         var (fallback, resolved) = await ServicesAsync("/api/ledger");
 
         fallback.AuthenticationSchemes.Should().NotBeEmpty("the live fallback names its scheme, so a dropped Combine is visible here");
-        resolved.Should().HaveCount(7, "the seven ledger operations");
+        resolved.Should().HaveCount(14, "the fourteen ledger operations (seven for accounts, seven for transactions)");
         foreach (var (endpoint, combined) in resolved)
         {
             combined.Should().NotBeNull(Describe(endpoint));
@@ -126,12 +126,15 @@ public class EntitlementMarkerTests : IDisposable
     }
 
     [Fact]
-    public async Task Every_ledger_write_carries_the_owner_policy_and_no_ledger_GET_does()
+    public async Task Every_ledger_account_write_carries_the_owner_policy_no_transaction_write_does_and_no_ledger_GET_does()
     {
         var (_, resolved) = await ServicesAsync("/api/ledger");
         var endpoints = resolved.Select(r => r.Endpoint).ToList();
 
-        endpoints.Should().HaveCount(7);
+        endpoints.Should().HaveCount(14);
+        var accountWrites = 0;
+        var transactionWrites = 0;
+        var reads = 0;
         foreach (var endpoint in endpoints)
         {
             var method = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single();
@@ -141,18 +144,33 @@ public class EntitlementMarkerTests : IDisposable
                 .Should().BeEmpty($"{Describe(endpoint)}: a ledger endpoint is gated by its entitlement policy (R-L13)");
             var carriesOwner = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
                 .Any(data => string.Equals(data.Policy, Decisya.Modules.Ledger.LedgerModule.OwnerPolicy, StringComparison.Ordinal));
+            var carriesOperation = endpoint.Metadata.Any(m => m.GetType().Name == "LedgerOperationMetadata");
+            var isAccountRoute = endpoint.RoutePattern.RawText!.StartsWith("/api/ledger/accounts", StringComparison.OrdinalIgnoreCase)
+                && !endpoint.RoutePattern.RawText!.EndsWith("/transactions", StringComparison.OrdinalIgnoreCase);
 
             if (HttpMethods.IsGet(method))
             {
+                reads++;
                 carriesOwner.Should().BeFalse($"{Describe(endpoint)}: members read (R-L13)");
+                carriesOperation.Should().BeFalse($"{Describe(endpoint)}: a read carries no operation metadata");
+            }
+            else if (isAccountRoute)
+            {
+                accountWrites++;
+                carriesOwner.Should().BeTrue($"{Describe(endpoint)}: every ledger account write needs the owner policy (R-413-7)");
+                carriesOperation.Should().BeTrue($"{Describe(endpoint)}: every write carries its operation metadata");
             }
             else
             {
-                carriesOwner.Should().BeTrue($"{Describe(endpoint)}: every ledger write needs the owner policy (R-L13)");
+                transactionWrites++;
+                carriesOwner.Should().BeFalse($"{Describe(endpoint)}: owners and members write transactions (R-413-7)");
+                carriesOperation.Should().BeTrue($"{Describe(endpoint)}: every write carries its operation metadata");
             }
         }
 
-        endpoints.Count(e => HttpMethods.IsGet(e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single())).Should().Be(2);
+        reads.Should().Be(4, "accounts list, account, transaction, register");
+        accountWrites.Should().Be(5);
+        transactionWrites.Should().Be(5);
     }
 
     private static void AssertHoldsFallback(AuthorizationPolicy combined, AuthorizationPolicy fallback, bool requireSchemes, string because)

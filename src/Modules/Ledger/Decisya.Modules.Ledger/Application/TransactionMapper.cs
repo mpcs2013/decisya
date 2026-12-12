@@ -14,8 +14,8 @@ namespace Decisya.Modules.Ledger.Application;
 /// </summary>
 internal static class TransactionMapper
 {
-    private static readonly LocalDateTimePattern InstantText =
-        LocalDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+    private static readonly InstantPattern InstantText =
+        InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     public static TransactionDto ToDto(LedgerTransaction transaction, string payeeName, PersonId caller, IReadOnlySet<PersonId> members) =>
         new(
@@ -50,7 +50,7 @@ internal static class TransactionMapper
         var remaining = (undoUntil - now).ToInt64Nanoseconds() / 1_000_000;
         return new TransactionDeletionDto(
             transactionId,
-            InstantText.Format(undoUntil.InUtc().LocalDateTime),
+            InstantText.Format(undoUntil),
             Math.Max(0, remaining),
             extensionsLeft);
     }

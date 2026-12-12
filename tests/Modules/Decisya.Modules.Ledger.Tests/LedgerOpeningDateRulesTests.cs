@@ -77,7 +77,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void No_request_type_has_a_member_named_for_today_a_clock_a_zone_or_the_limit()
     {
         var requests = ContractsAssembly.GetExportedTypes().Where(t => t.Name.EndsWith("Request", StringComparison.Ordinal)).ToList();
-        requests.Should().HaveCount(4, "create, rename, currency change and correction");
+        requests.Should().HaveCount(6, "create, rename, currency change and correction, plus the transaction add and edit (issue #413)");
 
         var names = requests.SelectMany(t => t.GetProperties().Select(p => p.Name)).ToList();
         names.Should().NotBeEmpty();
@@ -121,25 +121,30 @@ public sealed class LedgerOpeningDateRulesTests
             .ToList();
 
         members.Should().BeEquivalentTo(
-            "TelemetryName", "Schema", "DatabaseRole", "OwnerPolicy", "AccountsTable",
+            "TelemetryName", "Schema", "DatabaseRole", "OwnerPolicy", "AccountsTable", "TransactionsTable", "PayeesTable",
+            "UndoMaxExtensionsDefault", "UndoMaxExtensionsMin", "UndoMaxExtensionsMax",
             "OpeningDateMaxDaysAheadDefault", "OpeningDateMaxDaysAheadMin", "OpeningDateMaxDaysAheadMax",
             "AddLedgerModule", "MapLedgerEndpoints");
 
         var add = typeof(LedgerModule).GetMethod(nameof(LedgerModule.AddLedgerModule))!;
-        add.GetParameters().Select(p => p.ParameterType).Should().Equal(typeof(IServiceCollection), typeof(string), typeof(Func<IServiceProvider, int>));
+        add.GetParameters().Select(p => p.ParameterType).Should().Equal(
+            typeof(IServiceCollection), typeof(string), typeof(Func<IServiceProvider, int>), typeof(Func<IServiceProvider, int>));
     }
 
     [Fact]
-    public void The_contracts_export_the_341_types_plus_the_correction_request_and_thirteen_codes()
+    public void The_contracts_export_the_341_types_plus_the_correction_request_the_transaction_types_and_twenty_five_codes()
     {
         ContractsAssembly.GetExportedTypes().Select(t => t.Name).Should().BeEquivalentTo(
             "AccountDto", "AccountListResponse", "AccountUsageDto", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest",
-            "CreateAccountRequest", "LedgerErrorCodes", "MoneyDto", "RenameAccountRequest");
+            "CreateAccountRequest", "LedgerErrorCodes", "MoneyDto", "RenameAccountRequest",
+            "CreateTransactionRequest", "EditTransactionRequest", "TransactionDto", "TransactionDeletionDto",
+            "TransactionListItemDto", "TransactionPageDto", "TransactionDirections", "TransactionActors",
+            "TransactionPageSizes", "LedgerHeaders");
 
         typeof(LedgerErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(f => f.IsLiteral)
             .Select(f => (string)f.GetRawConstantValue()!)
-            .Should().HaveCount(13).And.OnlyHaveUniqueItems();
+            .Should().HaveCount(25).And.OnlyHaveUniqueItems();
     }
 
     [Fact]
@@ -160,7 +165,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void The_two_new_handlers_are_scoped_and_the_limit_is_a_singleton_built_by_a_factory()
     {
         var services = new ServiceCollection();
-        services.AddLedgerModule("Host=model-only.invalid;Database=ledger-tests;Username=x;Password=x", _ => 30);
+        services.AddLedgerModule("Host=model-only.invalid;Database=ledger-tests;Username=x;Password=x", _ => 30, _ => LedgerModule.UndoMaxExtensionsDefault);
 
         services.Single(d => d.ServiceType == typeof(CorrectOpeningBalanceHandler)).Lifetime.Should().Be(ServiceLifetime.Scoped);
         services.Single(d => d.ServiceType == typeof(DeleteAccountHandler)).Lifetime.Should().Be(ServiceLifetime.Scoped);
@@ -175,7 +180,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void The_limit_resolves_from_the_root_with_scope_validation_on_and_holds_the_hosts_value()
     {
         var services = new ServiceCollection();
-        services.AddLedgerModule("Host=model-only.invalid;Database=ledger-tests;Username=x;Password=x", _ => 30);
+        services.AddLedgerModule("Host=model-only.invalid;Database=ledger-tests;Username=x;Password=x", _ => 30, _ => LedgerModule.UndoMaxExtensionsDefault);
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         provider.GetRequiredService<OpeningDateLimit>().MaxDaysAhead.Should().Be(30);
@@ -188,7 +193,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void A_host_value_outside_the_bounds_fails_at_first_resolution_rather_than_running_on_a_default(int days)
     {
         var services = new ServiceCollection();
-        services.AddLedgerModule("Host=model-only.invalid;Database=ledger-tests;Username=x;Password=x", _ => days);
+        services.AddLedgerModule("Host=model-only.invalid;Database=ledger-tests;Username=x;Password=x", _ => days, _ => LedgerModule.UndoMaxExtensionsDefault);
         using var provider = services.BuildServiceProvider();
 
         var act = () => provider.GetRequiredService<OpeningDateLimit>();

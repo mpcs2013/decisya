@@ -5,21 +5,34 @@ using NetArchTest.Rules;
 namespace Decisya.ArchitectureTests;
 
 /// <summary>
-/// Issue #341, G6-341-05 (c), G3 M341-02 (c), threat T341-02. A bulk statement (<c>ExecuteUpdate(Async)</c>,
-/// <c>ExecuteDelete(Async)</c>) bypasses <c>SaveChanges</c> and its guards, so the Ledger module is allowed exactly
-/// one: the book-row lock in <c>AccountBookLock.TakeAsync</c>. The rule collects every call site of the two
-/// bulk-update names and the two bulk-delete names in the types it covers (including compiler-generated closures and
-/// async state machines, credited to the method a human wrote) and fails when:
+/// Issue #341, G6-341-05 (c), G3 M341-02 (c), threat T341-02; changed by issue #413 (R-413-1). A bulk statement
+/// (<c>ExecuteUpdate(Async)</c>, <c>ExecuteDelete(Async)</c>) bypasses <c>SaveChanges</c> and its guards, so the Ledger
+/// module is allowed exactly the named sites: the two row locks (<c>AccountBookLock.TakeAsync</c>,
+/// <c>AccountLock.TakeAsync</c>) and the one purge (<c>ExpiredTransactionPurge.RunAsync</c>). The rule collects every
+/// call site of the two bulk-update names and the two bulk-delete names in the types it covers (including
+/// compiler-generated closures and async state machines, credited to the method a human wrote) and fails when:
 /// <list type="bullet">
-/// <item><description>there is any <c>ExecuteDelete(Async)</c> site;</description></item>
-/// <item><description>the <c>ExecuteUpdate(Async)</c> sites are not exactly the one expected site (a second site, a
-/// moved site or a missing site all fail).</description></item>
+/// <item><description>the <c>ExecuteUpdate(Async)</c> sites are not exactly the expected set (an extra site, a moved
+/// site or a missing site all fail);</description></item>
+/// <item><description>the <c>ExecuteDelete(Async)</c> sites are not exactly the expected set (an empty expected set means no delete is allowed).</description></item>
 /// </list>
 /// </summary>
 public static class BulkStatementCallSiteRule
 {
-    /// <summary>The one permitted bulk-update site in the Ledger module, as <c>Namespace.Type.Method</c>.</summary>
+    /// <summary>A permitted bulk-update site in the Ledger module (the book-row lock), as <c>Namespace.Type.Method</c>.</summary>
     public const string LedgerLockSite = "Decisya.Modules.Ledger.Application.AccountBookLock.TakeAsync";
+
+    /// <summary>A permitted bulk-update site in the Ledger module (the account-row lock), as <c>Namespace.Type.Method</c>.</summary>
+    public const string LedgerAccountLockSite = "Decisya.Modules.Ledger.Application.AccountLock.TakeAsync";
+
+    /// <summary>The one permitted bulk-delete site in the Ledger module (the purge of expired deletions), as <c>Namespace.Type.Method</c>.</summary>
+    public const string LedgerPurgeSite = "Decisya.Modules.Ledger.Application.ExpiredTransactionPurge.RunAsync";
+
+    /// <summary>The Ledger's exact bulk-update set (R-413-1).</summary>
+    public static IReadOnlyCollection<string> LedgerUpdateSites { get; } = [LedgerLockSite, LedgerAccountLockSite];
+
+    /// <summary>The Ledger's exact bulk-delete set (R-413-1).</summary>
+    public static IReadOnlyCollection<string> LedgerDeleteSites { get; } = [LedgerPurgeSite];
 
     private static readonly HashSet<string> UpdateNames = ["ExecuteUpdate", "ExecuteUpdateAsync"];
     private static readonly HashSet<string> DeleteNames = ["ExecuteDelete", "ExecuteDeleteAsync"];
@@ -30,12 +43,20 @@ public static class BulkStatementCallSiteRule
         public bool IsSuccessful => Violations.Count == 0;
     }
 
-    public static Outcome Evaluate(string expectedUpdateSite, params Assembly[] assemblies) =>
-        EvaluateIn(null, expectedUpdateSite, assemblies);
+    public static Outcome Evaluate(
+        IReadOnlyCollection<string> expectedUpdateSites, IReadOnlyCollection<string> expectedDeleteSites, params Assembly[] assemblies) =>
+        EvaluateIn(null, expectedUpdateSites, expectedDeleteSites, assemblies);
 
     /// <summary>The rule over the types in <paramref name="namespacePrefix"/> (any when <see langword="null"/>); used by the fixture tests.</summary>
-    public static Outcome EvaluateIn(string? namespacePrefix, string expectedUpdateSite, params Assembly[] assemblies)
+    public static Outcome EvaluateIn(
+        string? namespacePrefix,
+        IReadOnlyCollection<string> expectedUpdateSites,
+        IReadOnlyCollection<string> expectedDeleteSites,
+        params Assembly[] assemblies)
     {
+        ArgumentNullException.ThrowIfNull(expectedUpdateSites);
+        ArgumentNullException.ThrowIfNull(expectedDeleteSites);
+
         var collector = new Collector();
         var types = Types.InAssemblies(assemblies);
 
@@ -48,18 +69,21 @@ public static class BulkStatementCallSiteRule
         var deletes = collector.DeleteSites.Distinct().Order(StringComparer.Ordinal).ToList();
         var violations = new List<string>();
 
-        violations.AddRange(deletes.Select(site => $"{site}: a bulk delete (no ExecuteDelete is allowed)"));
-
-        if (updates.Count != 1)
-        {
-            violations.Add($"expected exactly one ExecuteUpdate site ({expectedUpdateSite}), found {updates.Count}: {string.Join(", ", updates)}");
-        }
-        else if (!string.Equals(updates[0], expectedUpdateSite, StringComparison.Ordinal))
-        {
-            violations.Add($"the one ExecuteUpdate site is {updates[0]}, not {expectedUpdateSite}");
-        }
+        AddViolations(violations, "ExecuteUpdate", updates, expectedUpdateSites);
+        AddViolations(violations, "ExecuteDelete", deletes, expectedDeleteSites);
 
         return new Outcome(updates, deletes, violations);
+    }
+
+    private static void AddViolations(List<string> violations, string statement, List<string> found, IReadOnlyCollection<string> expected)
+    {
+        violations.AddRange(found
+            .Where(site => !expected.Contains(site, StringComparer.Ordinal))
+            .Select(site => $"{site}: an unexpected {statement} site (the expected set is exactly: {string.Join(", ", expected.Order(StringComparer.Ordinal))})"));
+        violations.AddRange(expected
+            .Where(site => !found.Contains(site, StringComparer.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .Select(site => $"{site}: an expected {statement} site was not found (moved, renamed or removed)"));
     }
 
     private sealed class Collector : ICustomRule

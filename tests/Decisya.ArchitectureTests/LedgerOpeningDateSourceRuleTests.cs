@@ -18,6 +18,7 @@ public class LedgerOpeningDateSourceRuleTests
         (Endpoint, "// IClock is never taken here\nclass E { }"),
         (Domain, "internal sealed class OpeningDateLimit { }"),
         (LedgerOpeningDateSourceRule.OptionsFile, $"/// <c>{LedgerOpeningDateSourceRule.SettingKey}</c>\ninternal const string MaxDaysAheadKey = \"{LedgerOpeningDateSourceRule.SettingKey}\";"),
+        (LedgerOpeningDateSourceRule.UndoOptionsFile, $"/// <c>{LedgerOpeningDateSourceRule.UndoSettingKey}</c>\ninternal const string MaxExtensionsKey = \"{LedgerOpeningDateSourceRule.UndoSettingKey}\";"),
     ];
 
     [Fact]
@@ -29,8 +30,41 @@ public class LedgerOpeningDateSourceRuleTests
         files.Single(f => f.RelativePath == LedgerOpeningDateSourceRule.TodayFile).Text.Should().Contain("InUtc(", "the scan's own premise");
         files.Single(f => f.RelativePath == LedgerOpeningDateSourceRule.OptionsFile).Text
             .Should().Contain(LedgerOpeningDateSourceRule.SettingKey, "the scan's own premise");
+        files.Single(f => f.RelativePath == LedgerOpeningDateSourceRule.UndoOptionsFile).Text
+            .Should().Contain(LedgerOpeningDateSourceRule.UndoSettingKey, "the scan's own premise for the second pair");
 
         LedgerOpeningDateSourceRule.Scan(files).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_red_fixture_that_names_the_undo_setting_key_in_a_ledger_file_fails_the_scan()
+    {
+        var files = Baseline();
+        files.RemoveAll(f => f.Item1 == Domain);
+        files.Add((Domain, $"var key = \"{LedgerOpeningDateSourceRule.UndoSettingKey}\";"));
+
+        LedgerOpeningDateSourceRule.Scan(files).Should().ContainSingle().Which.Should().StartWith(Domain).And.Contain("setting key");
+    }
+
+    [Fact]
+    public void A_red_fixture_that_names_the_undo_key_in_the_other_options_file_fails_the_scan()
+    {
+        var files = Baseline();
+        files.RemoveAll(f => f.Item1 == LedgerOpeningDateSourceRule.OptionsFile);
+        files.Add((LedgerOpeningDateSourceRule.OptionsFile, $"internal const string K = \"{LedgerOpeningDateSourceRule.UndoSettingKey}\";"));
+
+        LedgerOpeningDateSourceRule.Scan(files).Should().ContainSingle().Which.Should().StartWith(LedgerOpeningDateSourceRule.OptionsFile);
+    }
+
+    [Theory]
+    [InlineData("src/Decisya.AppHost/Program.cs")]
+    [InlineData("src/Decisya.Api/Program.cs")]
+    public void A_red_fixture_that_sets_the_undo_environment_variable_in_source_fails_the_scan(string path)
+    {
+        var files = Baseline();
+        files.Add((path, $"builder.WithEnvironment(\"{LedgerOpeningDateSourceRule.UndoEnvironmentKey}\", \"20\");"));
+
+        LedgerOpeningDateSourceRule.Scan(files).Should().ContainSingle().Which.Should().StartWith(path);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Decisya.Modules.Ledger.Tests.TestSupport;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 using static Decisya.Modules.Ledger.Tests.TestSupport.LedgerHarness;
 
 namespace Decisya.Modules.Ledger.Tests;
@@ -233,7 +234,7 @@ public sealed class LedgerAccountScenarioTests(PostgresFixture pg)
     private sealed class NetActivity : IAccountActivity
     {
         public Task<IReadOnlyDictionary<Guid, AccountActivitySummary>> SummarizeAsync(
-            IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken)
+            IReadOnlyCollection<Guid> accountIds, Instant now, CancellationToken cancellationToken)
         {
             IReadOnlyDictionary<Guid, AccountActivitySummary> summaries =
                 accountIds.ToDictionary(id => id, _ => new AccountActivitySummary(-2500 + 10000, false));

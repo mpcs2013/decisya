@@ -33,6 +33,19 @@ public class NoSensitiveEfSwitchesTests
     private const string IdentityOpsConnectionRelativePath =
         "src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/IdentityOpsConnection.cs";
 
+    /// <summary>
+    /// #413 (G3 M413-04 (d), G2 "G4 clarification 2026-12-12"): the second exempt file. <c>WithoutErrorDetail</c> names
+    /// the switch once, only to force it off. The exemption is an exact set of two paths (ordinal match).
+    /// </summary>
+    private const string LedgerDbContextOptionsRelativePath =
+        "src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerDbContextOptions.cs";
+
+    private static readonly HashSet<string> ExemptPaths = new(StringComparer.Ordinal)
+    {
+        IdentityOpsConnectionRelativePath,
+        LedgerDbContextOptionsRelativePath,
+    };
+
     private const string AllowedErrorDetailAssignment = @"\bIncludeErrorDetail\s*=(?!=)\s*false\s*[,;]";
 
     [Fact]
@@ -70,7 +83,7 @@ public class NoSensitiveEfSwitchesTests
         var found = new List<string>();
         var text = isCsFile ? StripComments(rawText) : rawText;
 
-        if (string.Equals(relativePath, IdentityOpsConnectionRelativePath, StringComparison.Ordinal))
+        if (ExemptPaths.Contains(relativePath))
         {
             text = Regex.Replace(text, AllowedErrorDetailAssignment, string.Empty);
         }
@@ -117,9 +130,34 @@ public class NoSensitiveEfSwitchesTests
         ViolationsIn(IdentityOpsConnectionRelativePath, content, isCsFile: true).Should().NotBeEmpty(content);
     }
 
+    [Fact]
+    public void The_ledger_options_file_may_assign_IncludeErrorDetail_false_and_nothing_is_reported()
+    {
+        var content = "var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = false, };";
+
+        ViolationsIn(LedgerDbContextOptionsRelativePath, content, isCsFile: true).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = true, };")]
+    [InlineData("var b = new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = true };")]
+    [InlineData("b.IncludeErrorDetail = !false;")]
+    [InlineData("b.IncludeErrorDetail = flag;")]
+    [InlineData("b.IncludeErrorDetail = false || true;")]
+    [InlineData("b.ConnectionString = \"Host=h;Include Error Detail=true\";")]
+    [InlineData("b.ConnectionString = \"Host=h;Include Error Detail=false\";")]
+    [InlineData("b.IncludeErrorDetail = false; b.IncludeErrorDetail = true;")]
+    public void IncludeErrorDetail_with_any_value_other_than_false_still_fails_in_the_ledger_options_file(string content)
+    {
+        ViolationsIn(LedgerDbContextOptionsRelativePath, content, isCsFile: true).Should().NotBeEmpty(content);
+    }
+
     [Theory]
     [InlineData("src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/OtherFile.cs")]
     [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/IdentityOpsConnection.cs")]
+    [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerDbContext.cs")]
+    [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerDbContextOptions.cs.bak")]
+    [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/infrastructure/ledgerdbcontextoptions.cs")]
     [InlineData("src/Decisya.Api/Program.cs")]
     public void IncludeErrorDetail_false_and_true_both_still_fail_in_any_other_file(string relativePath)
     {

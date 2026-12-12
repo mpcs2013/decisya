@@ -247,7 +247,14 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         { "entitlements.override.revoke", null, false, "ck_audit_records_feature_key" },
         { "ledger.account.opening_balance_correct", null, false, "ck_audit_records_subject" },
         { "ledger.account.delete", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.create", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.update", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.delete", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.undo", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.undo_extend", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.undo_extend", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
         { "ledger.account.purge", null, false, "ck_audit_records_action" },
+        { "ledger.transaction.purge", null, false, "ck_audit_records_action" },
     };
 
     [Theory]
@@ -283,12 +290,17 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.currency_change", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.opening_balance_correct", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.create", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.update", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.undo", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.undo_extend", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.trial.start", null, null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.grant", "forecasting.scenarios", null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
         }
 
-        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(16);
+        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(26, "13 actions, once per connection");
     }
 
     [Fact]
@@ -309,7 +321,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
                 .Should().Be(1, name);
         }
 
-        // The action check holds the eight codes, exactly.
+        // The action check holds the thirteen codes (issue #413 added five).
         var definition = (await h.QueryAsOwnerAsync(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_audit_records_action' AND conrelid = 'audit.audit_records'::regclass", ct)).Single();
         foreach (var code in new[]
@@ -317,6 +329,8 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             "entitlements.trial.start", "entitlements.override.grant", "entitlements.override.revoke",
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
             "ledger.account.opening_balance_correct", "ledger.account.delete",
+            "ledger.transaction.create", "ledger.transaction.update", "ledger.transaction.delete",
+            "ledger.transaction.undo", "ledger.transaction.undo_extend",
         })
         {
             definition.Should().Contain($"'{code}'");
