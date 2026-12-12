@@ -11,13 +11,14 @@ internal enum EnvelopeRefusalReason
 
     /// <summary>
     /// The envelope tenant is not the exact canonical text of an initialized tenant: whitespace,
-    /// <c>not-a-guid</c>, the all-zero GUID, padding, upper case, or Wolverine's <c>*DEFAULT*</c>.
+    /// <c>not-a-guid</c>, the all-zero GUID, padding, upper case, or Wolverine's <c>*DEFAULT*</c>,
+    /// or a reserved tenant id (#402).
     /// </summary>
     Malformed,
 
     /// <summary>
-    /// The tenant is valid but the caller id is absent, empty, over 128 characters, or holds a
-    /// control character or leading or trailing whitespace (G3 G4-231-02).
+    /// The tenant is valid but the caller id is absent or not a canonical person id (G3 G4-231-02,
+    /// ADR-0028 decision 8).
     /// </summary>
     NoCaller,
 }
