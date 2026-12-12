@@ -69,7 +69,7 @@ public sealed class PersonIdTelemetryTests(TenancyDatabaseFixture database) : ID
         };
         ActivitySource.AddActivityListener(activities);
 
-        await using var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct);
+        await using var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct, allModules: true);
         var sub = "sub-" + Guid.NewGuid().ToString("N");
         var tenant = Guid.NewGuid().ToString();
         var token = host.TokenFor(sub, tenant);

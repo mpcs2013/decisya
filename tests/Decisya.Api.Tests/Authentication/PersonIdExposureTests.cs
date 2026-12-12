@@ -76,7 +76,7 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
     public async Task No_route_response_holds_a_canary_person_id_or_sub_and_every_route_has_a_scenario()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct);
+        await using var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct, allModules: true);
         var subA = "sub-" + Guid.NewGuid().ToString("N");
         var subB = "sub-" + Guid.NewGuid().ToString("N");
         var tenantA = Guid.NewGuid();
@@ -114,6 +114,8 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
                         + (response.Headers.Location?.ToString() ?? string.Empty);
 
                     var label = $"{method} {pattern} as {(caller.Sub == subA ? "A" : "B")}";
+                    ((int)response.StatusCode).Should().BeLessThan(
+                        500, $"{label}: a 5xx means the route never reached its real handler, so the scan below would prove nothing");
                     foreach (var forbidden in persons.SelectMany(Spellings))
                     {
                         text.Should().NotContain(forbidden, $"{label}: no person id");

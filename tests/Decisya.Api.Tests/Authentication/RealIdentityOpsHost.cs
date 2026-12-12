@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using Decisya.Modules.IdentityOps;
 using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.Modules.IdentityOps.Infrastructure;
+using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
@@ -56,15 +57,37 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
         TestTokenIssuer issuer,
         CancellationToken cancellationToken,
         Action<ILoggingBuilder>? configureLogging = null,
-        Func<string, string>? identityOpsConnection = null)
+        Func<string, string>? identityOpsConnection = null,
+        bool allModules = false)
     {
-        var owner = await database.CreateFreshDatabaseAsync(cancellationToken);
+        // allModules (#402, R-P20): tenancy, identity_ops, entitlements, ledger and audit are all migrated in the one database and
+        // the host's entitlements and ledger connections point at it (the CapabilitiesPostgresTests and LedgerEndpointPostgresTests
+        // pattern), so every tenant-facing route answers from real Postgres, not from a placeholder connection.
+        var owner = allModules
+            ? await database.CreateFullyMigratedDatabaseAsync(cancellationToken)
+            : await database.CreateFreshDatabaseAsync(cancellationToken);
         await MigrateAsync(owner, cancellationToken);
+
+        List<KeyValuePair<string, string?>> configuration = [new("ConnectionStrings:tenancy", owner)];
+        if (allModules)
+        {
+            var ledger = new DbContextOptionsBuilder<LedgerDbContext>();
+            LedgerDbContextOptions.Configure(ledger, owner);
+            await using (var db = new LedgerDbContext(ledger.Options, new TestCurrentTenant()))
+            {
+                await db.Database.MigrateAsync(cancellationToken);
+            }
+
+            var apiConnection = new NpgsqlConnectionStringBuilder(owner) { MaxPoolSize = 24 }.ConnectionString;
+            configuration[0] = new("ConnectionStrings:tenancy", apiConnection);
+            configuration.Add(new("ConnectionStrings:entitlements", apiConnection));
+            configuration.Add(new("ConnectionStrings:ledger", apiConnection));
+        }
 
         var sink = new PersonSink();
         var factory = ApiTestFactory.Create(
             issuer,
-            extraConfiguration: [new("ConnectionStrings:tenancy", owner)],
+            extraConfiguration: configuration,
             configureLogging: configureLogging,
             configureServices: services =>
             {
