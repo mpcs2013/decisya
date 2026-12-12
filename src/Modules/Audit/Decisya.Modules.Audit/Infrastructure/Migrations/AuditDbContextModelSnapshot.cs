@@ -18,7 +18,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("audit")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -35,11 +35,9 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("action");
 
-                    b.Property<string>("ActorUserId")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("actor_user_id");
+                    b.Property<Guid>("ActorPersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_person_id");
 
                     b.Property<string>("FeatureKey")
                         .HasMaxLength(64)
@@ -79,7 +77,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_audit_records_action", "action IN ('entitlements.trial.start', 'entitlements.override.grant', 'entitlements.override.revoke', 'ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete')");
 
-                            t.HasCheckConstraint("ck_audit_records_actor", "length(btrim(actor_user_id)) > 0");
+                            t.HasCheckConstraint("ck_audit_records_actor", "actor_person_id <> '00000000-0000-0000-0000-000000000000'::uuid");
 
                             t.HasCheckConstraint("ck_audit_records_feature_key", "(action IN ('entitlements.override.grant', 'entitlements.override.revoke')) = (feature_key IS NOT NULL)");
 

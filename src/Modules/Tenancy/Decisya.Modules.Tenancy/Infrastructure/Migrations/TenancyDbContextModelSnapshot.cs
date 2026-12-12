@@ -18,7 +18,7 @@ namespace Decisya.Modules.Tenancy.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("tenancy")
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -34,6 +34,10 @@ namespace Decisya.Modules.Tenancy.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -45,19 +49,16 @@ namespace Decisya.Modules.Tenancy.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("user_id");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "UserId")
+                    b.HasIndex("TenantId", "PersonId")
                         .IsUnique()
-                        .HasDatabaseName("ux_memberships_tenant_user");
+                        .HasDatabaseName("ux_memberships_tenant_person");
 
-                    b.ToTable("memberships", "tenancy");
+                    b.ToTable("memberships", "tenancy", t =>
+                        {
+                            t.HasCheckConstraint("ck_memberships_person_id", "person_id <> '00000000-0000-0000-0000-000000000000'::uuid");
+                        });
                 });
 
             modelBuilder.Entity("Decisya.Modules.Tenancy.Domain.Tenant", b =>
