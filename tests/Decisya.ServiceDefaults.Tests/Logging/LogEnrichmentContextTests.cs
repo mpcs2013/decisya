@@ -33,6 +33,58 @@ public class LogEnrichmentContextTests
     }
 
     [Fact]
+    public void BeginForPerson_stores_the_tenant_and_the_person_hash_never_the_raw_person_id()
+    {
+        var context = CreateContext();
+        var hasher = new UserIdHasher(Convert.FromBase64String(Canaries.HashKey()));
+        var person = Decisya.SharedKernel.Identity.PersonId.New();
+
+        using (context.BeginForPerson("tenant-1", person))
+        {
+            context.TenantId.Should().Be("tenant-1");
+            context.UserIdHash.Should().NotBeNullOrEmpty().And.NotContain(person.ToCanonicalString());
+        }
+
+        context.TenantId.Should().BeNull();
+        context.UserIdHash.Should().BeNull();
+        hasher.HashPerson(person).Should().NotBeNull("the context hashes with the same label as HashPerson (key differs per hasher here)");
+    }
+
+    [Fact]
+    public void BeginForPerson_with_no_person_sets_no_user_id_and_an_uninitialized_person_throws()
+    {
+        var context = CreateContext();
+
+        using (context.BeginForPerson("tenant-1", null))
+        {
+            context.TenantId.Should().Be("tenant-1");
+            context.UserIdHash.Should().BeNull();
+        }
+
+        var act = () => context.BeginForPerson("tenant-1", default(Decisya.SharedKernel.Identity.PersonId));
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void BeginForPerson_nests_and_restores_like_Begin()
+    {
+        var context = CreateContext();
+
+        using (context.BeginForPerson("outer", Decisya.SharedKernel.Identity.PersonId.New()))
+        {
+            var outerHash = context.UserIdHash;
+            using (context.BeginForPerson("inner", Decisya.SharedKernel.Identity.PersonId.New()))
+            {
+                context.TenantId.Should().Be("inner");
+                context.UserIdHash.Should().NotBe(outerHash);
+            }
+
+            context.TenantId.Should().Be("outer");
+            context.UserIdHash.Should().Be(outerHash);
+        }
+    }
+
+    [Fact]
     public void Disposing_the_handle_restores_the_previous_values()
     {
         var context = CreateContext();

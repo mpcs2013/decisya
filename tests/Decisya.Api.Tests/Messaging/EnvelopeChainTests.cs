@@ -1,5 +1,6 @@
 using System.Reflection;
 using Decisya.Api.Messaging;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using JasperFx.CodeGeneration.Frames;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,10 @@ public class EnvelopeChainTests(ChainHostFixture fixture)
 {
     private static readonly TenantId TenantA = TenantId.Parse("018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70");
     private static readonly TenantId TenantB = TenantId.Parse("018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f71");
+
+    private const string CallerText = "5b2f8c1e-9a4d-4e7b-8c3a-6d1f0e2b9a47";
+    private static readonly PersonId CallerA = PersonId.From(Guid.Parse(CallerText));
+    private static readonly PersonId CallerB = PersonId.From(Guid.Parse("9c1d3e5f-7a2b-4c6d-8e0f-1a3b5c7d9e2f"));
 
     private MessagingHost Host => fixture.Host!;
 
@@ -91,16 +96,17 @@ public class EnvelopeChainTests(ChainHostFixture fixture)
 
     public static TheoryData<string, string?, string?, string> Refusals => new()
     {
-        { "missing", null, "user-a", "missing" },
-        { "empty", string.Empty, "user-a", "missing" },
-        { "whitespace", " ", "user-a", "malformed" },
-        { "all-zero", "00000000-0000-0000-0000-000000000000", "user-a", "malformed" },
-        { "not-a-guid", "not-a-guid", "user-a", "malformed" },
-        { "padded", " 018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70 ", "user-a", "malformed" },
-        { "upper", "018F2C9E-6B7A-7C3E-8B1A-2F3C4D5E6F70", "user-a", "malformed" },
-        { "default-star", "*DEFAULT*", "user-a", "malformed" },
+        { "missing", null, CallerText, "missing" },
+        { "empty", string.Empty, CallerText, "missing" },
+        { "whitespace", " ", CallerText, "malformed" },
+        { "all-zero", "00000000-0000-0000-0000-000000000000", CallerText, "malformed" },
+        { "not-a-guid", "not-a-guid", CallerText, "malformed" },
+        { "padded", " 018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70 ", CallerText, "malformed" },
+        { "upper", "018F2C9E-6B7A-7C3E-8B1A-2F3C4D5E6F70", CallerText, "malformed" },
+        { "default-star", "*DEFAULT*", CallerText, "malformed" },
         { "no-caller-absent", "018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70", null, "no-caller" },
         { "no-caller-blank", "018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70", " ", "no-caller" },
+        { "no-caller-not-a-person-id", "018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70", "user-a", "no-caller" },
     };
 
     // The unstamped context is the way to put a chosen envelope below the stamp: it is the path the
@@ -154,23 +160,23 @@ public class EnvelopeChainTests(ChainHostFixture fixture)
     {
         await using var scope = Host.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<IMessageContext>();
-        var options = new DeliveryOptions { TenantId = TenantA.ToString() }.WithHeader(EnvelopeFacts.CallerIdHeader, "user-a");
+        var options = new DeliveryOptions { TenantId = TenantA.ToString() }.WithHeader(EnvelopeFacts.CallerIdHeader, CallerText);
         var builtBefore = Host.Recorder.ConstructedTenants.Count;
 
         await context.InvokeAsync(new ProbeMessage("chain-valid"), options, TestContext.Current.CancellationToken);
 
         var observed = Host.Recorder.Observed.Single(o => o.Label == "chain-valid");
         observed.Tenant.Should().Be(TenantResolution.For(TenantA));
-        observed.UserId.Should().Be("user-a");
+        observed.Person.Should().Be(CallerA);
         observed.IsPlatformAdmin.Should().BeFalse();
         observed.EnrichedTenant.Should().Be(TenantA.ToString());
-        observed.EnrichedUserHash.Should().NotBeNullOrEmpty().And.NotBe("user-a");
+        observed.EnrichedUserHash.Should().NotBeNullOrEmpty().And.NotBe(CallerText);
 
         // (a) built before the check ...
         observed.TenantSeenByDb.Kind.Should().Be(TenantResolutionKind.Invalid);
         // (e) ... and reading tenant A and caller A at use time, through the instance the middleware set.
         observed.TenantAtUse.Should().Be(TenantResolution.For(TenantA));
-        observed.CallerAtUse.Should().Be("user-a");
+        observed.CallerAtUse.Should().Be(CallerA);
         observed.DbSharesTheHandlersTenantInstance.Should().BeTrue("the dependency and the handler hold the one ICurrentTenant instance the middleware set");
 
         // The scope's RequestCaller was set once, with both facts false.
@@ -190,7 +196,7 @@ public class EnvelopeChainTests(ChainHostFixture fixture)
             .Select(i => Task.Run(
                 async () =>
                 {
-                    var (tenant, user) = i % 2 == 0 ? (TenantA, "caller-a") : (TenantB, "caller-b");
+                    var (tenant, user) = i % 2 == 0 ? (TenantA, CallerA) : (TenantB, CallerB);
                     await using var scope = Host.CallerScope(tenant, user);
                     await scope.ServiceProvider.GetRequiredService<IMessageBus>()
                         .InvokeAsync(new ProbeMessage("gate-" + i), TestContext.Current.CancellationToken);
@@ -210,12 +216,12 @@ public class EnvelopeChainTests(ChainHostFixture fixture)
 
         for (var i = 0; i < 2 * PerTenant; i++)
         {
-            var (tenant, user) = i % 2 == 0 ? (TenantA, "caller-a") : (TenantB, "caller-b");
+            var (tenant, user) = i % 2 == 0 ? (TenantA, CallerA) : (TenantB, CallerB);
             var seen = Host.Recorder.Observed.Single(o => o.Label == "gate-" + i);
             seen.EnvelopeTenant.Should().Be(tenant.ToString());
             seen.Tenant.Should().Be(TenantResolution.For(tenant));
-            seen.UserId.Should().Be(user);
-            seen.CallerHeader.Should().Be(user);
+            seen.Person.Should().Be(user);
+            seen.CallerHeader.Should().Be(user.ToCanonicalString());
             seen.EnrichedTenant.Should().Be(tenant.ToString());
 
             // (e) each message's early-built dependency reads its own message's tenant and caller at use time.

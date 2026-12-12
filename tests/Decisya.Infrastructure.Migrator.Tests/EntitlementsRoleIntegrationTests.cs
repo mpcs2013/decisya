@@ -271,7 +271,7 @@ public sealed class EntitlementsRoleIntegrationTests(PostgresFixture pg)
         await AssertInsufficientPrivilegeAsync(connection, "SELECT count(*) FROM audit.audit_records", cancellationToken);
         await AssertInsufficientPrivilegeAsync(
             connection,
-            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_user_id, action, outcome) VALUES (gen_random_uuid(), gen_random_uuid(), now(), 'x', 'entitlements.trial.start', 'succeeded')",
+            "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_person_id, action, outcome) VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid(), 'entitlements.trial.start', 'succeeded')",
             cancellationToken);
     }
 

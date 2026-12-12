@@ -2,6 +2,7 @@ using Decisya.Modules.Tenancy.Application;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
 using Decisya.Modules.Tenancy.Tests.TestSupport;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -40,11 +41,11 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var t = TenantId.New();
-        const string userId = "dev-alice";
+        var person = PersonId.New();
         var db = await pg.CreateDatabaseAsync<TenancyDbContext>(cancellationToken);
 
         var tasks = Enumerable.Range(0, RaceCallCount)
-            .Select(_ => RunGateAsync(db, t, userId, cancellationToken))
+            .Select(_ => RunGateAsync(db, t, person, cancellationToken))
             .ToArray();
 
         var results = await Task.WhenAll(tasks);
@@ -57,7 +58,7 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
         await using var verify = db.CreateContext(t);
         (await verify.Tenants.CountAsync(cancellationToken)).Should().Be(1);
         var membership = await verify.Memberships.SingleAsync(cancellationToken);
-        membership.UserId.Should().Be(userId);
+        membership.PersonId.Should().Be(person);
         membership.Role.Should().Be(TenantRole.Owner);
     }
 
@@ -67,8 +68,8 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var t = TenantId.New();
-        const string userA = "dev-alice";
-        const string userB = "dev-bob";
+        var userA = PersonId.New();
+        var userB = PersonId.New();
         var db = await pg.CreateDatabaseAsync<TenancyDbContext>(cancellationToken);
 
         var callsPerUser = RaceCallCount / 2;
@@ -82,7 +83,7 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
 
         var results = await Task.WhenAll(tasks);
 
-        var resultsByUser = results.ToLookup(r => r.UserId, r => r.Result);
+        var resultsByUser = results.ToLookup(r => r.Person, r => r.Result);
         var winners = new[] { userA, userB }
             .Where(user => resultsByUser[user].Any(r => r != TenantMembershipResult.Refused))
             .ToList();
@@ -97,19 +98,19 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
         await using var verify = db.CreateContext(t);
         (await verify.Tenants.CountAsync(cancellationToken)).Should().Be(1);
         var membership = await verify.Memberships.SingleAsync(cancellationToken);
-        membership.UserId.Should().Be(winner);
+        membership.PersonId.Should().Be(winner);
         membership.Role.Should().Be(TenantRole.Owner);
-        (await verify.Memberships.AnyAsync(m => m.UserId == loser, cancellationToken)).Should().BeFalse();
+        (await verify.Memberships.AnyAsync(m => m.PersonId == loser, cancellationToken)).Should().BeFalse();
     }
 
     private static async Task<TenantMembershipResult> RunGateAsync(
-        PostgresTestDatabase<TenancyDbContext> db, TenantId t, string userId, CancellationToken cancellationToken)
+        PostgresTestDatabase<TenancyDbContext> db, TenantId t, PersonId person, CancellationToken cancellationToken)
     {
         await using var ctx = db.CreateContext(t);
         var gate = new TenantMembershipGate(
             ctx,
             new TestCurrentTenant { Resolution = TenantResolution.For(t) },
-            new StubCurrentCaller(userId),
+            new StubCurrentCaller(person),
             SystemClock.Instance,
             new ReservedTenantIds([]),
             NullLogger<TenantMembershipGate>.Instance);
@@ -117,10 +118,10 @@ public sealed class TenantMembershipGateRaceTests(PostgresFixture pg)
         return await gate.EnsureAsync(cancellationToken);
     }
 
-    private static async Task<(string UserId, TenantMembershipResult Result)> RunGateTaggedAsync(
-        PostgresTestDatabase<TenancyDbContext> db, TenantId t, string userId, CancellationToken cancellationToken)
+    private static async Task<(PersonId Person, TenantMembershipResult Result)> RunGateTaggedAsync(
+        PostgresTestDatabase<TenancyDbContext> db, TenantId t, PersonId person, CancellationToken cancellationToken)
     {
-        var result = await RunGateAsync(db, t, userId, cancellationToken);
-        return (userId, result);
+        var result = await RunGateAsync(db, t, person, cancellationToken);
+        return (person, result);
     }
 }

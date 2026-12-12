@@ -422,7 +422,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         foreach (var action in new[] { "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change" })
         {
             await using var insert = new NpgsqlCommand(
-                "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_user_id, action, outcome, feature_key, trace_id, subject_id) " +
+                "INSERT INTO audit.audit_records (id, tenant_id, occurred_at, actor_person_id, action, outcome, feature_key, trace_id, subject_id) " +
                 "VALUES (@id, @tenant, now(), '3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59', @action, 'succeeded', NULL, NULL, @subject)",
                 connection);
             insert.Parameters.AddWithValue("id", Guid.CreateVersion7());

@@ -39,6 +39,15 @@ public sealed class MembershipLike
     public RoleKind Role { get; private set; }
 }
 
+/// <summary>
+/// A caller look-alike with an identity-service <c>UserId</c> (since #402 <c>ICurrentCaller</c> has none; the member name keeps
+/// the user-identifier source these fixtures need).
+/// </summary>
+public sealed class CallerLike
+{
+    public string UserId { get; init; } = string.Empty;
+}
+
 /// <summary>A <c>[Sensitive]</c> type: any value of it is masked as a whole.</summary>
 [Sensitive]
 public sealed class Vault
@@ -65,13 +74,13 @@ public static class FixtureMasker
 /// <summary>R4: the output of a listed masker (the test adds this method to an in-memory catalogue copy).</summary>
 public static class MaskerOutput
 {
-    public static void Run(ILogger logger, ICurrentCaller caller) => logger.LogInformation("Seen {Who}", FixtureMasker.Mask(caller.UserId));
+    public static void Run(ILogger logger, CallerLike caller) => logger.LogInformation("Seen {Who}", FixtureMasker.Mask(caller.UserId));
 }
 
 /// <summary>R4: <c>TenantId</c>, an enum, a <c>bool</c>, a length and a constant.</summary>
 public static class NonPersonalKinds
 {
-    public static void Run(ILogger logger, ICurrentCaller caller, TenantId tenant, LogLevel level, bool flag) =>
+    public static void Run(ILogger logger, CallerLike caller, TenantId tenant, LogLevel level, bool flag) =>
         logger.LogInformation("Kinds {Tenant} {Level} {Flag} {Length} {Constant}", tenant, level, flag, caller.UserId.Length, "constant");
 }
 
@@ -123,7 +132,7 @@ public static class ConstantStderr
 /// <summary>R4 (G4-230-01, field-level taint): a member read from a field that did not receive the taint.</summary>
 public static class FieldLevel
 {
-    public static void Run(ILogger logger, ICurrentCaller caller, TenantId tenant)
+    public static void Run(ILogger logger, CallerLike caller, TenantId tenant)
     {
         var membership = new MembershipLike(tenant, caller.UserId, RoleKind.Owner);
         logger.LogInformation("Membership {Id}", membership.Id);
@@ -133,7 +142,7 @@ public static class FieldLevel
 /// <summary>R3 and R4a green: the owning object whose member carries <c>[Sensitive]</c>, passed whole.</summary>
 public static class OwningObject
 {
-    public static void Run(ILogger logger, ICurrentCaller caller, TenantId tenant)
+    public static void Run(ILogger logger, CallerLike caller, TenantId tenant)
     {
         var membership = new MembershipLike(tenant, caller.UserId, RoleKind.Owner);
         logger.LogInformation("Membership {Membership}", membership);
@@ -149,7 +158,7 @@ public static class SensitiveTypeWhole
 /// <summary>R3 green: a list of owning objects (the processor masks a non-scalar collection whole).</summary>
 public static class ListOfOwningObjects
 {
-    public static void Run(ILogger logger, ICurrentCaller caller, TenantId tenant)
+    public static void Run(ILogger logger, CallerLike caller, TenantId tenant)
     {
         var members = new List<MembershipLike> { new(tenant, caller.UserId, RoleKind.Member) };
         logger.LogInformation("Members {Members}", members);

@@ -11,7 +11,7 @@ using static Decisya.Modules.Entitlements.Tests.TestSupport.EntitlementsHarness;
 namespace Decisya.Modules.Entitlements.Tests;
 
 /// <summary>
-/// G1 Story 4 and G3 G4-24-04 (T-02, T-06): the actor is the ambient caller's validated user id, never a
+/// G1 Story 4 and G3 G4-24-04 (T-02, T-06), moved to the person id by #402 (Story 4): the actor is the ambient caller's resolved person id, never a
 /// placeholder. The check order is Forbidden, then actor, then validation, with no database access
 /// before any of them. "No database access" is proved twice: on an unreachable host (any connection
 /// attempt throws) and with a <c>DbCommandInterceptor</c> on a reachable database (zero commands).
@@ -26,15 +26,12 @@ public sealed class EntitlementsAuditActorTests(PostgresFixture pg)
     ];
 
     [Trait("Category", "Unit")]
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task A_command_with_no_identified_caller_is_refused_with_actor_unknown_and_no_database_access(string? userId)
+    [Fact]
+    public async Task A_command_with_no_identified_caller_is_refused_with_actor_unknown_and_no_database_access()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = CreateUnreachable();
-        h.CallerUserId = userId;
+        h.CallerPerson = null;
 
         // Valid input: only the actor check can produce this result, and any database access would throw.
         var trial = await h.StartTrialAsync(new StartTrial(TenantA), ct);
@@ -56,15 +53,12 @@ public sealed class EntitlementsAuditActorTests(PostgresFixture pg)
     }
 
     [Trait("Category", "Unit")]
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task The_actor_check_runs_before_validation_and_after_the_Forbidden_precondition(string? userId)
+    [Fact]
+    public async Task The_actor_check_runs_before_validation_and_after_the_Forbidden_precondition()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = CreateUnreachable();
-        h.CallerUserId = userId;
+        h.CallerPerson = null;
 
         // Under a "tenant" or "invalid" ambient with no user id: forbidden, not actor_unknown.
         foreach (var ambient in new[] { TenantResolution.For(TenantA), TenantResolution.Invalid })
@@ -82,7 +76,7 @@ public sealed class EntitlementsAuditActorTests(PostgresFixture pg)
         }
 
         // With a user id, the same input reaches validation.
-        h.CallerUserId = TestCurrentCaller.DefaultUserId;
+        h.CallerPerson = TestCurrentCaller.DefaultPerson;
         var validation = await Task.WhenAll(AllCommandsWithInvalidInput(h, TenantResolution.NoTenant, ct));
         validation.Should().OnlyContain(r => r.Error.Code == "entitlements.tenant_invalid");
     }
@@ -103,15 +97,12 @@ public sealed class EntitlementsAuditActorTests(PostgresFixture pg)
             (await Task.WhenAll(AllCommandsWithInvalidInput(h, ambient, ct))).Should().OnlyContain(r => r.Error.Code == "entitlements.forbidden");
         }
 
-        foreach (var userId in new string?[] { null, string.Empty, "   " })
-        {
-            h.CallerUserId = userId;
-            (await Task.WhenAll(AllCommandsWithInvalidInput(h, TenantResolution.NoTenant, ct)))
-                .Should().OnlyContain(r => r.Error.Code == "entitlements.actor_unknown");
-            (await h.StartTrialAsync(new StartTrial(TenantA), ct)).Error.Code.Should().Be("entitlements.actor_unknown");
-        }
+        h.CallerPerson = null;
+        (await Task.WhenAll(AllCommandsWithInvalidInput(h, TenantResolution.NoTenant, ct)))
+            .Should().OnlyContain(r => r.Error.Code == "entitlements.actor_unknown");
+        (await h.StartTrialAsync(new StartTrial(TenantA), ct)).Error.Code.Should().Be("entitlements.actor_unknown");
 
-        h.CallerUserId = TestCurrentCaller.DefaultUserId;
+        h.CallerPerson = TestCurrentCaller.DefaultPerson;
         (await h.GrantAsync(new GrantOverride(TenantA, FeatureKey.Create("nosuch.feature"), "pilot", null), ct)).Error.Code.Should().Be("entitlements.feature_unknown");
         (await h.GrantAsync(new GrantOverride(TenantA, FeatureKeys.ForecastingScenarios, string.Empty, null), ct)).Error.Code.Should().Be("entitlements.reason_invalid");
         (await Task.WhenAll(AllCommandsWithInvalidInput(h, TenantResolution.NoTenant, ct))).Should().OnlyContain(r => r.IsFailure);
@@ -128,15 +119,12 @@ public sealed class EntitlementsAuditActorTests(PostgresFixture pg)
     }
 
     [Trait("Category", "Integration")]
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task A_command_with_no_identified_caller_writes_no_entitlement_row_and_no_audit_record(string? userId)
+    [Fact]
+    public async Task A_command_with_no_identified_caller_writes_no_entitlement_row_and_no_audit_record()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await CreateAsRoleAsync(pg, ct);
-        h.CallerUserId = userId;
+        h.CallerPerson = null;
 
         var results = new[]
         {

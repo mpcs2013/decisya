@@ -6,6 +6,7 @@ using System.Text.Json;
 using Decisya.Api.Authentication;
 using Decisya.Modules.Entitlements.Contracts;
 using Decisya.Modules.Entitlements.Contracts.Admin;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
@@ -103,7 +104,7 @@ public class AdminMfaPolicyTests : IDisposable
         var provider = new CapturingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "dev-admin", person: null, isPlatformAdmin, hasMfaLevel);
+        caller.Set(TenantResolution.NoTenant, isPlatformAdmin ? PersonId.New() : null, isPlatformAdmin, hasMfaLevel);
         var handler = new AdminMfaAuthorizationHandler(
             caller, new FixedOptionsMonitor(new AdminMfaOptions { RequireAdminMfa = requireAdminMfa }),
             loggerFactory.CreateLogger<AdminMfaAuthorizationHandler>());
@@ -123,7 +124,7 @@ public class AdminMfaPolicyTests : IDisposable
         var provider = new CapturingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantId.New()), "dev-dual", person: null, isPlatformAdmin: true, hasMfaLevel: true);
+        caller.Set(TenantResolution.For(TenantId.New()), PersonId.New(), isPlatformAdmin: true, hasMfaLevel: true);
         var handler = new AdminMfaAuthorizationHandler(
             caller, new FixedOptionsMonitor(new AdminMfaOptions()), loggerFactory.CreateLogger<AdminMfaAuthorizationHandler>());
         var context = new AuthorizationHandlerContext([new AdminMfaRequirement()], new ClaimsPrincipal(new ClaimsIdentity("test")), null);
@@ -193,6 +194,35 @@ public class AdminMfaPolicyTests : IDisposable
         var record = capture.Records.Single(r => r.Category.EndsWith("AdminMfaAuthorizationHandler", StringComparison.Ordinal));
         record.UserIdHash.Should().NotBeNullOrEmpty().And.NotContain(sub);
         record.StateText.Should().NotContain(sub);
+    }
+
+    /// <summary>
+    /// Issue #402, BC-6 / G2 note N-D: a tenant-less caller who is not a platform admin has no person, so the Api's log lines for the
+    /// request carry no <c>user_id</c> (before #402 they carried the identity id's hash). The admin case above keeps its hash.
+    /// </summary>
+    [Fact]
+    public async Task A_tenant_less_non_admin_request_logs_no_user_id_and_no_raw_sub()
+    {
+        var stub = new CountingAdminCommands();
+        await using var factory = CreateFactory(
+            stub,
+            configureServices: services => services.AddSingleton<ILoggerProvider>(
+                sp => new EnrichmentCapturingLoggerProvider(sp.GetRequiredService<Decisya.ServiceDefaults.Logging.ILogEnrichmentContext>())));
+        using var client = factory.CreateClient();
+        var capture = factory.Services.GetServices<ILoggerProvider>().OfType<EnrichmentCapturingLoggerProvider>().Single();
+        var sub = Canaries.Unique("tenantless-sub");
+        var claims = _issuer.DefaultClaims(subject: sub);
+        claims["roles"] = new[] { "tenant-user" };
+
+        using var refused = await SendAsync(
+            client, "POST", $"/api/admin/tenants/{DecisyaTestTokens.DevAliceTenantId}/trial",
+            TestTokenIssuer.IssueToken(claims, _issuer.RsaSigningKey, SecurityAlgorithms.RsaSha256));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var records = capture.Records.Where(r => r.Category.StartsWith("Decisya.", StringComparison.Ordinal)).ToList();
+        records.Should().NotBeEmpty("the refusal is logged by a Decisya category");
+        records.Should().OnlyContain(r => r.UserIdHash == null, "no person is resolved for a tenant-less non-admin, so no user_id");
+        records.Should().NotContain(r => r.StateText.Contains(sub, StringComparison.Ordinal));
     }
 
     [Fact]

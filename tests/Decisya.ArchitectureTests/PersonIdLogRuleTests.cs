@@ -36,10 +36,30 @@ public class PersonIdLogRuleTests
         category.Types.Should().Contain("Decisya.Modules.IdentityOps.Contracts.IdentitySubject");
     }
 
+    /// <summary>#402, G2 "Catalogue step" (R-P21, I-1b): the retired members left, the new ones and the new masker are in.</summary>
+    [Fact]
+    public void The_catalogue_follows_the_person_id_move_of_the_actor_and_the_member_key()
+    {
+        var category = Catalogue.Categories.Single(c => c.Id == UserIdentifier);
+
+        category.Members.Should().Contain("Decisya.Modules.Audit.Domain.AuditRecord::ActorPersonId");
+        category.Members.Should().Contain("Decisya.Modules.Tenancy.Domain.Membership::PersonId");
+        category.Members.Should().Contain("Decisya.Api.Authentication.CallerIdentity::UserId");
+        category.Members.Should().Contain("Decisya.Api.Authentication.WhoAmIResponse::UserId");
+        category.Members.Should().Contain("Decisya.Api.Messaging.EnvelopeFacts::TryReadCaller");
+        category.Members.Should().NotContain(
+            ["Decisya.SharedKernel.Tenancy.ICurrentCaller::UserId", "Decisya.Modules.Tenancy.Domain.Membership::UserId",
+             "Decisya.Modules.Tenancy.Contracts.MemberDto::UserId", "Decisya.Modules.Audit.Domain.AuditRecord::ActorUserId"],
+            "the members no longer exist");
+        category.MemberNames.Should().Contain(["ActorPersonId", "UserId", "ActorUserId"], "UserId and ActorUserId stay as names that catch a reintroduction");
+        Catalogue.Maskers.Should().Contain("Decisya.ServiceDefaults.Logging.UserIdHasher::HashPerson");
+    }
+
     [Theory]
     [InlineData(typeof(PersonIdCanonicalLogged))]
     [InlineData(typeof(PersonIdValueLogged))]
     [InlineData(typeof(IdentitySubjectValueLogged))]
+    [InlineData(typeof(ActorPersonIdGuidLogged))]
     public void Logging_the_value_of_a_person_id_or_an_identity_subject_is_reported_as_a_user_identifier(Type fixture)
     {
         var site = $"{fixture.FullName}::Run";

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -48,7 +49,7 @@ internal sealed class TenantMembershipGate(
     /// <summary>EF Core's default name for a primary key constraint declared with no explicit name (<c>PK_&lt;table&gt;</c>).</summary>
     private const string TenantsPrimaryKeyConstraintName = "PK_tenants";
 
-    private const string MembershipsUniqueIndexName = "ux_memberships_tenant_user";
+    private const string MembershipsUniqueIndexName = "ux_memberships_tenant_person";
 
     private const string UniqueViolationSqlState = "23505";
 
@@ -75,13 +76,16 @@ internal sealed class TenantMembershipGate(
             return TenantMembershipResult.Refused;
         }
 
+        // Read once, at use time (R16), after the reserved-tenant check and before any query.
+        var person = caller.PersonId;
+
         if (await db.Tenants.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             // The tenant already exists. Its Owner membership, if any, was inserted in the same
             // SaveChanges as the tenant row, so this second read is guaranteed to see it too
             // (see the type remarks on ordering) — never auto-join (G1: an existing tenant is
             // never joined by a caller who has no membership of her own).
-            if (await HasOwnMembershipAsync(cancellationToken).ConfigureAwait(false))
+            if (await HasOwnMembershipAsync(person, cancellationToken).ConfigureAwait(false))
             {
                 return TenantMembershipResult.Member;
             }
@@ -95,7 +99,7 @@ internal sealed class TenantMembershipGate(
         var now = clock.GetCurrentInstant();
 
         db.Tenants.Add(new Tenant(tenantId, now));
-        db.Memberships.Add(new Membership(tenantId, caller.UserId, TenantRole.Owner, now));
+        db.Memberships.Add(new Membership(tenantId, person, TenantRole.Owner, now));
 
         try
         {
@@ -105,7 +109,7 @@ internal sealed class TenantMembershipGate(
         {
             db.ChangeTracker.Clear();
 
-            var wonAfterAll = await HasOwnMembershipAsync(cancellationToken).ConfigureAwait(false);
+            var wonAfterAll = await HasOwnMembershipAsync(person, cancellationToken).ConfigureAwait(false);
             if (wonAfterAll)
             {
                 return TenantMembershipResult.Member;
@@ -121,14 +125,14 @@ internal sealed class TenantMembershipGate(
         return TenantMembershipResult.Provisioned;
     }
 
-    private Task<bool> HasOwnMembershipAsync(CancellationToken cancellationToken) =>
-        db.Memberships.AnyAsync(m => m.UserId == caller.UserId, cancellationToken);
+    private Task<bool> HasOwnMembershipAsync(PersonId person, CancellationToken cancellationToken) =>
+        db.Memberships.AnyAsync(m => m.PersonId == person, cancellationToken);
 
     /// <summary>
     /// <see langword="true"/> only for a <c>23505</c> unique violation on exactly the two
     /// constraints this provisioning step could ever race on (G4-21-03: "the catch matches
     /// <c>PostgresException.SqlState == "23505"</c> <b>and</b> <c>ConstraintName</c> in {the
-    /// <c>tenants</c> PK, <c>ux_memberships_tenant_user</c>}. Any other exception propagates
+    /// <c>tenants</c> PK, <c>ux_memberships_tenant_person</c>}. A <c>23514</c> on <c>ck_memberships_person_id</c> propagates. Any other exception propagates
     /// as the generic 500.").
     /// </summary>
     private static bool IsRaceLossOnProvisioning(DbUpdateException exception) =>

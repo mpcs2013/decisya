@@ -10,27 +10,17 @@ namespace Decisya.SharedKernel.Tenancy;
 /// #21 ships this interface and its production implementation
 /// (<c>Decisya.Api.Authentication.RequestCaller</c>), which also implements
 /// <see cref="ICurrentTenant"/> and forwards both to the same scoped instance, set exactly
-/// once per request from the validated principal's <c>sub</c> claim. Tests supply
-/// <see cref="UserId"/> directly, without a host or a real login.
+/// once per request from the resolved person. Tests supply
+/// <see cref="PersonId"/> directly, without a host or a real login.
 /// </remarks>
 public interface ICurrentCaller
 {
     /// <summary>
-    /// The validated <c>sub</c> claim of the current caller. Throws
-    /// <see cref="InvalidOperationException"/> when the current request or job has no
-    /// validated caller — the same fail-closed shape <see cref="ICurrentTenant.Resolution"/>
-    /// gives before it is set.
+    /// The resolved person of the current request or job (ADR-0028 decision 4). Throws
+    /// <see cref="InvalidOperationException"/> when none is resolved: before the caller context or the
+    /// envelope middleware set it, or for a tenant-less caller that is not a platform admin.
     /// </summary>
-    string UserId { get; }
-
-    /// <summary>
-    /// The resolved person of the current caller (ADR-0028 decision 4). Interim shape of #401: a default
-    /// interface member that throws, so every existing test double and fixture still compiles and no code
-    /// reads it yet; <c>RequestCaller</c> implements it. #402 makes it abstract when <see cref="UserId"/> is
-    /// removed. Throws <see cref="InvalidOperationException"/> when no person is resolved for the caller
-    /// (a tenant-less caller that is not a platform admin never has one).
-    /// </summary>
-    Identity.PersonId PersonId => throw new InvalidOperationException("No person is resolved for this caller.");
+    Identity.PersonId PersonId { get; }
 
     /// <summary>
     /// <see langword="true"/> only for the exact realm role <c>platform-admin</c> in the validated

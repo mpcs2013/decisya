@@ -9,7 +9,7 @@ namespace Decisya.Modules.Tenancy.Application;
 /// <summary>
 /// <see cref="ICallerTenantRole"/> (issue #341, G2 D3; G3 M341-01 (d)). Reads the caller's own membership
 /// through <see cref="TenancyDbContext"/>'s tenant filter and runs no query unless the ambient resolution is
-/// <c>Tenant</c>. The tenant and the caller are read at use time, never in the constructor (R16). Has no
+/// <c>Tenant</c>. The tenant and the caller's person are read at use time, never in the constructor (R16). Has no
 /// catch: a database failure propagates, and is never turned into a role.
 /// </summary>
 internal sealed class CallerTenantRole(TenancyDbContext db, ICurrentTenant tenant, ICurrentCaller caller) : ICallerTenantRole
@@ -21,9 +21,9 @@ internal sealed class CallerTenantRole(TenancyDbContext db, ICurrentTenant tenan
             return null;
         }
 
-        var userId = caller.UserId;
+        var person = caller.PersonId;
         var role = await db.Memberships
-            .Where(m => m.UserId == userId)
+            .Where(m => m.PersonId == person)
             .Select(m => (TenantRole?)m.Role)
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);

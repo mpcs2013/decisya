@@ -15,7 +15,6 @@ namespace Decisya.Api.Authentication;
 internal sealed class RequestCaller : ICurrentTenant, ICurrentCaller
 {
     private bool _isSet;
-    private string? _userId;
     private PersonId? _person;
 
     /// <summary>
@@ -43,15 +42,6 @@ internal sealed class RequestCaller : ICurrentTenant, ICurrentCaller
     public bool HasMfaLevel { get; private set; }
 
     /// <summary>
-    /// The validated <c>sub</c> claim, once <see cref="Set"/> has run.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// <see cref="Set"/> has not run yet for this request or job.
-    /// </exception>
-    public string UserId => _userId ?? throw new InvalidOperationException(
-        "RequestCaller.UserId was read before CallerContextMiddleware set it for this request or job.");
-
-    /// <summary>
     /// The resolved person (ADR-0028 decision 4).
     /// </summary>
     /// <exception cref="InvalidOperationException">
@@ -60,6 +50,12 @@ internal sealed class RequestCaller : ICurrentTenant, ICurrentCaller
     /// </exception>
     public PersonId PersonId => _person ?? throw new InvalidOperationException(
         "No person is resolved for this caller.");
+
+    /// <summary>
+    /// The person as set, or <c>null</c>; never throws. For the envelope middleware's comparison
+    /// only (#402). Like every other getter it must not be read at construction time (R16).
+    /// </summary>
+    internal PersonId? ResolvedPerson => _person;
 
     /// <summary>
     /// Populates the current tenant and caller, exactly once per request or job.
@@ -71,25 +67,33 @@ internal sealed class RequestCaller : ICurrentTenant, ICurrentCaller
     /// </exception>
     internal void Set(
         TenantResolution resolution,
-        string userId,
         PersonId? person,
         bool isPlatformAdmin,
         bool hasMfaLevel = false)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-
-        if (person is { } p)
+        // Preconditions (ADR-0028 decision 4), each checked before the once-only check.
+        if (resolution.Kind == TenantResolutionKind.Invalid)
         {
-            if (!p.IsInitialized)
-            {
-                throw new ArgumentException("The person id must be initialized.", nameof(person));
-            }
+            throw new ArgumentException("An invalid tenant resolution cannot be set.", nameof(resolution));
+        }
 
-            if (resolution.Kind == TenantResolutionKind.None && !isPlatformAdmin)
-            {
-                throw new ArgumentException(
-                    "A tenant-less caller that is not a platform admin has no person.", nameof(person));
-            }
+        if (person is { } p && !p.IsInitialized)
+        {
+            throw new ArgumentException("The person id must be initialized.", nameof(person));
+        }
+
+        var personRequired = resolution.Kind == TenantResolutionKind.Tenant
+            || (resolution.Kind == TenantResolutionKind.None && isPlatformAdmin);
+        if (personRequired && person is null)
+        {
+            throw new ArgumentException(
+                "A tenant caller or a platform admin requires a person.", nameof(person));
+        }
+
+        if (resolution.Kind == TenantResolutionKind.None && !isPlatformAdmin && person is not null)
+        {
+            throw new ArgumentException(
+                "A tenant-less caller that is not a platform admin has no person.", nameof(person));
         }
 
         if (_isSet)
@@ -100,7 +104,6 @@ internal sealed class RequestCaller : ICurrentTenant, ICurrentCaller
         }
 
         Resolution = resolution;
-        _userId = userId;
         _person = person;
 
         // The setter repeats the "no tenant" half itself, so the fact can never be true for a

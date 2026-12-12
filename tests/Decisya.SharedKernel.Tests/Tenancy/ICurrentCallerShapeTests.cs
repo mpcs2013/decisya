@@ -1,43 +1,51 @@
 using System.Reflection;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 
 namespace Decisya.SharedKernel.Tests.Tenancy;
 
-/// <summary>Issue #21, G2 D5 and issue #25, G2 D2: the ICurrentCaller contract's own shape.</summary>
+/// <summary>
+/// Issue #21, G2 D5 and issue #25, G2 D2, moved to the final shape by #402 (G2 rule R-P03): <c>ICurrentCaller</c> declares exactly
+/// <c>PersonId PersonId</c> (abstract getter, no setter) and <c>bool IsPlatformAdmin</c> (a default member returning false), and no
+/// member returns <c>string</c>; there is no identity-id member left.
+/// </summary>
+[Trait("Category", "Unit")]
 public class ICurrentCallerShapeTests
 {
     [Fact]
-    public void ICurrentCaller_declares_exactly_three_members_read_only_UserId_IsPlatformAdmin_and_PersonId()
+    public void ICurrentCaller_declares_exactly_two_members_read_only_IsPlatformAdmin_and_PersonId()
     {
         var type = typeof(ICurrentCaller);
 
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
-        properties.Select(p => p.Name).Should().Equal(
-            nameof(ICurrentCaller.IsPlatformAdmin), nameof(ICurrentCaller.PersonId), nameof(ICurrentCaller.UserId));
+        properties.Select(p => p.Name).Should().Equal(nameof(ICurrentCaller.IsPlatformAdmin), nameof(ICurrentCaller.PersonId));
 
         var isPlatformAdmin = properties[0];
         isPlatformAdmin.PropertyType.Should().Be<bool>();
         isPlatformAdmin.SetMethod.Should().BeNull("ICurrentCaller.IsPlatformAdmin must have no public setter");
 
         var personIdProperty = properties[1];
-        personIdProperty.PropertyType.Should().Be<Decisya.SharedKernel.Identity.PersonId>();
+        personIdProperty.PropertyType.Should().Be<PersonId>();
         personIdProperty.SetMethod.Should().BeNull("ICurrentCaller.PersonId must have no public setter (#401, ADR-0028)");
-
-        var userIdProperty = properties[2];
-        userIdProperty.PropertyType.Should().Be<string>();
-        userIdProperty.SetMethod.Should().BeNull("ICurrentCaller.UserId must have no public setter");
 
         var accessors = properties.SelectMany(p => p.GetAccessors(nonPublic: true)).ToList();
         var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
         methods.Should().OnlyContain(m => accessors.Contains(m));
+        methods.Should().NotContain(m => m.ReturnType == typeof(string), "no member exposes the identity-service id (ADR-0028 decision 4)");
     }
 
     [Fact]
-    public void An_implementation_that_only_supplies_UserId_is_not_a_platform_admin()
+    public void ICurrentCaller_has_no_UserId_member()
     {
-        ICurrentCaller caller = new UserIdOnlyCaller();
+        typeof(ICurrentCaller).GetProperty("UserId").Should().BeNull();
+    }
+
+    [Fact]
+    public void A_double_that_supplies_only_PersonId_is_not_a_platform_admin()
+    {
+        ICurrentCaller caller = new PersonOnlyCaller();
 
         caller.IsPlatformAdmin.Should().BeFalse(
             "IsPlatformAdmin is a default interface member returning false, so a double with no role information is never an admin");
@@ -52,20 +60,15 @@ public class ICurrentCallerShapeTests
     }
 
     [Fact]
-    public void PersonId_is_a_default_interface_member_that_throws_InvalidOperationException_for_a_caller_that_does_not_override_it()
+    public void PersonId_is_an_abstract_member_so_every_implementation_must_supply_it()
     {
         var getter = typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.PersonId))!.GetMethod!;
-        getter.IsAbstract.Should().BeFalse("the interim shape of #401 is a default interface member");
 
-        ICurrentCaller caller = new UserIdOnlyCaller();
-
-        var act = () => caller.PersonId;
-
-        act.Should().Throw<InvalidOperationException>();
+        getter.IsAbstract.Should().BeTrue("the interim default member of #401 is gone: a caller either has a person or throws by its own rule");
     }
 
-    private sealed class UserIdOnlyCaller : ICurrentCaller
+    private sealed class PersonOnlyCaller : ICurrentCaller
     {
-        public string UserId => "user-1";
+        public PersonId PersonId => PersonId.From(Guid.NewGuid());
     }
 }

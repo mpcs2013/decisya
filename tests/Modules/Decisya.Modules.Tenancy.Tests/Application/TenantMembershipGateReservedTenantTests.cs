@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Decisya.Modules.Tenancy.Application;
 using Decisya.Modules.Tenancy.Infrastructure;
 using Decisya.Modules.Tenancy.Tests.TestSupport;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -51,11 +52,12 @@ public sealed class TenantMembershipGateReservedTenantTests(PostgresFixture pg)
         listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref refusals, value));
         listener.Start();
 
+        var adminPerson = PersonId.New();
         var currentTenant = new TestCurrentTenant { Resolution = TenantResolution.For(reserved) };
         await using (var ctx = database.CreateContext(currentTenant))
         {
             var gate = new TenantMembershipGate(
-                ctx, currentTenant, new StubCurrentCaller("synthetic-admin-sub"), SystemClock.Instance, new ReservedTenantIds([reserved]), logger);
+                ctx, currentTenant, new StubCurrentCaller(adminPerson), SystemClock.Instance, new ReservedTenantIds([reserved]), logger);
 
             var result = await gate.EnsureAsync(ct);
 
@@ -66,7 +68,7 @@ public sealed class TenantMembershipGateReservedTenantTests(PostgresFixture pg)
         (await verify.Tenants.CountAsync(ct)).Should().Be(0, "no tenant row for a reserved scope");
         (await verify.Memberships.CountAsync(ct)).Should().Be(0, "no membership row for a reserved scope");
         logger.Lines.Should().ContainSingle().Which.Event.Id.Should().Be(2103);
-        logger.Lines.Single().Text.Should().NotContain(reserved.Value.ToString("D")).And.NotContain("synthetic-admin-sub");
+        logger.Lines.Single().Text.Should().NotContain(reserved.Value.ToString("D")).And.NotContain(adminPerson.ToCanonicalString());
         Interlocked.Read(ref refusals).Should().BeGreaterThanOrEqualTo(1);
     }
 
@@ -82,7 +84,7 @@ public sealed class TenantMembershipGateReservedTenantTests(PostgresFixture pg)
         await using (var ctx = database.CreateContext(currentTenant))
         {
             var gate = new TenantMembershipGate(
-                ctx, currentTenant, new StubCurrentCaller("synthetic-user-sub"), SystemClock.Instance, new ReservedTenantIds([reserved]), new CapturingLogger());
+                ctx, currentTenant, new StubCurrentCaller(PersonId.New()), SystemClock.Instance, new ReservedTenantIds([reserved]), new CapturingLogger());
 
             (await gate.EnsureAsync(ct)).Should().Be(TenantMembershipResult.Provisioned);
         }

@@ -1,5 +1,6 @@
 using Decisya.Api.Authentication;
 using Decisya.Modules.Tenancy;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
@@ -82,7 +83,7 @@ public class CallerContextTests
         var tenant = scope.ServiceProvider.GetRequiredService<ICurrentTenant>();
         var caller = scope.ServiceProvider.GetRequiredService<ICurrentCaller>();
         var expected = TenantResolution.For(TenantId.New());
-        ((RequestCaller)caller).Set(expected, "dev-alice", person: null, isPlatformAdmin: false);
+        ((RequestCaller)caller).Set(expected, PersonId.New(), isPlatformAdmin: false);
 
         tenant.Should().BeSameAs(caller, "one scoped instance serves both interfaces");
         tenant.Resolution.Should().Be(expected);
@@ -93,20 +94,20 @@ public class CallerContextTests
     public void Set_called_twice_throws_even_with_identical_values()
     {
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.NoTenant, person: null, isPlatformAdmin: false);
 
-        var exception = Record.Exception(() => caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: false));
+        var exception = Record.Exception(() => caller.Set(TenantResolution.NoTenant, person: null, isPlatformAdmin: false));
 
         exception.Should().BeOfType<InvalidOperationException>();
     }
 
     [Fact]
-    public void Before_Set_the_resolution_is_Invalid_and_UserId_throws()
+    public void Before_Set_the_resolution_is_Invalid_and_PersonId_throws()
     {
         var caller = new RequestCaller();
 
         caller.Resolution.Kind.Should().Be(TenantResolutionKind.Invalid);
-        var exception = Record.Exception(() => caller.UserId);
+        var exception = Record.Exception(() => caller.PersonId);
         exception.Should().BeOfType<InvalidOperationException>();
     }
 
@@ -124,7 +125,7 @@ public class CallerContextTests
     {
         var caller = new RequestCaller();
 
-        caller.Set(TenantResolution.NoTenant, "dev-admin", person: null, isPlatformAdmin: true);
+        caller.Set(TenantResolution.NoTenant, PersonId.New(), isPlatformAdmin: true);
 
         caller.IsPlatformAdmin.Should().BeTrue();
     }
@@ -135,7 +136,7 @@ public class CallerContextTests
     {
         var caller = new RequestCaller();
 
-        caller.Set(TenantResolution.For(TenantId.New()), "dev-admin", person: null, isPlatformAdmin: true);
+        caller.Set(TenantResolution.For(TenantId.New()), PersonId.New(), isPlatformAdmin: true);
 
         caller.IsPlatformAdmin.Should().BeFalse();
     }
@@ -144,9 +145,9 @@ public class CallerContextTests
     public void A_second_Set_cannot_flip_IsPlatformAdmin()
     {
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.NoTenant, person: null, isPlatformAdmin: false);
 
-        Record.Exception(() => caller.Set(TenantResolution.NoTenant, "dev-alice", person: null, isPlatformAdmin: true))
+        Record.Exception(() => caller.Set(TenantResolution.NoTenant, PersonId.New(), isPlatformAdmin: true))
             .Should().BeOfType<InvalidOperationException>();
         caller.IsPlatformAdmin.Should().BeFalse();
     }

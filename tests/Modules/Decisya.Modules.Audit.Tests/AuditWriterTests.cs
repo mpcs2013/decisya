@@ -5,6 +5,7 @@ using Decisya.Modules.Audit.Application;
 using Decisya.Modules.Audit.Contracts;
 using Decisya.Modules.Audit.Domain;
 using Decisya.Modules.Audit.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -26,11 +27,11 @@ public sealed class AuditWriterTests(PostgresFixture pg)
     private static readonly TenantId TenantA = TenantId.From(Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7"));
     private static readonly TenantId TenantB = TenantId.From(Guid.Parse("2f1a8d5e-3b4c-4e6f-9a7b-1c2d3e4f5a6b"));
     private static readonly Instant Now = Instant.FromUtc(2026, 10, 1, 9, 0);
-    private const string Actor = "3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59";
+    private static readonly PersonId Actor = PersonId.From(Guid.Parse("3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59"));
     private const string Refused = "The audit record was refused";
 
-    private static AuditWriter Writer(TenantResolution ambient, string? userId = Actor) =>
-        new(new TestCurrentTenant { Resolution = ambient }, new TestCurrentCaller { Id = userId }, new FakeClock(Now));
+    private static AuditWriter Writer(TenantResolution ambient, PersonId? person = null) =>
+        new(new TestCurrentTenant { Resolution = ambient }, new TestCurrentCaller { Person = person ?? Actor }, new FakeClock(Now));
 
     private static AuditEntry Entry(AuditAction action = AuditAction.EntitlementsOverrideGrant, string? featureKey = "forecasting.scenarios", TenantId? tenant = null) =>
         new(tenant ?? TenantA, action, featureKey);
@@ -336,27 +337,24 @@ public sealed class AuditWriterTests(PostgresFixture pg)
 
         var record = (await RecordsOfAsync(owner, TenantA, ct)).Should().ContainSingle().Which;
         record.Action.Should().Be(action);
-        record.ActorUserId.Should().Be(Actor);
+        record.ActorPersonId.Should().Be(Actor);
         record.FeatureKey.Should().BeNull();
     }
 
     [Trait("Category", "Unit")]
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("tooLong")]
-    public async Task The_writer_called_directly_with_no_valid_caller_throws_before_any_SQL_and_never_writes_a_placeholder_actor(string? userId)
+    [Fact]
+    public async Task The_writer_called_directly_with_no_resolved_person_throws_before_any_SQL_and_never_writes_a_placeholder_actor()
     {
         var ct = TestContext.Current.CancellationToken;
         using var transaction = new StubTransaction();
-        var actor = userId == "tooLong" ? new string('x', 256) : userId;
+        var writer = new AuditWriter(
+            new TestCurrentTenant { Resolution = TenantResolution.NoTenant }, new TestCurrentCaller { Person = null }, new FakeClock(Now));
 
-        var act = () => Writer(TenantResolution.NoTenant, actor).AppendAsync(Entry(), transaction, ct);
+        var act = () => writer.AppendAsync(Entry(), transaction, ct);
 
-        // A caller with no user id makes the stub (like the real RequestCaller) throw InvalidOperationException; blank and long ids are refused by the writer.
+        // A caller with no person makes the stub (like the real RequestCaller) throw InvalidOperationException; the writer turns it into its own fixed refusal.
         var failure = await act.Should().ThrowAsync<InvalidOperationException>();
-        failure.Which.Message.Should().NotContain(new string('x', 20));
+        failure.Which.Message.Should().Be("The audit record was refused: the caller has no resolved person.");
     }
 
     // ---- appends (Integration) ----
@@ -387,7 +385,7 @@ public sealed class AuditWriterTests(PostgresFixture pg)
         record.Action.Should().Be(action);
         record.Outcome.Should().Be(AuditOutcome.Succeeded);
         record.FeatureKey.Should().Be(featureKey);
-        record.ActorUserId.Should().Be(Actor);
+        record.ActorPersonId.Should().Be(Actor);
         record.OccurredAt.Should().Be(Now);
         record.TraceId.Should().Be("4bf92f3577b34da6a3ce929d0e0e4736");
         record.TenantId.Should().Be(TenantA);

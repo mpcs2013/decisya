@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Decisya.SharedKernel.Identity;
 using Microsoft.Extensions.Options;
 
 namespace Decisya.ServiceDefaults.Logging;
@@ -24,6 +25,7 @@ namespace Decisya.ServiceDefaults.Logging;
 internal sealed class UserIdHasher
 {
     private const string DomainLabel = "decisya.user_id.v1\0";
+    private const string PersonDomainLabel = "decisya.person_id.v1\0";
 
     private readonly Lazy<byte[]> _key;
 
@@ -50,6 +52,29 @@ internal sealed class UserIdHasher
         }
 
         var payload = Encoding.UTF8.GetBytes(DomainLabel + userId);
+        var mac = HMACSHA256.HashData(_key.Value, payload);
+
+        return Convert.ToHexStringLower(mac.AsSpan(0, 16));
+    }
+
+    /// <summary>
+    /// The keyed hash of <paramref name="person"/> under the label <c>decisya.person_id.v1</c>, or
+    /// <see langword="null"/> when there is no person (ADR-0028). An uninitialized person throws.
+    /// Same key and truncation as <see cref="Hash"/>.
+    /// </summary>
+    public string? HashPerson(PersonId? person)
+    {
+        if (person is null)
+        {
+            return null;
+        }
+
+        if (!person.Value.IsInitialized)
+        {
+            throw new ArgumentException("The person id must be initialized.", nameof(person));
+        }
+
+        var payload = Encoding.UTF8.GetBytes(PersonDomainLabel + person.Value.ToCanonicalString());
         var mac = HMACSHA256.HashData(_key.Value, payload);
 
         return Convert.ToHexStringLower(mac.AsSpan(0, 16));

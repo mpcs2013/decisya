@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.Modules.Tenancy.Contracts;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,7 +86,8 @@ public sealed class AdminEndpointsPostgresTests : IDisposable
         var row = audit.Should().ContainSingle().Which;
         row.GetProperty("action").GetString().Should().Be("entitlements.trial.start");
         row.GetProperty("outcome").GetString().Should().Be("succeeded");
-        row.GetProperty("actor_user_id").GetString().Should().Be(AdminSub);
+        row.GetProperty("actor_person_id").GetString().Should().Be((await stack.AdminPersonAsync()).ToCanonicalString());
+        row.GetRawText().Should().NotContain(AdminSub, "no audit column holds the identity id (ADR-0028)");
         row.GetProperty("feature_key").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
@@ -149,7 +152,8 @@ public sealed class AdminEndpointsPostgresTests : IDisposable
         row.GetProperty("action").GetString().Should().Be("entitlements.override.grant");
         row.GetProperty("feature_key").GetString().Should().Be(Feature);
         row.GetProperty("outcome").GetString().Should().Be("succeeded");
-        row.GetProperty("actor_user_id").GetString().Should().Be(AdminSub);
+        row.GetProperty("actor_person_id").GetString().Should().Be((await stack.AdminPersonAsync()).ToCanonicalString());
+        row.GetRawText().Should().NotContain(AdminSub, "no audit column holds the identity id (ADR-0028)");
     }
 
     [Fact]
@@ -372,7 +376,7 @@ public sealed class AdminEndpointsPostgresTests : IDisposable
 
         successes.Should().Be(5);
         (await stack.CountAsync("SELECT count(*) FROM audit.audit_records")).Should().Be(successes);
-        (await stack.CountAsync("SELECT count(*) FROM audit.audit_records WHERE actor_user_id = @a", AdminSub)).Should().Be(successes);
+        (await stack.CountAsync("SELECT count(*) FROM audit.audit_records WHERE actor_person_id = @a", (await stack.AdminPersonAsync()).Value)).Should().Be(successes);
     }
 
     /// <summary>
@@ -526,6 +530,20 @@ public sealed class AdminEndpointsPostgresTests : IDisposable
             }
 
             return await client.SendAsync(request, TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>
+        /// The admin's person id, captured in-process from the host's own resolver (the HTTP boundary never returns it; #401 N-3).
+        /// Call it after at least one request, so the link exists and the status is Resolved.
+        /// </summary>
+        public async Task<PersonId> AdminPersonAsync()
+        {
+            var resolver = factory.Services.GetRequiredService<IPersonResolver>();
+            IdentitySubject.TryCreate(AdminSub, out var subject).Should().BeTrue();
+            var resolution = await resolver.ResolveOrProvisionAsync(
+                TenantResolution.For(IdentityOpsScopes.Platform), subject, TestContext.Current.CancellationToken);
+            resolution.Status.Should().Be(PersonResolutionStatus.Resolved, "the admin's first request already linked the identity");
+            return resolution.Person;
         }
 
         public async Task<long> CountAsync(string sql, params object[] parameters)
