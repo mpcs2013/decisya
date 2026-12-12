@@ -112,6 +112,19 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
         return await _client.SendAsync(request, cancellationToken);
     }
 
+    /// <summary>Any method with an optional JSON body, bearer token attached (#402 route sweep).</summary>
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string token, string? jsonBody, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (jsonBody is not null)
+        {
+            request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+        }
+
+        return await _client.SendAsync(request, cancellationToken);
+    }
+
     /// <summary>The (tenant, person) rows for one identity, read as the owner with no tenant filter.</summary>
     public async Task<List<(Guid Tenant, Guid Person)>> LinksOfAsync(string identity, CancellationToken cancellationToken)
     {
@@ -128,6 +141,33 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
         }
 
         return rows;
+    }
+
+    /// <summary>The person ids of every membership of one tenant, read as the owner with no tenant filter (#402).</summary>
+    public async Task<List<Guid>> MembershipPeopleAsync(Guid tenant, CancellationToken cancellationToken)
+    {
+        var people = new List<Guid>();
+        await using var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(OwnerConnectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("SELECT person_id FROM tenancy.memberships WHERE tenant_id = @tenant ORDER BY created_at, person_id", connection);
+        command.Parameters.AddWithValue("tenant", tenant);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            people.Add(reader.GetGuid(0));
+        }
+
+        return people;
+    }
+
+    /// <summary>How many memberships name one person, in any tenant (#402).</summary>
+    public async Task<long> MembershipsOfPersonAsync(Guid person, CancellationToken cancellationToken)
+    {
+        await using var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(OwnerConnectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("SELECT count(*) FROM tenancy.memberships WHERE person_id = @person", connection);
+        command.Parameters.AddWithValue("person", person);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
     }
 
     public async Task<long> TotalLinksAsync(CancellationToken cancellationToken)

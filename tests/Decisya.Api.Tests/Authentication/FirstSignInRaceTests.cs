@@ -57,4 +57,39 @@ public sealed class FirstSignInRaceTests(TenancyDatabaseFixture database) : IDis
             (counters.Total(IdentityOpsCounterProbe.Provisioned) - before).Should().Be(1, $"run {run}: persons.provisioned rises by exactly 1");
         }
     }
+
+    /// <summary>
+    /// Issue #402, G2 rule R-P16 (membership half), NFR-96's race half, G1 Story 2: the same burst through a route that reaches the
+    /// membership gate (<c>GET /api/tenancy/me</c>). Per run: 1 person id, 1 link, 1 membership naming that person (tenant created
+    /// once), every response 200 and none a 5xx.
+    /// </summary>
+    [Fact]
+    public async Task Twenty_parallel_first_requests_through_the_membership_gate_give_one_person_one_link_and_one_membership_over_twenty_runs()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct);
+
+        for (var run = 0; run < Runs; run++)
+        {
+            var sub = "sub-" + Guid.NewGuid().ToString("N");
+            var tenant = Guid.NewGuid();
+            var token = host.TokenFor(sub, tenant.ToString());
+
+            var responses = await Task.WhenAll(Enumerable.Range(0, ParallelRequests)
+                .Select(_ => Task.Run(() => host.GetAsync("/api/tenancy/me", token, ct), ct)));
+
+            var statuses = responses.Select(response => response.StatusCode).ToList();
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+
+            statuses.Should().OnlyContain(status => status == HttpStatusCode.OK, $"run {run}: every request succeeds, no 5xx");
+            var links = await host.LinksOfAsync(sub, ct);
+            links.Should().ContainSingle($"run {run}: exactly one link");
+            var memberships = await host.MembershipPeopleAsync(tenant, ct);
+            memberships.Should().ContainSingle($"run {run}: exactly one membership");
+            memberships[0].Should().Be(links[0].Person, $"run {run}: the membership names the person of the link");
+        }
+    }
 }

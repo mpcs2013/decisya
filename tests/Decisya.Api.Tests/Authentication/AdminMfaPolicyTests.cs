@@ -196,6 +196,35 @@ public class AdminMfaPolicyTests : IDisposable
         record.StateText.Should().NotContain(sub);
     }
 
+    /// <summary>
+    /// Issue #402, BC-6 / G2 note N-D: a tenant-less caller who is not a platform admin has no person, so the Api's log lines for the
+    /// request carry no <c>user_id</c> (before #402 they carried the identity id's hash). The admin case above keeps its hash.
+    /// </summary>
+    [Fact]
+    public async Task A_tenant_less_non_admin_request_logs_no_user_id_and_no_raw_sub()
+    {
+        var stub = new CountingAdminCommands();
+        await using var factory = CreateFactory(
+            stub,
+            configureServices: services => services.AddSingleton<ILoggerProvider>(
+                sp => new EnrichmentCapturingLoggerProvider(sp.GetRequiredService<Decisya.ServiceDefaults.Logging.ILogEnrichmentContext>())));
+        using var client = factory.CreateClient();
+        var capture = factory.Services.GetServices<ILoggerProvider>().OfType<EnrichmentCapturingLoggerProvider>().Single();
+        var sub = Canaries.Unique("tenantless-sub");
+        var claims = _issuer.DefaultClaims(subject: sub);
+        claims["roles"] = new[] { "tenant-user" };
+
+        using var refused = await SendAsync(
+            client, "POST", $"/api/admin/tenants/{DecisyaTestTokens.DevAliceTenantId}/trial",
+            TestTokenIssuer.IssueToken(claims, _issuer.RsaSigningKey, SecurityAlgorithms.RsaSha256));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var records = capture.Records.Where(r => r.Category.StartsWith("Decisya.", StringComparison.Ordinal)).ToList();
+        records.Should().NotBeEmpty("the refusal is logged by a Decisya category");
+        records.Should().OnlyContain(r => r.UserIdHash == null, "no person is resolved for a tenant-less non-admin, so no user_id");
+        records.Should().NotContain(r => r.StateText.Contains(sub, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_tenant_user_with_acr_2_is_refused_by_the_role_and_logs_no_mfa_warning()
     {
