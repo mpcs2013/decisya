@@ -1,0 +1,164 @@
+using Decisya.Modules.Ledger.Infrastructure;
+using Decisya.SharedKernel.Tenancy;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using NodaTime;
+
+namespace Decisya.Modules.Ledger.Tests;
+
+/// <summary>
+/// Issue #413, G2 R-413-4 (the model half of R-L11 extended): the Ledger model holds exactly the four entities, all
+/// tenant-scoped in schema <c>ledger</c>; every index and alternate key starts with <c>tenant_id</c>; the money
+/// columns are exactly the two <c>bigint</c> minor-unit columns, each next to a <c>char(3)</c> currency; dates are
+/// <c>date</c> and instants <c>timestamptz</c>; the named keys, indexes and checks exist; both foreign keys are
+/// composite on <c>tenant_id</c> and never cascade; and the migration snapshot matches the model. The model is read
+/// from the design-time factory: no connection is ever opened.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class LedgerModelTests
+{
+    private static LedgerDbContext NewContext() => new LedgerDesignTimeDbContextFactory().CreateDbContext([]);
+
+    private static IEntityType Entity(IModel model, string clrName) =>
+        model.GetEntityTypes().Single(e => e.ClrType.Name == clrName);
+
+    [Fact]
+    public void The_model_holds_exactly_Account_AccountBook_Payee_and_LedgerTransaction_all_tenant_scoped_in_schema_ledger()
+    {
+        using var db = NewContext();
+        var entities = db.Model.GetEntityTypes().ToList();
+
+        entities.Select(e => e.ClrType.Name).Should().BeEquivalentTo("Account", "AccountBook", "Payee", "LedgerTransaction");
+        entities.Should().OnlyContain(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType));
+        entities.Select(e => e.GetSchema()).Should().OnlyContain(s => s == "ledger");
+        entities.Select(e => e.GetTableName()).Should().BeEquivalentTo("accounts", "account_books", "payees", "transactions");
+    }
+
+    [Fact]
+    public void Every_index_and_every_alternate_key_starts_with_tenant_id()
+    {
+        using var db = NewContext();
+
+        foreach (var entity in db.Model.GetEntityTypes())
+        {
+            entity.GetProperty("TenantId").GetColumnName().Should().Be("tenant_id", entity.ClrType.Name);
+
+            foreach (var index in entity.GetIndexes())
+            {
+                index.Properties[0].GetColumnName().Should().Be("tenant_id", $"{entity.ClrType.Name}.{index.GetDatabaseName()}");
+            }
+
+            foreach (var key in entity.GetKeys().Where(k => !k.IsPrimaryKey()))
+            {
+                key.Properties[0].GetColumnName().Should().Be("tenant_id", $"{entity.ClrType.Name}.{key.GetName()}");
+            }
+        }
+    }
+
+    [Fact]
+    public void The_money_columns_are_exactly_two_bigint_minor_unit_columns_each_next_to_a_char_3_currency()
+    {
+        using var db = NewContext();
+        var properties = db.Model.GetEntityTypes()
+            .SelectMany(e => e.GetProperties().Select(p => (Table: e.GetTableName()!, Column: p.GetColumnName(), Type: p.GetColumnType())))
+            .ToList();
+
+        properties.Where(p => p.Column.EndsWith("_minor", StringComparison.Ordinal))
+            .Select(p => $"{p.Table}.{p.Column}/{p.Type}")
+            .Should().BeEquivalentTo("accounts.opening_balance_minor/bigint", "transactions.amount_minor/bigint");
+
+        properties.Where(p => p.Column == "currency")
+            .Select(p => $"{p.Table}/{p.Type}")
+            .Should().BeEquivalentTo("accounts/char(3)", "transactions/char(3)");
+
+        properties.Select(p => p.Type).Should().NotContain(["double precision", "real", "numeric", "money"]);
+    }
+
+    [Fact]
+    public void Dates_are_date_columns_and_every_instant_is_timestamptz()
+    {
+        using var db = NewContext();
+        var properties = db.Model.GetEntityTypes().SelectMany(e => e.GetProperties()).ToList();
+
+        properties.Where(p => p.GetColumnName() is "occurred_on" or "opening_date")
+            .Select(p => p.GetColumnType()).Should().OnlyContain(t => t == "date").And.HaveCount(2);
+
+        var instants = properties.Where(p => (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(Instant)).ToList();
+        instants.Select(p => p.GetColumnName()).Should().BeEquivalentTo(
+            "created_at", "created_at", "created_at", "created_at", "deleted_at", "undo_until");
+        instants.Select(p => p.GetColumnType()).Should().OnlyContain(t => t == "timestamp with time zone");
+    }
+
+    [Fact]
+    public void The_named_keys_indexes_and_checks_exist()
+    {
+        using var db = NewContext();
+
+        Entity(db.GetService<IDesignTimeModel>().Model, "Account").GetCheckConstraints().Select(c => c.Name)
+            .Should().BeEquivalentTo("ck_accounts_currency", "ck_accounts_name", "ck_accounts_opening");
+        Entity(db.GetService<IDesignTimeModel>().Model, "Account").GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()).Should().Equal("ak_accounts_tenant_id");
+
+        var payee = Entity(db.GetService<IDesignTimeModel>().Model, "Payee");
+        payee.GetCheckConstraints().Select(c => c.Name).Should().Equal("ck_payees_name");
+        payee.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()).Should().Equal("ak_payees_tenant_id");
+        payee.GetIndexes().Select(i => i.GetDatabaseName()).Should().Equal("ux_payees_tenant_name");
+        payee.GetIndexes().Single().IsUnique.Should().BeTrue("one payee per exact name per space (G1 Q1)");
+
+        var transaction = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction");
+        transaction.GetCheckConstraints().Select(c => c.Name).Should().BeEquivalentTo(
+            "ck_transactions_actors", "ck_transactions_amount", "ck_transactions_currency", "ck_transactions_date",
+            "ck_transactions_note", "ck_transactions_pending", "ck_transactions_undo_extensions", "ck_transactions_version");
+        transaction.GetIndexes().Select(i => i.GetDatabaseName()).Should().BeEquivalentTo(
+            "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee");
+        transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_pending").GetFilter()
+            .Should().Be("deleted_at IS NOT NULL");
+        transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_account_order").GetFilter()
+            .Should().BeNull("the register's order index is not partial: the account key check uses it");
+    }
+
+    [Fact]
+    public void The_undo_extensions_check_builds_its_upper_bound_from_the_hard_bound()
+    {
+        using var db = NewContext();
+
+        var check = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction").GetCheckConstraints().Single(c => c.Name == "ck_transactions_undo_extensions");
+
+        check.Sql.Should().Contain($"BETWEEN 0 AND {LedgerModule.UndoMaxExtensionsMax}");
+    }
+
+    [Fact]
+    public void Both_transaction_foreign_keys_are_composite_on_tenant_id_and_never_cascade()
+    {
+        using var db = NewContext();
+        var keys = Entity(db.Model, "LedgerTransaction").GetForeignKeys().ToList();
+
+        keys.Select(k => k.GetConstraintName()).Should().BeEquivalentTo("fk_transactions_account", "fk_transactions_payee");
+        keys.Should().OnlyContain(k => k.Properties.Count == 2 && k.Properties[0].GetColumnName() == "tenant_id");
+        keys.Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee");
+        keys.Should().OnlyContain(k => k.DeleteBehavior == DeleteBehavior.NoAction || k.DeleteBehavior == DeleteBehavior.Restrict);
+        keys.Should().OnlyContain(k => k.IsRequired);
+    }
+
+    [Fact]
+    public void The_transaction_version_is_the_concurrency_token_and_the_actors_are_person_ids_stored_as_uuid()
+    {
+        using var db = NewContext();
+        var transaction = Entity(db.Model, "LedgerTransaction");
+
+        transaction.GetProperty("Version").IsConcurrencyToken.Should().BeTrue();
+        transaction.GetProperty("CreatedBy").GetColumnType().Should().Be("uuid");
+        transaction.GetProperty("LastEditedBy").GetColumnType().Should().Be("uuid");
+        transaction.GetProperty("Note").IsNullable.Should().BeTrue();
+        transaction.GetProperty("DeletedAt").IsNullable.Should().BeTrue();
+        transaction.GetProperty("UndoUntil").IsNullable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_migration_snapshot_matches_the_model_with_no_pending_changes()
+    {
+        using var db = NewContext();
+
+        db.Database.HasPendingModelChanges().Should().BeFalse("a model change needs a new migration (ef-migration skill)");
+    }
+}

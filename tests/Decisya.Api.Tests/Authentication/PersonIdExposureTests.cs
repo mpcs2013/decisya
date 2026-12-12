@@ -32,7 +32,23 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         ("PUT", "/api/ledger/accounts/{accountId}/currency", """{"currency":"USD"}"""),
         ("PUT", "/api/ledger/accounts/{accountId}/opening-balance", """{"openingBalanceMinor":100}"""),
         ("DELETE", "/api/ledger/accounts/{accountId}", null),
+
+        // Issue #413: the seven transaction operations. The ids are random, so each call reaches its real handler and
+        // answers 404 or 400 (never a 5xx); the scan proves no person id or sub appears in any answer or header.
+        ("POST", "/api/ledger/transactions", TransactionBody),
+        ("GET", "/api/ledger/transactions/{transactionId}", null),
+        ("PUT", "/api/ledger/transactions/{transactionId}", EditBody),
+        ("DELETE", "/api/ledger/transactions/{transactionId}", null),
+        ("POST", "/api/ledger/transactions/{transactionId}/undo", null),
+        ("POST", "/api/ledger/transactions/{transactionId}/undo-extension", null),
+        ("GET", "/api/ledger/accounts/{accountId}/transactions", null),
     ];
+
+    private const string EditBody =
+        """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";
+
+    private const string TransactionBody =
+        """{"accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";
 
     private readonly TestTokenIssuer _issuer = DecisyaTestTokens.Create();
 
@@ -103,8 +119,10 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
             var token = host.TokenFor(caller.Sub, caller.Tenant.ToString());
             foreach (var (method, pattern, validBody) in Catalogue)
             {
-                var path = pattern.Replace("{accountId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
-                string?[] bodies = method is "POST" or "PUT" ? [validBody, "{}", "{not json"] : [null];
+                var path = pattern
+                    .Replace("{accountId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal)
+                    .Replace("{transactionId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
+                string?[] bodies = method is "POST" or "PUT" && validBody is not null ? [validBody, "{}", "{not json"] : [null];
                 foreach (var body in bodies)
                 {
                     using var response = await host.SendAsync(new HttpMethod(method), path, token, body, ct);

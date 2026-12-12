@@ -269,7 +269,10 @@ internal sealed class LedgerHarness : IAsyncDisposable
 
     /// <summary>Every ledger row of the whole database, any tenant, as the owner (raw), for "nothing was written anywhere" checks.</summary>
     public async Task<long> TotalLedgerRowsAsync(CancellationToken cancellationToken) =>
-        await CountAsOwnerAsync("SELECT (SELECT count(*) FROM ledger.accounts) + (SELECT count(*) FROM ledger.account_books)", cancellationToken);
+        await CountAsOwnerAsync(
+            "SELECT (SELECT count(*) FROM ledger.accounts) + (SELECT count(*) FROM ledger.account_books) " +
+            "+ (SELECT count(*) FROM ledger.payees) + (SELECT count(*) FROM ledger.transactions)",
+            cancellationToken);
 
     /// <summary>Every audit record of one tenant, read as the owner (the application role cannot SELECT the table).</summary>
     public async Task<List<AuditRow>> AuditRowsOfAsync(TenantId tenant, CancellationToken cancellationToken)

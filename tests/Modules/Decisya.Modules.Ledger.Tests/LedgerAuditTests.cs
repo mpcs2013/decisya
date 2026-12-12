@@ -105,6 +105,26 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         outcomes.Should().OnlyContain(o => o == LedgerOutcome.Succeeded, "the last writer wins and neither is refused");
         (await h.AuditRowsOfAsync(TenantA, ct)).Where(r => r.Action == "ledger.account.rename").Should().HaveCount(2);
         (await h.AccountsOfAsync(TenantA, ct)).Single().Name.Should().BeOneOf("First writer", "Second writer");
+
+        // Issue #413 (G2 "Existing tests that change"): a rename takes the account lock, so the two are now serialized.
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(2, "each rename takes the account lock once");
+    }
+
+    [Fact]
+    public async Task A_rename_takes_the_account_lock_and_a_refused_rename_leaves_the_lock_untouched()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await CreateAsync(pg, ct);
+        var accountId = (await h.CreateAccountAsync(TenantA, ct)).AccountId!.Value;
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(0);
+
+        (await h.RenameAccountAsync(TenantA, accountId, "Renamed", ct)).Outcome.Should().Be(LedgerOutcome.Succeeded);
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(1);
+
+        // Another space's id never takes (or touches) this account's lock: the identical not-found outcome.
+        (await h.RenameAccountAsync(TenantB, accountId, "Taken over", ct)).Outcome.Should().Be(LedgerOutcome.NotFound);
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(1);
+        (await h.AccountsOfAsync(TenantA, ct)).Single().Name.Should().Be("Renamed");
     }
 
     // ---- Story 7, scenario 2: a failed audit write rolls the account write back ----

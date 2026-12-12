@@ -13,6 +13,21 @@ namespace Decisya.ArchitectureTests;
 /// </summary>
 public static class AccountCascadeRule
 {
+    /// <summary>
+    /// Issue #413, G2 R-413-4: the principals the Ledger model's transaction table points at. A cascading key onto a
+    /// <c>Payee</c> would delete a payee's transactions as well; a cascading key onto an <c>Account</c> would delete an
+    /// account's. Both stay <see cref="DeleteBehavior.NoAction"/> or <see cref="DeleteBehavior.Restrict"/>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> LedgerPrincipals = ["Account", "Payee"];
+
+    /// <summary>The violations over several principals, in the order given.</summary>
+    public static IReadOnlyList<string> Violations(IModel model, IEnumerable<string> principalTypeNames)
+    {
+        ArgumentNullException.ThrowIfNull(principalTypeNames);
+
+        return [.. principalTypeNames.SelectMany(name => Violations(model, name))];
+    }
+
     public static IReadOnlyList<string> Violations(IModel model, string principalTypeName)
     {
         ArgumentNullException.ThrowIfNull(model);

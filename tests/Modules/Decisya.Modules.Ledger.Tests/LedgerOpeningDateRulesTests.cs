@@ -206,6 +206,16 @@ public sealed class LedgerOpeningDateRulesTests
     [Theory]
     [InlineData(typeof(OpeningDateLimit))]
     [InlineData(typeof(Account))]
+    // R-413-14: the types the transactions issue adds.
+    [InlineData(typeof(LedgerTransaction))]
+    [InlineData(typeof(Payee))]
+    [InlineData(typeof(PayeeName))]
+    [InlineData(typeof(TransactionNote))]
+    [InlineData(typeof(TransactionLimits))]
+    [InlineData(typeof(UndoExtensionLimit))]
+    [InlineData(typeof(TransactionCursor))]
+    [InlineData(typeof(BalancePath))]
+    [InlineData(typeof(BalanceImpact))]
     public void The_domain_types_hold_no_DateTime_DateTimeOffset_TimeZoneInfo_double_or_float(Type domainType)
     {
         Type[] banned = [typeof(DateTime), typeof(DateTimeOffset), typeof(TimeZoneInfo), typeof(double), typeof(float)];
