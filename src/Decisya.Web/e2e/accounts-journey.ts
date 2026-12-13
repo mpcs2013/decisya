@@ -25,7 +25,16 @@ export type JourneyFact =
   | 'delete-cancelled'
   | 'delete-204'
   | 'freed-place-used'
-  | 'journey-accounts-removed';
+  | 'journey-accounts-removed'
+  // #417: on the at-limit path, when every listed account holds transactions, the page offers neither
+  // the correction nor the deletion; the journey proves that instead of the two cancellations.
+  | 'locked-by-transactions';
+
+/**
+ * What the at-limit path found on the account it renames: `controls` when that account offers the
+ * Correct and Delete controls, `locked` when every listed account holds transactions (#417).
+ */
+export type LimitVariant = 'controls' | 'locked';
 
 export const FRESH_STACK_MESSAGE =
   'The accounts journey needs a fresh stack: this user’s space already holds accounts.';
@@ -79,6 +88,7 @@ const ALL_FACTS: readonly JourneyFact[] = [
   'delete-204',
   'freed-place-used',
   'journey-accounts-removed',
+  'locked-by-transactions',
 ];
 
 function without(...omitted: readonly JourneyFact[]): readonly JourneyFact[] {
@@ -91,9 +101,10 @@ function without(...omitted: readonly JourneyFact[]): readonly JourneyFact[] {
  * proves only the two cancellations: it sends no DELETE and no PUT of an opening balance.
  */
 export const REQUIRED_FACTS: Readonly<Record<JourneyPath, readonly JourneyFact[]>> = {
-  full: without('rename-restored'),
-  'topped-up': without('empty-state', 'rename-restored'),
+  full: without('rename-restored', 'locked-by-transactions'),
+  'topped-up': without('empty-state', 'rename-restored', 'locked-by-transactions'),
   'at-limit': without(
+    'locked-by-transactions',
     'empty-state',
     'create-request-exact',
     'create-listed',
@@ -106,12 +117,59 @@ export const REQUIRED_FACTS: Readonly<Record<JourneyPath, readonly JourneyFact[]
   ),
 };
 
+/**
+ * The at-limit set when every listed account holds transactions: the two cancellations cannot run
+ * (the controls are absent), so the absence of those controls and the sentence are proved instead.
+ */
+export const REQUIRED_FACTS_AT_LIMIT_LOCKED: readonly JourneyFact[] = [
+  ...REQUIRED_FACTS['at-limit'].filter((fact) => fact !== 'correct-cancelled' && fact !== 'delete-cancelled'),
+  'locked-by-transactions',
+];
+
+/** The set a path must have proved; the variant matters on the at-limit path only. */
+export function requiredFacts(path: JourneyPath, variant: LimitVariant = 'controls'): readonly JourneyFact[] {
+  return path === 'at-limit' && variant === 'locked' ? REQUIRED_FACTS_AT_LIMIT_LOCKED : REQUIRED_FACTS[path];
+}
+
+/** One listed account and which of the two controls it offers. */
+export interface ListedAccountControls {
+  readonly name: string;
+  readonly offersCorrect: boolean;
+  readonly offersDelete: boolean;
+}
+
+export type RenameTarget =
+  | { readonly ok: true; readonly name: string; readonly variant: LimitVariant }
+  | { readonly ok: false; readonly message: string };
+
+export const NO_RENAME_TARGET_MESSAGE =
+  'The at-limit path found no account to rename, or accounts whose controls disagree with each other.';
+
+/**
+ * Picks the account the at-limit path renames: the first that offers both the Correct and the Delete
+ * control (variant `controls`). When no listed account offers either, every account holds transactions
+ * and the first is taken (variant `locked`). An empty list, or an account offering only one of the two
+ * controls, fails before any write: the page is not in a state the journey understands.
+ */
+export function chooseRenameTarget(listed: readonly ListedAccountControls[]): RenameTarget {
+  const withControls = listed.find((row) => row.offersCorrect && row.offersDelete);
+  if (withControls !== undefined) {
+    return { ok: true, name: withControls.name, variant: 'controls' };
+  }
+  const first = listed[0];
+  if (first !== undefined && listed.every((row) => !row.offersCorrect && !row.offersDelete)) {
+    return { ok: true, name: first.name, variant: 'locked' };
+  }
+  return { ok: false, message: NO_RENAME_TARGET_MESSAGE };
+}
+
 /** What an observed set lacks and what it holds beyond the path's set; both must be empty. */
 export function compareFacts(
   path: JourneyPath,
   proved: ReadonlySet<JourneyFact>,
+  variant: LimitVariant = 'controls',
 ): { readonly missing: JourneyFact[]; readonly extra: JourneyFact[] } {
-  const required = REQUIRED_FACTS[path];
+  const required = requiredFacts(path, variant);
   return {
     missing: required.filter((fact) => !proved.has(fact)),
     extra: [...proved].filter((fact) => !required.includes(fact)),
