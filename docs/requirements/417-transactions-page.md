@@ -4,9 +4,9 @@ Gate G1, first run 2026-12-13. Epic EP-04 of `docs/intake/decisya-phase1.md` (EP
 
 Plan gate (addendum check): Free, gated by the existing feature key `ledger.transactions`, which both plans hold. The screen reads no other key. Every API call of this screen is the one the key already gates.
 
-## Status: BLOCK, open questions
+## Status: PASS, with Marco's answers of 2026-12-13 as binding input
 
-Five questions are the issue's, six more are mine (section "Open questions"). The stories are written so that only the answers remain to be filled in: each place an answer changes is marked `[Qn]` and states the recommended option as its default wording. When Marco answers, I change only the marked lines and set PASS.
+Marco accepted all eleven recommendations with clarifications (`docs/ai/pipeline/417.md`, "G1 decisions"; summary under "Decisions of Marco" below). The `[Qn]` marks in the stories point to those decisions. No question is open.
 
 ## Who needs this, and does it change behaviour someone relies on
 
@@ -88,6 +88,7 @@ Scenario: Show more appends the next page without losing place  [Q10 A]
   Given the first page is shown and the API returned a next cursor
   When I activate "Show more"
   Then the next lines are appended after the last, the cursor of the API is sent unchanged, no line repeats and none is missing
+  And after any successful write the list reloads from the first page and keeps the page size I chose
   And focus moves to the first new line, and a polite status says how many lines were added
   And when the API returns no next cursor the control is gone and the page says that the end is reached
 
@@ -103,8 +104,8 @@ Scenario: An account with no transaction says so
 Scenario: Earlier-dated transactions are marked as history  [Q3 A]
   Given "Everyday" with an opening date of 2026-12-01 and a spending dated 2026-11-30
   When I open the page
-  Then that line carries the text "History" and an explanation, readable by a screen reader, that it is before the opening date and does not change the current balance
-  And its balance after is shown as the API gives it
+  Then that line carries the text "History" and an explanation, readable by a screen reader, that the entry predates the opening date and does not change the current balance
+  And its balance after is shown as the API gives it, and the explanation says it is the reconstructed history balance
   And an account with no opening date marks no line as history
 
 Scenario: A deleted transaction in its undo window is not in the list
@@ -337,7 +338,12 @@ Scenario: The delete is refused
 Scenario: More than one pending undo  [Q9 A]
   Given I delete a second transaction while the first is pending
   Then the panel lists both, each with its own payee, countdown, "Undo" and "Add time", and each ends on its own deadline
-  And the live region messages name the transaction by its payee text, as text
+  And the live region messages and the accessible names of "Undo" and "Add time" name the transaction by its payee text, as text
+
+Scenario: Two pending deletions with the same payee are told apart  [Q9 A]
+  Given two pending deletions with the payee "Albert Heijn", dated 2026-12-10 for 45.50 EUR and 2026-12-11 for 12.00 EUR
+  Then the panel entries, their "Undo" and "Add time" controls and their live region messages each carry the date and the amount besides the payee, so that no two accessible names or announcements are equal
+  And when payee, date and amount are all equal, the entries are told apart by their order ("first of two")
 
 Scenario: Reload or leaving the page ends the offer  [Q6 A]
   Given a pending undo
@@ -357,10 +363,10 @@ As a person who types, reads or uses a screen reader slowly, I want a warning be
 Plan gate: Free. Closes the part #413 marked "follow-up issue (screen)" (N2). The API allows `Ledger:UndoMaxExtensions` extensions (default 10), each adding 60 seconds. The screen uses WCAG 2.2.1's "Extend" route: a warning before the time ends, at least 20 seconds to respond, and a simple action, available at least ten times. The 60-second window alone does not meet 2.2.1. "Turn off" and "Adjust" are not offered (the limit is server side).
 
 ```gherkin
-Scenario: The warning comes at least 20 seconds before the end  [Q4 A]
+Scenario: The warning comes 30 seconds before each deadline  [Q4 A, clarified]
   Given a pending undo with no extension used
   When the remaining time reaches 30 seconds on the controlled clock
-  Then once, the polite live region says "The undo ends in 30 seconds. You can add one more minute."
+  Then once for this deadline, the polite live region says "The undo ends in 30 seconds. You can add one more minute."
   And the "Add time" control is already visible and focusable, as it is for the whole window
   And the visible countdown is flagged in text ("Ending soon"), not by colour alone
   And the person has at least 20 seconds, from that message, to activate "Add time"
@@ -375,8 +381,13 @@ Scenario: Extending adds a minute and resets the warning
   Then the request is a POST to the undo-extension route with the antiforgery header
   And the countdown starts again from the response's `undoRemainingMilliseconds` (the API adds 60 s to the current deadline, so 85 s)
   And the polite live region says once "Added one minute. Undo ends in 1 minute 25 seconds. N extensions left."
-  And the warning is armed again for 30 seconds before the new end
+  And the warning is armed again for 30 seconds before the new deadline, so every deadline, including each one after an extension, gets its own warning
   And focus stays on "Add time"
+
+Scenario: A warning for every deadline of a window extended several times
+  Given a deletion extended three times
+  When the controlled clock runs to the end
+  Then the polite live region received exactly four warnings, one 30 seconds before each of the four deadlines, and no other message per tick
 
 Scenario: The default allows ten extensions
   Given the API's default limit
@@ -564,9 +575,27 @@ Scenario: Status messages are programmatic
   Then every status ("added", "restored", "moved", errors) is a polite live region message (WCAG 4.1.3), not a focus theft, and a region is mounted before it is filled
 ```
 
-## Open questions (Marco decides)
+## Decisions of Marco (2026-12-13, binding; word for word in `docs/ai/pipeline/417.md`)
 
-Each has options, my recommendation, and its risks. Answer in one message, for example "Q1 A, Q2 B, ...".
+No question is open. Marco accepted all eleven recommendations, with these clarifications that the stories above already carry.
+
+| Q | Decision | Where it shows |
+| --- | --- | --- |
+| Q1 | A: one page per account, linked from each account row; "Show more" paging, sizes 10, 50, 100, default 50 | Story 1 |
+| Q2 | B: creator and last editor display deferred to EP-21; attribution in the audit until then | Mapping (EP-04#5), Out of scope |
+| Q3 | A: "History" tag, explaining the entry predates the opening date and does not change the current balance; the balances shown are the reconstructed history | Story 1 |
+| Q4 | A, clarified: a warning 30 s before EACH undo deadline, after every extension too; "Add time" available throughout; when no extension remains the page says it cannot be extended, also in the final warning; no per-tick announcements; the limit comes from the API's `extensionsLeft` (`Ledger:UndoMaxExtensions`, default 10, allowed 10 to 20), never hard-coded | Story 5, NFR-102 |
+| Q5 | A: plain-text payee, no suggestions until EP-05 | Story 2 |
+| Q6 | A: the offer lasts only while the page is open; the delete dialog says so; nothing implies the transaction is erased when the offer is lost | Story 4 |
+| Q7 | A: denial page, no link from the account list, no request sent | Story 7 |
+| Q8 | A: explicit Income or Spending, no default, unsigned amounts | Story 2 |
+| Q9 | A: several pending deletions, each with its own countdown, Undo and Add time; labels and announcements distinguishable by date or amount when payees repeat | Story 4 |
+| Q10 | A: after a write reload from the first page, keeping the chosen page size | Story 1 |
+| Q11 | A: local date prefilled, editable; a one-day difference from the server's UTC date near midnight is accepted | Assumption A2 |
+
+## Record of the questions and options (answered; kept for the trail)
+
+Each had options, my recommendation and its risks. Where the recommendation text below differs from the decisions table, the table governs.
 
 ### Q1. Page shape: one page per account, or one page with an account selector? (issue)
 
@@ -669,13 +698,13 @@ New row, added to `docs/requirements/nfr.md` with this gate: **NFR-102** (Usabil
 | EP-04#3 delete: confirmation dialog, undo with countdown, end of window; the parts #413 marked "follow-up issue (screen)" | 4 | E2E with controlled clock |
 | NFR-101 WCAG 2.2.1 sentence: warning, at least 20 s, extend at least ten times; NFR-102 | 5 | E2E with controlled clock, Unit (timer model) |
 | EP-04#4 own space only, same controls for owner and member, entitlement | 7 | E2E two-tenant, Unit |
-| EP-04#5 creator and last editor: stored by #413; display left to EP-21 or Story 1 addition per Q2 | none here (or Q2 A) | n/a |
+| EP-04#5 creator and last editor: stored by #413; display deferred to EP-21 (Marco Q2 B); recorded as deferred, not passed; attribution is in the audit until then | none here | n/a |
 | Refusals as plain messages | 8 | Unit (message table), E2E |
 | Keyboard, screen reader, axe zero violations, reflow, target size | 9 | E2E, axe, keyboard test; screen-reader check reasoned at G5 |
 | The API's existing tests stay green | all | existing suites |
 
 ## Out of scope
 
-Category (EP-06), payee suggestions, rename and merge (EP-05), the space-wide list, filters and search (EP-07), "set a new balance" (#394), creator and last-editor display (EP-21#1, unless Q2 A), transfers, currency conversion, recurring entries, import, splits, attachments, a pending-deletion list or a restored panel after a reload (Q6 C), changes to the API or its OpenAPI document, a turn-off or adjust control for the time limit (server side), printing and export.
+Category (EP-06), payee suggestions, rename and merge (EP-05), the space-wide list, filters and search (EP-07), "set a new balance" (#394), creator and last-editor display (EP-21#1, Marco Q2 B), transfers, currency conversion, recurring entries, import, splits, attachments, a pending-deletion list or a restored panel after a reload (Q6 C), changes to the API or its OpenAPI document, a turn-off or adjust control for the time limit (server side), printing and export.
 
-<!-- gate: G1 | verdict: BLOCK | issue: #417 | reason: open questions -->
+<!-- gate: G1 | verdict: PASS | issue: #417 -->
