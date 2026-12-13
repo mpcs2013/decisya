@@ -34,6 +34,15 @@
 - No ADR.
 - Verdict PASS-WITH-NOTES: no answer from Marco is needed to proceed. The notes are G1 wording that this design reads in a stated way, for G5 and the product owner (see "Notes for G1 and G5").
 
+**G3 clarification (2026-12-13).** G3 is `docs/security/threat-models/417-transactions-page.md`. Marco decided T417-05 on 2026-12-13: "keep the account name out of the tab title, NFR-89 unchanged" (recorded in `docs/ai/pipeline/417.md`). This note is updated to match in five places:
+1. **D1, M417-02 (a).** `PageHeading`'s `subject` puts the account name in the h1 only, inside `<bdi>`. It never reaches `document.title`, which stays "Transactions – Decisya" ("Account not found – Decisya" for the not-found view). `documentTitle` keeps its one parameter.
+2. **D6 and D8, T417-02 and M417-01 (b).** One pure helper, `isolatedText` in `src/shared/isolated-text.ts`, serves every plain-text sink that cannot hold an element. It removes the bidi controls, then wraps the result in FSI…PDI. The move control's `<option>` labels are built with it.
+3. **D3 and D4, T417-10 and M417-03 (d).** A deletion, extension or undo answer whose id differs from the requested id fails the answer.
+4. **D5, S417-01.** `undoLabels` decides "same payee" on a normalised key.
+5. **Rules.** R-W26, R-W27, R-W30 and R-W31 change to match; R-W26 also forbids the title as a sink.
+
+The verdict is unchanged.
+
 ## C4 excerpt
 
 ```mermaid
@@ -56,7 +65,7 @@ flowchart LR
     models["pure: register-model, form-model, undo-model, undo-time, alert-view, messages"]
     clock["page-clock.ts: PageClock (the one browser clock)"]
     lapi["src/api/ledger.ts: + list/get/create/edit/delete/undo/extend"]
-    shared["src/shared/: calendar-date.ts, ProblemAlert.tsx, messages.ts"]
+    shared["src/shared/: calendar-date.ts, isolated-text.ts, ProblemAlert.tsx, messages.ts"]
     money["src/money/ (#342, unchanged)"]
     bffts["src/api/bff.ts apiFetch (X-XSRF-TOKEN on non-GET)"]
   end
@@ -87,7 +96,7 @@ The C4 container view is unchanged (browser, BFF, Api, migrator, database). This
 | Path | Kind | G4/G5 owner |
 | --- | --- | --- |
 | `src/Decisya.Web/src/transactions/**` (components, pure models, `messages.ts`, `alert-view.ts`, `page-clock.ts`, Vitest files) | new | frontend-dev |
-| `src/Decisya.Web/src/shared/calendar-date.ts`, `src/shared/ProblemAlert.tsx`, `src/shared/messages.ts` (moved from `src/accounts/`, plus `isBefore`) | moved / new | frontend-dev |
+| `src/Decisya.Web/src/shared/calendar-date.ts`, `src/shared/ProblemAlert.tsx`, `src/shared/messages.ts` (moved from `src/accounts/`, plus `isBefore`); `src/shared/isolated-text.ts` (new, G3 clarification 2026-12-13) | moved / new | frontend-dev |
 | `src/Decisya.Web/src/api/ledger.ts`, `ledger.test.ts`, `ledger-contract.test.ts` | changed | frontend-dev |
 | `src/Decisya.Web/src/routes.ts`, `src/App.tsx`, `src/PageHeading.tsx`, `src/accounts/AccountList.tsx` (link), `src/accounts/*` imports of the moved files, `src/styles.css`, `eslint.config.js`, `src/static-rules.test.ts`, `src/audited-pages.test.ts`, `src/accounts/accounts-boundary.test.ts` | changed | frontend-dev |
 | `src/Decisya.Web/e2e/transactions.spec.ts`, `e2e/transactions-journey.spec.ts`, `e2e/transactions-journey.ts`, `e2e/transaction-stubs.ts`, `src/transactions-journey.test.ts` (new); `e2e/audited-pages.ts`, `e2e/axe.spec.ts`, `e2e/support.ts`, `e2e/accounts.spec.ts` (tab order with the new link), `playwright.config.ts` (two dependent projects) | new / changed | frontend-dev (test-engineer has no lane in `src/Decisya.Web/**`, the #26 D7 gap; at G5 it maps the tests and sends any change back through frontend-dev) |
@@ -115,10 +124,10 @@ The C4 container view is unchanged (browser, BFF, Api, migrator, database). This
   - `TransactionsRoute` reads `useParams().accountId`. An id that is not a lower-case canonical UUID renders the page's not-found view with **no request**.
   - Otherwise it renders `<TransactionsPage key={accountId} accountId={accountId} onForbidden={onForbidden} />`. The `key` makes a navigation to another account's page (for example the "moved to" link) a fresh mount: new state, h1 focus, timers cleared.
   - The `/transactions` placeholder route (EP-07's space-wide list) stays as it is (see Note M-3).
-- **`PageHeading` gains an optional `subject?: string | null`:**
+- **`PageHeading` gains an optional `subject?: string | null`, used in the h1 only (G3 clarification 2026-12-13, T417-05, M417-02 (a)):**
   - With a subject the h1 reads `{heading}: <bdi>{subject}</bdi>`, for example "Transactions: Everyday".
-  - `document.title` comes from `documentTitle(heading, subject)`, which gives `Transactions: ⁨Everyday⁩ – Decisya`. FSI/PDI isolate the name in the title as `<bdi>` does in the h1.
-  - The focus effect keeps today's dependencies (`heading`, `focusOnMount`, navigation type). The title is set in a separate effect on `[heading, subject]`. A subject that arrives or changes (the account loads, another person renames it) therefore never moves focus.
+  - `document.title` stays `documentTitle(heading)`: "Transactions – Decisya" on the transactions page and "Account not found – Decisya" on its not-found view. The account name never enters the title, so NFR-89 applies unchanged. `documentTitle` keeps its single parameter.
+  - The focus effect keeps today's dependencies (`heading`, `focusOnMount`, navigation type), and the subject is not among them. A subject that arrives or changes (the account loads, another person renames it) therefore never moves focus and never changes the title.
   - Existing pages pass no subject and behave exactly as today.
 - **Account list (#342 screen):** each `AccountItem` gains, right after the balance line, a react-router `<Link to={transactionsPathOf(account.id)}>`.
   - Its visible text is "Transactions", with a visually hidden ` of <bdi>{account.name}</bdi>`, so no two rows have the same accessible name (Story 1).
@@ -216,7 +225,8 @@ export function undoTransactionDelete(transactionId: string, deps?: LedgerDeps):
 export function extendTransactionUndo(transactionId: string, deps?: LedgerDeps): Promise<ExtendResult>;
 export function parseTransaction(body: unknown): Transaction | null;
 export function parseTransactionPage(body: unknown, accountId: string, pageSize: TransactionPageSize): TransactionPage | null;
-export function parseDeletion(body: unknown): Deletion | null;
+/** G3 clarification 2026-12-13 (T417-10, M417-03 (d)): null unless transactionId equals requestedId. */
+export function parseDeletion(body: unknown, requestedId: string): Deletion | null;
 ```
 
 **Rules** (the #342 D3 rules apply: fixed paths, `apiFetch`, explicit JSON content type, 15 s timeout, read as `unknown`, fail closed, no module state, problem bodies read for `code` only):
@@ -238,6 +248,10 @@ export function parseDeletion(body: unknown): Deletion | null;
   - `payee` is a string. `note` is a string or `null`. `version` matches `^[1-9][0-9]{0,15}$`. `createdBy` and `lastEditedBy` must be present and are dropped.
   - `pageSize` equals the requested size. `nextCursor` is `null` or matches the cursor pattern.
   - `undoRemainingMilliseconds` and `extensionsLeft` are non-negative safe integers. `undoUntil` is a string and is dropped.
+  - **The answer must be about the transaction that was asked for** (G3 clarification 2026-12-13, T417-10, M417-03 (d)):
+    - `deleteTransaction(id)` and `extendTransactionUndo(id)` call `parseDeletion(body, id)`, which fails when `transactionId !== id`;
+    - `undoTransactionDelete(id)` fails when the restored transaction's `id !== id`;
+    - each mismatch gives `failed`, so no undo entry opens, an existing entry's deadline is not re-based, and the restore is not reported.
   - Any failure fails the whole answer.
 - **Status mapping:**
 
@@ -271,6 +285,7 @@ export function parseDeletion(body: unknown): Deletion | null;
 - `undoUntil` is a server wall-clock instant. Comparing it with the browser's wall clock needs the two clocks to agree; they do not (skew, time zone, a clock the person moved). `undoRemainingMilliseconds` is relative to the server's own `now` of the same request (#413 R-W17 in the DTO), so it needs no agreement.
 - **Local deadline = the page-clock instant at which the request was sent + `undoRemainingMilliseconds`.** The send instant comes before the server's `now`, so the local deadline is never later than the server's: the screen ends a window up to one round trip early, never late. The server still decides: an undo that the screen still offers but the server refuses with 410 shows the fixed "too late" message.
 - Each extension response re-bases the deadline the same way (its own send instant + its `undoRemainingMilliseconds`). The page never adds 60 s itself.
+- **The entry is the one that was asked about** (G3 clarification 2026-12-13, T417-10). An entry is created only from a delete answer whose `transactionId` equals the id bound in the delete dialog. It is re-based only from an extension answer for its own id, and ended as restored only from an undo answer for its own id. D3's parsers enforce this, so a mismatched answer reaches the reducer as `failed`.
 
 **`src/transactions/page-clock.ts`, the one browser clock of the page (named exception to R-W17):**
 
@@ -362,7 +377,7 @@ export function undoLabels(entries: readonly PendingUndo[]): ReadonlyMap<string,
   - "N extensions left", or the limit sentence;
   - the "Undo" and "Add time" buttons.
 - **Names (Q9, Story 5):** `undoLabels` gives each entry the shortest distinguishing label:
-  - the payee alone when no other pending entry has the same payee text;
+  - the payee alone when no other pending entry has the same payee. **"Same" is decided on a normalised key** (G3 clarification 2026-12-13, S417-01, T417-04): NFC, then the default-ignorable code points removed (U+00AD, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2069, U+FEFF), then lower-cased. So "ACME" and "ACME" + U+200B count as the same payee. The label still shows the payee exactly as typed; the key is used only for this decision;
   - otherwise payee, date and amount;
   - and when those are all equal, "first of two", "second of two" by deletion order.
   
@@ -397,6 +412,9 @@ src/Decisya.Web/src/
   shared/                      moved out of accounts/ (both screens use them; no copies)
     calendar-date.ts           isValidCalendarDate (moved, unchanged) + isBefore(a, b); the R-W1 exception moves with it
     ProblemAlert.tsx           moved unchanged
+    isolated-text.ts           isolatedText(text): the one helper for plain-text sinks (G3 clarification 2026-12-13,
+                               T417-02, M417-01 (b)): removes U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to
+                               U+2069, then wraps the result in U+2068 … U+2069; pure, imports nothing
     messages.ts                SIGN_IN_LABEL, SESSION_ENDED, TOO_MANY_REQUESTS re-used by both screens
   transactions/
     TransactionsRoute.tsx      reads :accountId, canonical-UUID check, keys the page by id
@@ -497,6 +515,7 @@ Every text is a constant or a builder in `src/transactions/messages.ts`, in Engl
 - **Field errors** are text next to the field, tied by `aria-describedby`, with `aria-invalid="true"`. Focus goes to the first invalid field and nothing is sent. **Double submit:** an in-flight ref plus `aria-disabled="true"` (#342 D6).
 - **Move in the edit dialog** (Story 3):
   - An "Account" `<select>` lists the current account first ("Everyday (EUR), current") and then the space's other accounts, each as "{name} ({CODE})" from the loaded account list.
+  - An `<option>` label is plain text and cannot hold `<bdi>`. **Each label is built as `` `${isolatedText(account.name)} (${account.currency})` ``, with ", current" for the current account** (G3 clarification 2026-12-13, T417-02, M417-01 (b)). The `<option>` `value` is the account id. No other plain-text sink of member text exists on the page: the title holds no name (D1), and accessible names use visually hidden `<bdi>` text, never `aria-label` or `title`.
   - When the selection changes to an account with another currency, a sentence appears in a polite live region inside the dialog, before Save: "This account uses JPY. The amount is not converted: 45.50 EUR becomes 45.50 JPY." It uses the typed text, never a converted value.
   - The amount label changes to "Amount in JPY", and the amount is checked again at once against the new exponent.
   - The request carries the destination id and `{ amountMinor, currency: 'JPY' }` of the typed text.
@@ -544,9 +563,9 @@ Every text is a constant or a builder in `src/transactions/messages.ts`, in Engl
 | --- | --- | --- |
 | Web address `/accounts/{accountId}/transactions` | users, the account list, #394, EP-07 links later | Public and stable from this release; the BFF must never reserve it |
 | `src/api/ledger.ts` transaction functions, result unions, `Wire*` types, key lists | #394, EP-05, EP-06, EP-07, EP-21 screens | Changes with `ledger.json` only, through the lock and the drift test (#342 D7) |
-| `src/shared/` (`isValidCalendarDate`, `isBefore`, `ProblemAlert`, shared messages) | accounts, transactions, later screens | Additive changes only |
+| `src/shared/` (`isValidCalendarDate`, `isBefore`, `isolatedText`, `ProblemAlert`, shared messages) | accounts, transactions, later screens | Additive changes only; `isolatedText` is the one way member text enters a plain-text sink (T417-02) |
 | `TransactionsPage` props (`accountId`, `onForbidden`, `clock?`) and its dialog slot | #394 (set-balance dialog per account on this page) | Additive props only |
-| `PageHeading` `subject` prop, `documentTitle(heading, subject?)`, `RouteDef.navigation` | every page | Optional and additive; existing pages unchanged |
+| `PageHeading` `subject` prop (h1 only; never the title, G3 clarification 2026-12-13), `RouteDef.navigation` | every page | Optional and additive; existing pages unchanged; `documentTitle` unchanged |
 | Screen texts "60 seconds" and "1 minute" | users | Mirror #413 `TransactionLimits.UndoWindow` (60 s, pinned by R-413-15). Changing that window needs these texts changed in the same PR |
 
 Everything else in `src/transactions/` is internal to the screen.
@@ -559,7 +578,7 @@ Everything else in `src/transactions/` is internal to the screen.
 
 ## Decisions
 
-- **D1** Route `/accounts/:accountId/transactions`, gated by the existing key; `RouteDef.navigation`; the page keyed by account id; a `PageHeading` subject that never moves focus; a per-row link on the account list. **No ADR:** extends #342 D2 and ADR-0008 amendment 1 as written.
+- **D1** Route `/accounts/:accountId/transactions`, gated by the existing key; `RouteDef.navigation`; the page keyed by account id; a `PageHeading` subject in the h1 only, never in the title (T417-05, Marco 2026-12-13), which never moves focus; a per-row link on the account list. **No ADR:** extends #342 D2 and ADR-0008 amendment 1 as written.
 - **D2** Account list and register read in parallel; every balance from the register; History derived from `AccountDto.openingDate` with the server's own rule, so no API field is needed; actor members and `undoUntil` dropped at parse. **No ADR.**
 - **D3** Seven hand-kept client functions with runtime parsers and the #342 D3 rules; `Decisya-Confirm` set in one place. **No ADR:** the repository's client pattern.
 - **D4** Countdown from `undoRemainingMilliseconds` counted on one page clock (monotonic, caught up by the wall clock, never backwards) from the request's send instant; `undoUntil` never used; a pure reducer; one event-scheduled timeout; warnings re-armed per deadline; nothing outlives the page. **No ADR:** R-W17's intent (the server decides time) is kept. The only browser clock reading is confined to one file, for the countdown and for Marco's Q11 prefill.
@@ -576,15 +595,15 @@ No new .NET type, so no NetArchTest rule. The boundaries this issue adds are in 
 
 | # | Rule | Scope | Test |
 | --- | --- | --- | --- |
-| R-W23 | **No floating point and no browser clock in the screen** (R-W1 and R-W17 extended):<ul><li>the ESLint R-W1/R-W17 block adds `src/transactions/**/*.{ts,tsx}` and `src/shared/**/*.{ts,tsx}` (non-test);</li><li>`src/shared/calendar-date.ts` keeps its R-W1 exception (the path moves);</li><li>`src/transactions/undo-time.ts` is exempt from the arithmetic, `Math` and `Number` entries only;</li><li>`src/transactions/page-clock.ts` is exempt from the `Date` entry only.</li></ul>Vitest belt:<ul><li>no `Date`, `Temporal`, `getTime`, `toISOString` and no `performance` outside `page-clock.ts`;</li><li>no `/`, `%`, `Math.` or `parseFloat` outside `undo-time.ts` and `calendar-date.ts`;</li><li>each exception file imports nothing;</li><li>`undo-time.ts` is imported only by `undo-model.ts` and `UndoPanel.tsx`; `page-clock.ts` only by `TransactionsPage.tsx`; `calendar-date.ts` only by the two `form-model.ts` files and `register-model.ts`;</li><li>`eslint.config.js` still names the globs and exceptions.</li></ul> | `eslint.config.js`, `src/transactions/transactions-boundary.test.ts` | Vitest + lint |
+| R-W23 | **No floating point and no browser clock in the screen** (R-W1 and R-W17 extended):<ul><li>the ESLint R-W1/R-W17 block adds `src/transactions/**/*.{ts,tsx}` and `src/shared/**/*.{ts,tsx}` (non-test);</li><li>`src/shared/calendar-date.ts` keeps its R-W1 exception (the path moves);</li><li>`src/transactions/undo-time.ts` is exempt from the arithmetic, `Math` and `Number` entries only;</li><li>`src/transactions/page-clock.ts` is exempt from the `Date` entry only.</li></ul>Vitest belt:<ul><li>no `Date`, `Temporal`, `getTime`, `toISOString` and no `performance` outside `page-clock.ts`;</li><li>no `/`, `%`, `Math.` or `parseFloat` outside `undo-time.ts` and `calendar-date.ts`;</li><li>each exception file imports nothing;</li><li>`undo-time.ts` is imported only by `undo-model.ts` and `UndoPanel.tsx`; `page-clock.ts` only by `TransactionsPage.tsx`; `calendar-date.ts` only by the two `form-model.ts` files and `register-model.ts`;</li><li>`src/shared/isolated-text.ts` imports nothing (G3 clarification 2026-12-13);</li><li>`eslint.config.js` still names the globs and exceptions.</li></ul> | `eslint.config.js`, `src/transactions/transactions-boundary.test.ts` | Vitest + lint |
 | R-W24 | **Import boundaries:**<ul><li>`src/transactions/**` imports only `react`, `react-router`, `../api/ledger`, `../api/bff` (constants, `loginUrl`), `../money/*`, `../shared/*`, `../PageHeading`, `../routes` and its own files;</li><li>never `../accounts/**`, `../session`, `../legal/**` or `../api/capabilities`;</li><li>only `App.tsx` imports `src/transactions/`;</li><li>`src/accounts/**` gains only `../shared/*` and `../routes` (for `transactionsPathOf`) in its allowed list;</li><li>`fetch(` stays under `src/api/**`.</li></ul> | `src/transactions/transactions-boundary.test.ts`, `src/accounts/accounts-boundary.test.ts` (R-W10 updated) | Vitest |
 | R-W25 | **No limit and no undo instant in the screen** (Q4, D4):<ul><li>in non-test `src/transactions/**`, no numeric literal other than `0` and `1` on a line that mentions `extension` or `limit` (case-insensitive);</li><li>`undoUntil` appears in `src/` only in `src/api/ledger.ts` (key list and parser);</li><li>the only numeric time constants in the folder are `WARNING_LEAD_MS` and the ms-per-second factor in `undo-time.ts`, and the "60 seconds" text in `messages.ts`.</li></ul> | `src/transactions/transactions-boundary.test.ts` | Vitest |
-| R-W26 | **Text stays text and nothing stays on the device** (Story 6, Q6, S413-08):<ul><li>no `createPortal`, `document.body`, `document.getElementById`, `insertAdjacentHTML`, `outerHTML`, `document.write`, `indexedDB`, `caches.`, `document.cookie`, `window.name`, `history.pushState`, `history.replaceState`, `beforeunload`, `useBlocker`, `setInterval` or `console.` in `src/transactions/**`;</li><li>`setTimeout` only in `UndoPanel.tsx`;</li><li>every `payee`, `note`, `subject.payee` and account `name` rendered in JSX sits inside `<bdi>` (pattern count per file, the S393-02 shape);</li><li>every `<input>` and `<textarea>` has `autoComplete="off"`;</li><li>no `type="number"` and no `type="date"`.</li></ul> | `src/transactions/transactions-boundary.test.ts`; S-c in `src/static-rules.test.ts` unchanged | Vitest |
-| R-W27 | **Client and parsers** (R-W9 extended):<ul><li>each parser refuses each malformed member (non-UUID, foreign `accountId`, zero or fractional amount, mixed currencies, bad `version`, bad cursor, wrong `pageSize` echo, negative remaining or extensions, a missing actor member) and ignores unknown members;</li><li>the parsed model holds no `createdBy`, `lastEditedBy` or `undoUntil`;</li><li>every row of the D3 status table maps, plus a thrown fetch and a timeout;</li><li>`DELETE` carries exactly `Decisya-Confirm: delete` and no body;</li><li>POST and PUT carry `Content-Type: application/json`;</li><li>`note` is `null` when blank;</li><li>a non-UUID id or a bad cursor sends nothing;</li><li>the literal `Decisya-Confirm` appears once in `ledger.ts`.</li></ul> | `src/api/ledger.test.ts` | Vitest |
+| R-W26 | **Text stays text and nothing stays on the device** (Story 6, Q6, S413-08):<ul><li>no `createPortal`, `document.body`, `document.getElementById`, `insertAdjacentHTML`, `outerHTML`, `document.write`, `indexedDB`, `caches.`, `document.cookie`, `window.name`, `history.pushState`, `history.replaceState`, `beforeunload`, `useBlocker`, `setInterval` or `console.` in `src/transactions/**`;</li><li>`setTimeout` only in `UndoPanel.tsx`;</li><li>every `payee`, `note`, `subject.payee` and account `name` rendered in JSX sits inside `<bdi>` (pattern count per file, the S393-02 shape);</li><li>every `<input>` and `<textarea>` has `autoComplete="off"`;</li><li>no `type="number"` and no `type="date"`;</li><li>**G3 clarification 2026-12-13 (T417-05, M417-01 (a), M417-02 (a)):** `document.title` is never set in `src/transactions/**`; in `src/PageHeading.tsx`, `subject` never appears in the `document.title` assignment, and `documentTitle` in `routes.ts` keeps one parameter; no `title=` or `aria-label=` with an expression in `src/transactions/**`;</li><li>**(T417-02, M417-01 (b)):** every `<option>` built from an account name in `src/transactions/**` calls `isolatedText(`. `isolatedText` is defined only in `src/shared/isolated-text.ts`, and its Vitest case asserts that a name holding `U+2069 U+202E` gives exactly one FSI and one PDI, at the ends.</li></ul> | `src/transactions/transactions-boundary.test.ts`; S-c in `src/static-rules.test.ts` unchanged | Vitest |
+| R-W27 | **Client and parsers** (R-W9 extended):<ul><li>each parser refuses each malformed member (non-UUID, foreign `accountId`, zero or fractional amount, mixed currencies, bad `version`, bad cursor, wrong `pageSize` echo, negative remaining or extensions, a missing actor member) and ignores unknown members;</li><li>the parsed model holds no `createdBy`, `lastEditedBy` or `undoUntil`;</li><li>every row of the D3 status table maps, plus a thrown fetch and a timeout;</li><li>`DELETE` carries exactly `Decisya-Confirm: delete` and no body;</li><li>POST and PUT carry `Content-Type: application/json`;</li><li>`note` is `null` when blank;</li><li>a non-UUID id or a bad cursor sends nothing;</li><li>the literal `Decisya-Confirm` appears once in `ledger.ts`;</li><li>**G3 clarification 2026-12-13 (T417-10, M417-03 (d)):** a delete or extension answer whose `transactionId` differs from the requested id, and an undo answer whose restored `id` differs, each give `failed`.</li></ul> | `src/api/ledger.test.ts` | Vitest |
 | R-W28 | **Contract drift** (R-W7 extended): the key lists and `required` lists of `TransactionDto`, `TransactionListItemDto`, `TransactionPageDto`, `TransactionDeletionDto`, `CreateTransactionRequest` and `EditTransactionRequest` equal the client's; the register's `pageSize` enum equals `TRANSACTION_PAGE_SIZES` and its default equals 50; the cursor pattern and `maxLength` equal the client's; the delete's `Decisya-Confirm` enum is `["delete"]`; the code enum contains every value of `TRANSACTION_CODES`; the seven operations exist with the statuses D3 handles (410 on undo and extension); the lock hash is unchanged | `src/api/ledger-contract.test.ts` | Vitest |
 | R-W29 | **Audited pages:**<ul><li>the completeness test matches each route by pattern (`matchPath(route.path, page.path)` from `react-router`), so a parameterised route needs a concrete audited row;</li><li>`TRANSACTIONS_STATES` holds exactly the eleven states of D10, each audited once;</li><li>the navigation still lists exactly the routes with `navigation: true`.</li></ul> | `src/audited-pages.test.ts`, `e2e/audited-pages.ts` | Vitest |
-| R-W30 | **Undo model** (NFR-102, Q4, Q9):<ul><li>a seeded table of times over `undoReducer`: one `warning` per generation at `deadline − 30 000`; none when one wake passes both points (only `expired`); `expired` exactly at `deadline` and never while `busy`; an extension re-bases from the send instant and re-arms; three extensions give four warnings; `extensionsLeft` comes only from responses;</li><li>`nextWakeAt` returns the earliest of second change, warning and deadline;</li><li>`undoLabels` gives payee only, then payee, date and amount, then the ordinal, and never two equal labels;</li><li>`clockText` and `spokenDuration` edge values (60 000, 59 900, 30 000, 100, 0, 85 000);</li><li>the page clock never goes backwards and takes the wall step when it is larger (fake readings).</li></ul> | `src/transactions/undo-model.test.ts`, `undo-time.test.ts`, `page-clock.test.ts` | Vitest |
-| R-W31 | **Form and register models:**<ul><li>every field-error row of Story 2;</li><li>signs refused before parsing;</li><li>the JPY, EUR and KWD exponent table;</li><li>80/81 and 500/501 code points with astral characters;</li><li>a note with line breaks; a blank note gives `null`;</li><li>the currency read from the selected account;</li><li>`appendPage` drops repeated ids and reports a snapshot change on a different balance;</li><li>`isHistory` before, on and after the opening date, and with `null`;</li><li>`isBefore` cases.</li></ul> | `src/transactions/form-model.test.ts`, `register-model.test.ts`, `src/shared/calendar-date.test.ts` (moved) | Vitest |
+| R-W30 | **Undo model** (NFR-102, Q4, Q9):<ul><li>a seeded table of times over `undoReducer`: one `warning` per generation at `deadline − 30 000`; none when one wake passes both points (only `expired`); `expired` exactly at `deadline` and never while `busy`; an extension re-bases from the send instant and re-arms; three extensions give four warnings; `extensionsLeft` comes only from responses;</li><li>`nextWakeAt` returns the earliest of second change, warning and deadline;</li><li>`undoLabels` gives payee only, then payee, date and amount, then the ordinal, and never two equal labels;</li><li>**G3 clarification 2026-12-13 (S417-01, T417-04):** "ACME" and "ACME" + U+200B pending at once both get date and amount, and so do "ACME" and "acme" and an NFC/NFD pair. The shown payee stays as typed;</li><li>`clockText` and `spokenDuration` edge values (60 000, 59 900, 30 000, 100, 0, 85 000);</li><li>the page clock never goes backwards and takes the wall step when it is larger (fake readings).</li></ul> | `src/transactions/undo-model.test.ts`, `undo-time.test.ts`, `page-clock.test.ts` | Vitest |
+| R-W31 | **Form and register models:**<ul><li>every field-error row of Story 2;</li><li>signs refused before parsing;</li><li>the JPY, EUR and KWD exponent table;</li><li>80/81 and 500/501 code points with astral characters;</li><li>a note with line breaks; a blank note gives `null`;</li><li>the currency read from the selected account;</li><li>`appendPage` drops repeated ids and reports a snapshot change on a different balance;</li><li>`isHistory` before, on and after the opening date, and with `null`;</li><li>`isBefore` cases;</li><li>**G3 clarification 2026-12-13 (T417-02):** the `isolatedText` cases:<ul><li>a plain name gives FSI + name + PDI;</li><li>each listed bidi control is removed;</li><li>`U+2069 U+202E` inside a name leaves exactly one FSI and one PDI, at the ends;</li><li>an empty name gives FSI + PDI.</li></ul></li></ul> | `src/transactions/form-model.test.ts`, `register-model.test.ts`, `src/shared/calendar-date.test.ts` (moved), `src/shared/isolated-text.test.ts` (new) | Vitest |
 | R-W32 | **Messages:**<ul><li>each D7 row maps to its text;</li><li>no text holds a status number, `code`, `title`, `detail` or `traceId`;</li><li>the announcer texts are built from their arguments only;</li><li>"erased", "removed" and "permanently" appear in no text (#413 Q-3 C).</li></ul> | `src/transactions/alert-view.test.ts` | Vitest |
 | R-W33 | **Journey non-vacuity** (R-W16 shape): `chooseTransactionsPath(accounts, limit, requiresFull)` covers every branch; the exact `REQUIRED_FACTS` per path; `GITHUB_ACTIONS` still read only in `e2e/support.ts`; `playwright.config.ts` has the two dependent projects and the base projects ignore the journey file | `src/transactions-journey.test.ts` | Vitest |
 
@@ -629,6 +648,7 @@ No new .NET type, so no NetArchTest rule. The boundaries this issue adds are in 
 - **G-3 (Stories 4 and 5, 404 on undo or add time):** a 410 shows "It is too late to undo. The transaction stays deleted." A 404 shows "This deletion can no longer be undone here." and reloads the list. A 404 can also mean another member already undid it, so "stays deleted" could be false (#413: 404 for undone, purged or never deleted).
 - **G-4 (Story 5, limit text):** "The undo ends at <time>" is rendered as "The undo ends when the countdown reaches 0:00." next to the live countdown. A clock time would need the server's `undoUntil` against the browser's wall clock and time zone, which D4 rules out.
 - **G-5 (Story 3, account control):** "lists only the other accounts" is read as "only accounts of my space": the current account is listed first, selected, so the "move to the same account" scenario can be performed.
+- **G-7 (Story 1, title; G3 clarification 2026-12-13):** "the document title names the page and the account" is narrowed to "the document title names the page" (T417-05, Marco). G5 asserts the title "Transactions – Decisya", and that the canary account name is absent from it (M417-05 (c)).
 - **G-6 (Story 2, focus after add):** the "status message" option is taken. "Transaction added: {label}." is announced and focus returns to the date field for the next entry; the new line may lie beyond the first page.
 
 ## Notes for Marco (no answer needed to proceed; my recommendation and its risks)
@@ -655,9 +675,9 @@ No new .NET type, so no NetArchTest rule. The boundaries this issue adds are in 
   - the cursor is sent back exactly as received, after a pattern check.
 - **Address and title:**
   - the address carries the account id: an opaque v7 UUID, and a v7 UUID holds its creation time;
-  - the **document title carries the account name** (G1 Story 1), which differs from #342 D2 for `/accounts`. A title reaches browser history and tab lists on the device. Rate whether the name in the title is acceptable;
-  - payee, note and amount never appear in the address or the title.
-- **Rendering (S413-08, T413-20):** React text nodes only; `<bdi>` around payee, note and account names; FSI/PDI in the title; `white-space: pre-line` for notes; R-W26. Bidi or zero-width characters in a payee remain possible (stored as typed); refusing them is S413-08's optional later decision.
+  - **G3 clarification (2026-12-13), decided:** the document title stays "Transactions – Decisya" and holds no account name (T417-05, M417-02 (a), Marco: "keep the account name out of the tab title, NFR-89 unchanged"). The name appears in the h1 only;
+  - payee, note, amount and account name never appear in the address or the title.
+- **Rendering (S413-08, T413-20):** React text nodes only; `<bdi>` around payee, note and account names; `isolatedText` for the move control's `<option>` labels, the one plain-text sink (T417-02); `white-space: pre-line` for notes; R-W26. Bidi or zero-width characters in a payee remain possible (stored as typed); refusing them is S413-08's optional later decision.
 - **Live regions:** payee, date and amount are spoken to the person's own screen reader; nothing is logged or sent.
 - **Device:** no storage, IndexedDB, cookie, `window.name` or history state; the pending undo offer is memory-only and lost on reload (Q6); M342-03 bfcache clearing applies (the page unmounts on `pagehide`).
 - **Clock:** one browser clock reading, in one file. A manipulated browser clock can only shorten the on-screen offer; the server's 410 decides the rest.

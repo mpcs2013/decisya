@@ -56,7 +56,7 @@ Scenario: Open an account's page from the list  [Q1 A]
   Given I am signed in and my space holds an account "Everyday" in "EUR"
   When I activate the "Transactions" link of the "Everyday" row on the accounts page
   Then I am on the page of "Everyday" with one h1 naming the account
-  And the document title names the page and the account, and focus is on the h1
+  And the document title is "Transactions – Decisya" with no account name (T417-05, NFR-89 unchanged), the account name appears in the h1 only, and focus is on the h1
   And a link back to the accounts page is reachable by keyboard
   And the link's accessible name contains the account name, so that two rows never have the same name
 
@@ -592,6 +592,7 @@ No question is open. Marco accepted all eleven recommendations, with these clari
 | Q9 | A: several pending deletions, each with its own countdown, Undo and Add time; labels and announcements distinguishable by date or amount when payees repeat | Story 4 |
 | Q10 | A: after a write reload from the first page, keeping the chosen page size | Story 1 |
 | Q11 | A: local date prefilled, editable; a one-day difference from the server's UTC date near midnight is accepted | Assumption A2 |
+| T417-05 (G3), Marco 2026-12-13 | The account name stays out of the tab title: the document title is "Transactions – Decisya" for every account; the name appears in the page heading (h1) only; NFR-89 applies unchanged (0 account names in the title). Also holds in the not-found and denial states | Story 1 |
 
 ## Record of the questions and options (answered; kept for the trail)
 
