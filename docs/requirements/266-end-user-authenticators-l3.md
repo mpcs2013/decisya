@@ -170,6 +170,8 @@ None open. All decided by Marco on 2026-11-03.
 
 **Q2. Admins: decided, yes (Marco, 2026-11-03).** A hard move to device-bound, attested authenticators before the first non-synthetic tenant, with TOTP removed and two keys per admin.
 
+*Note (2026-12-12, #414):* while Ostium's X-6 is open, "attested" in Q2 and in the scenario "Admins and attestation follow the decision" reads "enrolled under witness at the workstation" (ADR-0025 amendment 2, Accepted 2026-12-12; decision Marco 2026-12-12, D-024). The move itself is unchanged: two keys per admin, TOTP removed, before the first non-synthetic tenant.
+
 **Q3. Recovery: decided, yes, qualified (Marco, 2026-11-03).** A second authenticator is required at enrolment. Total loss goes to a support procedure with identity checks, kept as small as safely possible. Re-enrolment restores the user's original authentication level. No recovery codes.
 
 **Q3a. Recovery by email control (G3 finding T266-02, High): decided (Marco, 2026-11-03).** Marco accepts the named residual **R-RECOVERY**: whoever controls the registered email can take over the account after the hold. Bounded by: a hold of at least 7 days, or 14 days for an account that ever held a device-bound key, applied to recovery by email and to every support case that resets, adds or replaces a credential, deletes the account, or performs a sensitive operation (G6-266-01); an in-app notice at the next sign-in that offers a stop, with every stopped case going to operator review and none completing without it; support-route deletion restorable for a grace period at least as long as the hold; email and name changeable only at `device-bound` or through support, on every path; SMTP as a prerequisite of the first non-synthetic sign-up. Targets in NFR-69.
