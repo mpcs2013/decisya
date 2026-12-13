@@ -23,7 +23,7 @@ import {
 } from '../src/transactions/messages';
 import { TRANSACTIONS_MISSING_ACCOUNT_ID, TRANSACTIONS_STUB_ACCOUNT_ID } from './audited-pages';
 import { expect, test } from './fixtures';
-import { ID_TRAVEL, stubRole, type LedgerStub } from './ledger-stubs';
+import { ID_TRAVEL, account, stubRole, travel, type LedgerStub } from './ledger-stubs';
 import { signIn } from './support';
 import {
   CLOCK_START,
@@ -233,6 +233,40 @@ test.describe('add', () => {
     await addButton(page).click();
     await expect(errors.filter({ hasText: FIELD_AMOUNT_SIGNED })).toBeVisible();
     expect(transactions.posts).toHaveLength(0);
+  });
+
+  test('a second activation while the first request is pending sends no second request', async ({ page, baseURL }) => {
+    const { transactions } = await open(page, baseURL, [coffee()], {
+      prepare: (stub) => {
+        // The answer comes 700 ms after the request arrived, so the first request is still pending.
+        stub.postOutcome = async (body) => {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          const sent = body as { date: string; direction: 'income' | 'spending'; amount: { amountMinor: number; currency: string }; payee: string; note: string | null };
+          return {
+            status: 201,
+            body: transaction({
+              id: '00000000-0000-4000-8000-000000000290',
+              date: sent.date,
+              direction: sent.direction,
+              amount: { amountMinor: sent.amount.amountMinor, currency: sent.amount.currency },
+              payee: sent.payee,
+              note: sent.note,
+            }),
+          };
+        };
+      },
+    });
+    await dateField(page).fill('2026-12-10');
+    await page.getByLabel('Income', { exact: true }).check();
+    await page.getByLabel('Amount in EUR', { exact: true }).fill('10.00');
+    await page.getByLabel('Payee', { exact: true }).fill('Bakery');
+    await addButton(page).click();
+    await expect.poll(() => transactions.posts.length).toBe(1);
+    // The button keeps focus and stays in the order; the keyboard activates it twice more.
+    await addButton(page).press('Enter');
+    await addButton(page).press('Space');
+    await expect(page.locator('.status-message').filter({ hasText: 'Transaction added:' })).toBeVisible();
+    expect(transactions.posts).toHaveLength(1);
   });
 
   test('the date is prefilled with the local date of the page clock and stays editable', async ({ page, baseURL }) => {
@@ -614,6 +648,27 @@ test.describe('the gate and the refusals', () => {
     return seen;
   }
 
+  test('a signed-out visitor sees the sign-in prompt and no ledger request is sent', async ({ page }) => {
+    const seen = watchLedger(page);
+    const me = page.waitForResponse((response) => new URL(response.url()).pathname === '/bff/me');
+    await page.goto(transactionsPathFor(TRANSACTIONS_STUB_ACCOUNT_ID));
+    await me;
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', /^\/bff\/login\?returnUrl=/);
+    await expect(page.locator('li.transaction')).toHaveCount(0);
+    expect(seen).toEqual([]);
+  });
+
+  test('a member is offered the same controls as an owner', async ({ page, baseURL }) => {
+    await stubRole(page, 'member');
+    await open(page, baseURL, [coffee()]);
+    await expect(addButton(page)).toBeVisible();
+    await expect(addButton(page)).toBeEnabled();
+    await expect(editButton(page, LABEL_COFFEE)).toBeVisible();
+    await expect(editButton(page, LABEL_COFFEE)).toBeEnabled();
+    await expect(deleteLineButton(page, LABEL_COFFEE)).toBeVisible();
+    await expect(deleteLineButton(page, LABEL_COFFEE)).toBeEnabled();
+  });
+
   test('without the entitlement the page is the denial page, and no ledger request is sent', async ({ page, baseURL }) => {
     const seen = watchLedger(page);
     await stubTransactionsPage(page, [coffee()], { transactions: false });
@@ -685,6 +740,49 @@ test.describe('text is text, and the page reflows', () => {
     await deleteLine(page, { id: hostile.id, line: label, entry: payee });
     await expect(page.locator('.undo-panel b, .undo-panel img, .status-message b, .status-message img')).toHaveCount(0);
     await expect(undoEntry(page, hostile.id).locator('bdi').first()).toHaveText(payee);
+    await expect(page).toHaveTitle('Transactions – Decisya');
+    expect(dialogs).toEqual([]);
+  });
+
+  test('an account name with markup and bidi controls is text in the heading and isolated in the move control', async ({ page, baseURL }) => {
+    const dialogs: string[] = [];
+    page.on('dialog', (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
+    // U+2069 (pop isolate) and U+202E (right-to-left override) inside markup.
+    const pageName = '<i>Main</i>⁩‮<b>Home</b>';
+    const otherName = '<b>Trip</b>⁩‮<i>Away</i>';
+    await open(page, baseURL, [coffee()], {
+      prepare: (_transactions, accounts) => {
+        accounts.accounts = [
+          account({ id: TRANSACTIONS_STUB_ACCOUNT_ID, name: pageName, currencyLocked: true }),
+          { ...travel(), name: otherName },
+        ];
+      },
+    });
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText(`Transactions: ${pageName}`);
+    await expect(page.locator('h1 i, h1 b, main i, main b')).toHaveCount(0);
+
+    await editButton(page, LABEL_COFFEE).click();
+    const dialog = editDialog(page);
+    await expect(dialog).toBeVisible();
+    const labels = await dialog.getByLabel('Account', { exact: true }).locator('option').evaluateAll((options) =>
+      options.map((option) => option.textContent ?? ''),
+    );
+    // Each label: one isolate at the start, the name without its own controls, one pop at the end.
+    expect(labels).toEqual([
+      '⁨<i>Main</i><b>Home</b>⁩ (EUR), current',
+      '⁨<b>Trip</b><i>Away</i>⁩ (JPY)',
+    ]);
+    for (const label of labels) {
+      expect(label.split('⁨')).toHaveLength(2);
+      expect(label.split('⁩')).toHaveLength(2);
+      expect(label.startsWith('⁨')).toBe(true);
+      expect(label).not.toContain('‮');
+    }
+    await expect(page.locator('h1 i, h1 b, main i, main b, [role="dialog"] i, [role="dialog"] b')).toHaveCount(0);
     await expect(page).toHaveTitle('Transactions – Decisya');
     expect(dialogs).toEqual([]);
   });
