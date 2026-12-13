@@ -709,3 +709,271 @@ New row, added to `docs/requirements/nfr.md` with this gate: **NFR-102** (Usabil
 Category (EP-06), payee suggestions, rename and merge (EP-05), the space-wide list, filters and search (EP-07), "set a new balance" (#394), creator and last-editor display (EP-21#1, Marco Q2 B), transfers, currency conversion, recurring entries, import, splits, attachments, a pending-deletion list or a restored panel after a reload (Q6 C), changes to the API or its OpenAPI document, a turn-off or adjust control for the time limit (server side), printing and export.
 
 <!-- gate: G1 | verdict: PASS | issue: #417 -->
+
+## Traceability
+
+Gate G5, re-check 2026-12-13, on `4172dac` (branch `issue/417-transactions-page`; the second run was on `d87952f`). Inputs: this file, the architecture note, the G3 threat model (`docs/security/threat-models/417-transactions-page.md`), `docs/ai/pipeline/417.md` (G4 evidence), `docs/requirements/nfr.md` (NFR-102). The test-engineer has no `npm` command and ran no test; the results below are the ones the manifest records.
+
+### Status of the checks
+
+| Check | Result | Commit |
+| --- | --- | --- |
+| Typecheck, lint | 0 errors | `4172dac` |
+| Vitest | 1283 of 1283 passed | `4172dac` |
+| Firefox E2E (`firefox-ledger` after `firefox`) | 293 of 293 passed | `213028b`, which is before the four tests added in `d87952f` |
+| Chromium E2E | 293 of 293 passed on `86e091e`; in Marco's run on `d87952f` Chromium passed every project, including the four tests added there | `86e091e`, `d87952f` |
+| E2E of the two tests added in `4172dac` (G-1, G-2) and the four of `d87952f` | **E2E result pending (Marco's local run)**; the orchestrator records it in the manifest | n/a |
+
+The six new tests are in `src/Decisya.Web/e2e/transactions.spec.ts`. They are marked "(new, E2E result pending)" below.
+
+Note on the Firefox run of `d87952f` (not a test result): three tests crashed the browser ("Page crashed") and one sign-in timed out: the axe undo-with-time-left and undo-warning states, the hostile-account-name test and an accounts future-date test. The axe states had passed in Firefox on `213028b`. That Firefox run is void and is being repeated; the orchestrator records the repeat in the manifest.
+
+### Abbreviations
+
+E2E files are in `src/Decisya.Web/e2e/`. Vitest files are in `src/Decisya.Web/src/`.
+
+| Short | File |
+| --- | --- |
+| **T** | `e2e/transactions.spec.ts` (test names quoted) |
+| **J** | `e2e/transactions-journey.spec.ts`, test "transactions journey on the real stack" (facts of `e2e/transactions-journey.ts`, pinned by TJ) |
+| **AX** | `e2e/axe.spec.ts`, tests "axe: <name>" for the rows of `e2e/audited-pages.ts` (each state asserts itself before axe runs, `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`, no rule disabled) |
+| **AC** | `e2e/accounts.spec.ts` |
+| **LF** | `e2e/login-flow.spec.ts` |
+| **FM** | `transactions/form-model.test.ts` |
+| **RM** | `transactions/register-model.test.ts` |
+| **UM** | `transactions/undo-model.test.ts` |
+| **UT** | `transactions/undo-time.test.ts` |
+| **PC** | `transactions/page-clock.test.ts` |
+| **AV** | `transactions/alert-view.test.ts` |
+| **TB** | `transactions/transactions-boundary.test.ts` (rules R-W23 to R-W26, M417-03) |
+| **LT** | `api/ledger-transactions.test.ts` |
+| **IT** | `shared/isolated-text.test.ts` |
+| **AP** | `audited-pages.test.ts` |
+| **TJ** | `transactions-journey.test.ts` |
+| **AJ** | `accounts-journey.test.ts` |
+| **SR** | `static-rules.test.ts` |
+
+### The scenarios added in `d87952f` and `4172dac`: does each test prove its scenario?
+
+Re-check on `4172dac`: the two gap tests prove their scenarios. G-2: in "a second activation while the first request is pending ..." the stub holds the POST for 700 ms, the test waits for exactly one recorded POST, asserts `aria-disabled="true"` on Add while it is pending, presses Enter and Space, waits for "Transaction added:", asserts one POST, then asserts the attribute is gone. G-1: in "a second confirm while the first delete is pending sends no second request" the stub holds the DELETE for 700 ms, the test opens the dialog, confirms, waits for exactly one recorded delete, asserts `aria-disabled="true"` on Confirm, presses Enter and Space, asserts the dialog is still open and one delete, then waits for the Undo button, the closed dialog and still one delete. Neither is vacuous: the first request is provably in flight when the extra activations come.
+
+| Scenario | Test (new, E2E result pending) | What it proves | Remaining limit |
+| --- | --- | --- | --- |
+| Story 2, "Submitting twice does not add two" | T "a second activation while the first request is pending sends no second request" (describe "add") | The stub holds the answer for 700 ms. The test waits until the stub has recorded exactly one POST, then presses Enter and Space on the still-focused submit button, waits for the "Transaction added:" status and asserts that the stub holds exactly one POST. The first POST is provably in flight when the two activations come, so this is not vacuous. Proves "at most one request is sent while the first is pending". Since `4172dac` it also asserts `aria-disabled="true"` on Add while the POST is pending and the attribute gone after the status. | None (G-2 closed). |
+| Story 1, "A signed-out visitor is not shown the page" (M417-04 a) | T "a signed-out visitor sees the sign-in prompt and no ledger request is sent" (describe "the gate and the refusals") | The request listener is registered before `goto`. The test waits for the real `/bff/me` answer (a positive anchor), asserts the "Sign in" link to `/bff/login?returnUrl=`, zero `li.transaction`, and an empty list of `/api/ledger` requests. Proves the scenario as written. | None. |
+| Story 7, "The same controls for owner and member" | T "a member is offered the same controls as an owner" (describe "the gate and the refusals") | `stubRole(page, 'member')`, then Add, Edit and Delete of the line are visible and enabled. The owner side is the same assertions in the add, edit and delete tests, which run as owner (the default role). Proves no control is hidden from a member. | Undo and Add time are not asserted under the member role. They are one component with no role input (the page reads no role), so this is a note, not a gap. |
+| Story 1, M417-01 (c), T417-02 (hostile account name) | T "an account name with markup and bidi controls is text in the heading and isolated in the move control" (describe "text is text, and the page reflows") | Two account names hold markup and `U+2069 U+202E`. The h1 reads the exact literal text, and no `i` or `b` element exists in `h1`, `main` or the dialog. The edit dialog's account options equal the exact strings: one FSI at the start, the name with its own controls removed, one PDI at the end, no `U+202E`. The test asserts no browser dialog (no script ran) and the title "Transactions – Decisya". Proves the heading and the move control. | The delete dialog, the undo panel and the announcer do not carry an account name by design (G1 Story 4), so there is nothing to assert there. |
+
+Result: the four tests of `d87952f` and the two of `4172dac` prove their scenarios.
+
+### Story 1 to Story 9: every Gherkin scenario
+
+"Unit" = Vitest. "E2E" = Playwright, stubbed API answers, Firefox and Chromium unless said. "Real stack" = J, on Marco's stack and in CI.
+
+#### Story 1: open an account's transactions (AC-04-1, AC-04-4 read side)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 1.1 | Open an account's page from the list | T "the account list links to the page, which takes focus"; J (fact `row-link-opens-page`); AP "keeps the account transactions page out of the navigation, behind the same key as Accounts" |
+| 1.2 | Title has no account name, one h1 names the account | T "shows the account, the server balance, the lines and the History tag" (title, h1); TB "keeps the account name out of the document title (T417-05, M417-02 a)"; T "an account name with markup ..." (title) |
+| 1.3 | List newest first with the balance after each line, sign and words, no cross-currency sum | T "shows the account, the server balance, the lines and the History tag"; RM "amount text" (4 tests: sign as text, direction in words, negative running balance); AC "criterion 5: ... no combined value appears" for the account list |
+| 1.4 | The balance is the server's, never summed on the screen | RM "shows the register balance, never the balance of the account answer"; TB "holds no division, remainder, multiplication, Math or parseFloat outside undo-time.ts" (R-W23); T first test (balance from the register) |
+| 1.5 | Page sizes 10, 50, 100 | T "page sizes 10, 50 and 100: Show more appends, the size is kept after a write" (first request has size 50, cursor null; 10 chosen; the size is sent); LT "listTransactions" (path and size) |
+| 1.6 | Show more appends, cursor unchanged, focus, status, end of list | T "page sizes 10, 50 and 100 ..." (cursor `c10` sent as received, focus on the first new line, status `moreShown(2)` with the end text, control gone); RM "appends the next lines after the shown ones and takes the new cursor", "drops a line whose id is already shown", "reports a snapshot change ..."; LT "sends the cursor exactly as received" |
+| 1.7 | Page size control is 10, 50, 100 only, labelled | T "page sizes 10, 50 and 100 ..." (labelled "Lines per page"); LT "listTransactions" size cases |
+| 1.8 | An account with no transaction | AX "axe: transactions page, empty register" (state `transactions-empty` asserts itself); RM "combineLoad (D2)" "is ready with the page account, the whole list and the register as shown" |
+| 1.9 | Earlier-dated lines are History | T "shows the account, the server balance, the lines and the History tag" (tag and explanation on "Library", none on the others); RM "isHistory (D2, Q3)" (3 tests: before, on or after, no opening date) |
+| 1.10 | A deleted transaction is not in the list | T "the dialog asks first; Delete sends the confirm and antiforgery headers and no body" (line gone, balance without it); J (`delete-request-exact`, `final-delete-pending`) |
+| 1.11 | Fails closed and readable (403, 404, 429, 5xx, network, 400 `cursor_invalid`) | AV "the load view" (failed, forbidden, session ended, rate limited); RM "is not found when the register answers 404", "is not found when the id is missing from the account list", "fails closed on a cursor refusal of the first page", "reports the most telling failure when both reads fail"; T "a failed register read shows one fixed message and no list" (500, no server detail), "an account of another space is the same not-found view as one that does not exist" (404), "an id that is not a UUID is the not-found view ..."; AX "axe: transactions page, not found" |
+| 1.12 | Signed-out visitor | T "a signed-out visitor sees the sign-in prompt and no ledger request is sent" (new, E2E result pending) |
+
+#### Story 2: add a transaction (AC-04-1, AC-04-2)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 2.1 | Add a spending: exact request, antiforgery, list and balance, form cleared, status | T "sends the exact request with the antiforgery header and says what was added"; FM "converts a valid spending to unsigned minor units in the account currency"; LT "posts JSON with the explicit content type and the unsigned minor units"; J (`add-post-exact`, `add-listed`) |
+| 2.2 | The currency is the account's, not chosen | T "sends the exact request ..." (field "Amount in EUR"); TB "uses no number input, no date input, no inline style and no name-bearing attribute" (no currency control in the form source is proven by FM "refuses a currency the table does not hold" and the field list of the add form in T) |
+| 2.3 | The currency's own exponent (JPY, EUR, KWD) | LT "writes the exponent-specific amounts"; FM "validateAmount" exponent cases (`it.each`), "reads the currency at validation time ..."; T "a move to an account in another currency says so ..." (JPY 5 sent as 5 minor units) |
+| 2.4 | Income adds, spending subtracts | The server computes the balance (RM "shows the register balance, never the balance of the account answer"); T "sends the exact request ..." (direction `income` sent, line and balance from the answer); J (`add-listed`, balance read from the real register). The arithmetic itself is the API's (#413 tests) |
+| 2.5 | The amount takes no sign | FM "refuses the sign of "%s" before parsing" (8 inputs), "refuses a signed amount whatever the direction"; T "an empty form shows each error next to its field, focuses the first and sends nothing" (sign case) |
+| 2.6 | A form error is next to its field and sends nothing | T "an empty form shows each error next to its field, focuses the first and sends nothing"; FM "refuses a missing direction: there is no default", "reports every error and the first in field order", "points at the first invalid field after the valid ones", `validateAmount` (zero, empty, "12.5e3", too many decimals), `validateDate` (2026-02-30, empty), `validatePayee` (empty, spaces, 81), `validateNote` (501); FM "refuses an amount above the largest the API accepts"; AX "axe: transactions page, add form with errors" |
+| 2.7 | The limits are accepted | FM "accepts 80 code points and refuses 81", "accepts an empty note, 500 code points and a note with line breaks", "counts an astral character once"; FM "sends a blank note as null and keeps line breaks in a note exactly as typed" |
+| 2.8 | Payee is plain text, no suggestions, ACME and acme as typed | TB "gives every input and textarea autoComplete off"; FM "sends the payee exactly as typed and trims only the date"; UM "shows the payee exactly as typed, however it is compared" |
+| 2.9 | A refusal shows near the form, typed values stay, list unchanged | AV "the add form" (invalid, currency mismatch, balance out of range, not found, forbidden, failed, session ended, rate limited); T "a version conflict keeps the dialog, saves nothing and reloads the latest on request" (values stay on a refusal) |
+| 2.10 | Adding locks the account's currency | T "page, account list" fixtures hold `currencyLocked`; J (`add-listed`, then the accounts journey's `locked-by-transactions` fact, AC "an account that holds a transaction offers no correction or deletion, for the owner and the member"); AJ "pins the at-limit set when every account holds transactions (#417)" |
+| 2.11 | Submitting twice does not add two | T "a second activation while the first request is pending sends no second request" (new, E2E result pending): one request, and `aria-disabled="true"` while pending, gone after the status (G-2 closed in `4172dac`) |
+
+#### Story 3: edit and move (AC-04-3)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 3.1 | Edit opens with stored values; save sends version, account id, direction, amount, payee, note; list and balance change | T "an edit sends the version and the whole body, then returns focus to that line's Edit control"; LT "puts JSON to the transaction with the version exactly as received", "sends a blank note as null"; J (`edit-put-version`, `edit-listed`) |
+| 3.2 | Each field can change, direction too | T "an edit sends the version and the whole body ..." (whole body sent); LT "editTransaction" body tests; FM "validateTransaction". All fields go through one body, so one test covers the list |
+| 3.3 | Nothing changed: "Nothing was changed." | AV "the edit dialog" row `{ kind: 'unchanged' }` maps to `UNCHANGED`; LT "editTransaction" status table (409 `transaction_unchanged` parsed) |
+| 3.4 | Move to an account with the same currency; status with link; only other accounts listed | T "a move to an account in another currency says so, never converts, and links to the new page" (link to the new page, options); J (`move-put-200`, `move-listed`); T "an account name with markup ..." (option list) |
+| 3.5 | The change of currency is visible before saving, amount editable, no conversion | T "a move to an account in another currency says so, never converts, and links to the new page" (move sentence, "Amount in JPY", decimals refused, nothing sent, `5` sent as `{ 5, JPY }`); AV "builds the move sentence from the typed text, never a converted value"; LT "carries the destination account and its currency on a move, never a conversion"; J (`move-sentence`); AX "axe: transactions page, edit form with currency change" |
+| 3.6 | A move to the same account is no move | T "an account name with markup ..." (the current account is the first, labelled "current" in the control); AV `unchanged` row; the same-account case sends the unchanged body, which the API refuses as `transaction_unchanged` |
+| 3.7 | A concurrent change: message, reload control, values stay | T "a version conflict keeps the dialog, saves nothing and reloads the latest on request"; AV `{ kind: 'changed' }` to `CHANGED`; AX "axe: transactions page, edit form with the version conflict" |
+| 3.8 | Edit of a transaction that no longer exists | AV "the edit dialog" row `{ kind: 'not-found' }` to `GONE`; LT "editTransaction" status table (404) |
+| 3.9 | Members edit the owner's transactions | T "a member is offered the same controls as an owner" (new, E2E result pending); J (two users, fact `isolation`) |
+| 3.10 | Cancel and Escape send nothing and return focus | T "Escape closes the dialog, sends nothing and returns focus to the Edit control"; T "the dialog asks first ..." (delete dialog Escape) |
+
+#### Story 4: delete with confirmation and an undo with a countdown (AC-04-3)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 4.1 | The confirmation dialog names what is deleted, says 60 s and "only while this page stays open", focus on Cancel, Escape | T "the dialog asks first; Delete sends the confirm and antiforgery headers and no body"; TB "opens the dialogs as native modals, with focus on Cancel in the delete dialog and no autofocus"; AX "axe: transactions page, delete dialog open" |
+| 4.2 | Confirming deletes and starts the undo (headers, line gone, panel, status, focus on Undo) | T "the dialog asks first; Delete sends the confirm and antiforgery headers and no body" (`confirm: 'delete'`, `xsrf: true`, no body, focus on Undo); LT "sends DELETE with the confirm header and no body, no content type"; UM "opens a pending entry whose deadline is the send instant plus the remaining time", "announces the deletion once, with the server remaining time"; J (`delete-request-exact`, `undo-offer-shown`) |
+| 4.3 | The countdown is visible and not announced every second | T "starts at 1:00 from the server value, still offers Undo at 59.9 s and ends at 60 s"; UT `remainingSeconds`, `clockText`, `nextSecondBoundary` "changes the shown text exactly at the boundary and not before"; TB "keeps the per-second countdown outside the live regions"; T "ten extensions leave 0 ..." (announcement counts) |
+| 4.4 | Undo restores the transaction | T "Undo restores the line, puts focus on it and says so once"; LT "posts with no body and no content type to the undo path"; UM "removes a restored entry and announces it with the label it had"; J (`undo-restored`) |
+| 4.5 | At the end the transaction is gone, said once, focus to the heading | T "starts at 1:00 ..." (ends at 60 s); T "says 30 seconds before the deadline, once, in text and not by colour alone"; UM "ends exactly at the deadline and not a millisecond before", "ends an entry once: a second wake changes nothing"; AV "never says a transaction is erased or removed"; AX "axe: transactions page, undo window ended" |
+| 4.6 | The server's answer wins when the screen is early or late | T "a 410 on Undo ends the entry with a fixed text; a 404 on Add time says the deletion is gone"; UM "ended and restored" (`too-late`, `gone`); UM "never ends a busy entry on the local clock"; AV "the undo panel entry" |
+| 4.7 | The edge at the deadline (59.9 s and 60 s) | T "starts at 1:00 from the server value, still offers Undo at 59.9 s and ends at 60 s"; UM "ends exactly at the deadline and not a millisecond before" |
+| 4.8 | The delete is refused: message, line stays, no panel | AV "the delete dialog" (not confirmed, not found, changed, balance out of range, forbidden, failed, session ended, rate limited); LT "deleteTransaction" status tables. No E2E asserts that the line stays and no panel opens: note N-1 |
+| 4.9 | More than one pending undo, each with its own countdown and controls | T "several pending deletions each keep their own countdown, Undo and Add time, with labels that differ"; UM "keeps several entries, each with its own deadline and order", "gives each of several entries its own warning and end", "takes the earliest of several entries" |
+| 4.10 | Two pending deletions with the same payee are told apart; ordinal when all equal | T "several pending deletions ..." ("second of two"); UM "undoLabels (Q9)" (6 tests: payee alone, date and amount, ordinal, only two of three equal, never the same label, grows and shrinks); AV "names an entry by date and amount, then by ordinal, when the payee repeats"; S417-01 cases (see G3) |
+| 4.11 | Reload or leaving ends the offer, nothing says erased, nothing on the device | T "the offer is only in the open page: a reload shows no panel and keeps nothing on the device"; TB "R-W26: text stays text and nothing stays on the device" (`it.each(banned)` storage, cookie, `window.name`, history state, `beforeunload`); AV "never says a transaction is erased or removed" |
+| 4.12 | The same delete twice: one request while the first is pending | T "a second confirm while the first delete is pending sends no second request" (describe "delete, the undo countdown and the page clock"; new, E2E result pending): one delete, `aria-disabled="true"` on Confirm while pending, dialog open until the answer, then Undo shown and still one delete (G-1 closed in `4172dac`); AC "a double confirm sends one request and exposes the unavailable state" for the accounts page |
+
+#### Story 5: warning and extension (NFR-101, NFR-102, WCAG 2.2.1)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 5.1 | The warning comes 30 s before each deadline, once, text flag, Add time visible | T "says 30 seconds before the deadline, once, in text and not by colour alone"; UM "warns once at 30 seconds before the deadline and not before", "warns at once when the window is already inside the lead time"; UT "WARNING_LEAD_MS is the 30 seconds of Q4"; AV "keeps the thirty-second text in step with the lead time"; AX "axe: transactions page, undo warning" |
+| 5.2 | Add time is one button with a name that states the transaction and the minute | T "several pending deletions each keep their own countdown, Undo and Add time, with labels that differ" (accessible names); T "keyboard only: delete, undo and the focus that follows each step"; AV "builds the announcer texts from the label and the arguments only" |
+| 5.3 | Extending adds a minute, resets the warning, focus stays | T "three extensions give four warnings, and the last one says it cannot be extended"; UM "re-bases on the send instant of the extension request and raises the generation", "warns again 30 seconds before the new deadline (extend at 25 seconds left gives 85, next warning 55 later)"; LT "posts with no body and no content type to the extension path"; J (`extend-200`) |
+| 5.4 | A warning for every deadline of a window extended several times (exactly four) | T "three extensions give four warnings, and the last one says it cannot be extended" (four warnings counted); UM "gives exactly four warnings for a window extended three times" |
+| 5.5 | Ten extensions all succeed, last shows 0 left, count in text from `extensionsLeft` | T "ten extensions leave 0, the eleventh is blocked in the page and sends nothing"; UM "takes extensionsLeft only from the response" |
+| 5.6 | The limit is reached: text, final warning, Add time kept in the reading order, Undo works | T "ten extensions leave 0 ..." (`aria-disabled`, limit text), "three extensions give four warnings ..." (final warning); TB "keeps Add time in the tab order at the limit: aria-disabled, never disabled"; UM "says the offer cannot be extended when no extension is left"; AX "axe: transactions page, undo limit reached" |
+| 5.7 | The API refuses the extension (409 limit, 410, not found) | T "a server 409 on Add time ends the offer to extend and says so"; T "a 410 on Undo ends the entry with a fixed text; a 404 on Add time says the deletion is gone"; UM "records the limit: zero left, countdown unchanged, offered again"; AV extension rows (limit, expired, not found) |
+| 5.8 | Extensions never announce once per second | T "ten extensions leave 0 ..." and "three extensions give four warnings ..." (announcements counted by the MutationObserver); TB "keeps the per-second countdown outside the live regions"; UM "joins the events of one wake into one announcement" |
+| 5.9 | Everything runs under a controlled clock, zero axe violations in each state | T (`clock: true` in every timing test, Playwright page clock); AX undo states (time left, warning, limit, ended, dialog open); both browsers by the `firefox-ledger` and `chromium-ledger` projects (TJ "the Playwright config orders the journey ..."); PC `createClock.now` (7 tests); TB "keeps the browser clock in page-clock.ts alone, in the screen and the shared code" |
+| 5.10 | The limit comes from the server, not the page | TB "R-W25: no limit and no undo instant in the screen" ("has no numeric literal beyond 0 and 1 on a line that mentions an extension or the limit", "keeps undoUntil in the client alone"); UM "keeps the extension count the server gave, whatever it is" |
+
+Also proved for the clock (T417-09, M417-03 c): T "a sleeping tab: one late wake resolves every due event from the clock, and announces only the end"; T "a system clock moved forward while the timer clock paused ends the offer at the next wake"; PC "takes the wall step when the monotonic clock paused (system sleep)", "adds nothing when the wall clock is moved backwards", "adds nothing when both readings go backwards, and never decreases".
+
+#### Story 6: text is text (AC-04-2 display, S413-08, T413-20)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 6.1 | Text is shown as text in the list, dialog, panel, status | T "a payee and a note with markup and bidi controls are shown as text everywhere" (`<img onerror>`, `U+202E`, `<b>`; no element made, no browser dialog); T "an account name with markup ..." (new, E2E result pending); TB "wraps every payee, note and name rendered as JSX text in bdi" |
+| 6.2 | Line breaks are kept as line breaks of text | TB "R-W26" (no `innerHTML`; `pre-line` comes from the stylesheet, SR "R-W13: the stylesheet uses its custom properties"); FM "sends a blank note as null and keeps line breaks in a note exactly as typed" |
+| 6.3 | Payee and note are isolated with `bdi` | T "a payee and a note with markup and bidi controls ..." (`.transaction-payee bdi`, `.transaction-note bdi`); TB "wraps every payee, note and name rendered as JSX text in bdi"; AV "keeps the payee a member part, so the screen wraps it in bdi" |
+| 6.4 | A long payee or note does not break the layout (320 px) | T "the page, the dialogs and the undo panel need no horizontal scrolling at 320 CSS pixels" |
+| 6.5 | No raw HTML sink exists, a static rule fails the build | TB "R-W26: text stays text and nothing stays on the device" (`it.each(banned)`); SR "S-c: the SPA source holds no script-injection or storage construct" (`it.each(banned)`) |
+| 6.6 | Typed text is not in the address or storage | J (`storage-clean`: URL, title, cookies, localStorage, sessionStorage and IndexedDB hold no canary); T "the offer is only in the open page: a reload shows no panel and keeps nothing on the device"; TB R-W26 |
+
+#### Story 7: owners and members, one space, entitled (AC-04-4)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 7.1 | The same controls for owner and member | T "a member is offered the same controls as an owner" (new, E2E result pending); owner side in T "sends the exact request ...", "an edit sends the version ...", "the dialog asks first ..." |
+| 7.2 | Another space's account is not reachable | T "an account of another space is the same not-found view as one that does not exist"; T "an id that is not a UUID is the not-found view and sends no request, and the view does not echo it"; RM "is not found when the id is missing from the account list" |
+| 7.3 | Two spaces show only their own transactions (two-tenant) | J (`isolation`: the other user's page loads and answers, then the absence of the canaries is checked, M417-05 d); TJ "waits for the other user page to load before it checks an absence" |
+| 7.4 | The entitlement is missing: denial page, no request, no link | T "without the entitlement the page is the denial page, and no ledger request is sent"; AX "axe: transactions, denial page"; AP "keeps the account transactions page out of the navigation, behind the same key as Accounts"; AC "a user whose plan lacks the key sees the denial page and no ledger request is sent" (the account list shares the key, so its link cannot show) |
+| 7.5 | The entitlement or session ends while using the page | AV rows `forbidden` and `session-ended` for every action; T "a failed register read shows one fixed message and no list"; LT "hands onForbidden to the fetch, so a 403 reaches it" |
+| 7.6 | The page is in the route table and the audited pages | AP "the route table (R-W29)" (3 tests), "the audited list covers the transactions page in every state (#417, R-W29)" (4 tests: eleven states, the states of D10, each once, no other) |
+
+#### Story 8: every refusal is a plain message
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 8.1 | Fixed message per answer, no code, status, header, echo | AV "the add form", "the edit dialog", "the delete dialog", "the undo panel entry" (each row maps a result to its text, 400, currency mismatch, balance out of range, changed, unchanged, confirmation, extension limit, expired, not found, forbidden, rate limited, failed); AV "holds no status number, code, title, detail, trace id or header name"; T "a failed register read shows one fixed message and no list" (`SECRET DETAIL` not shown); LT status tables per call (`it.each`); TB R-W32 rules |
+| 8.2 | Typed values survive a refusal | T "a version conflict keeps the dialog, saves nothing and reloads the latest on request" (values stay until Reload) |
+| 8.3 | The message is tied to its field; action errors announce once | T "an empty form shows each error next to its field, focuses the first and sends nothing" (error beside the field, focus on the first); T "a server 409 on Add time ends the offer to extend and says so" (announced); AX "axe: transactions page, add form with errors" |
+
+#### Story 9: keyboard, screen reader, zero axe violations (NFR-04, NFR-40)
+
+| # | Scenario | Tests |
+| --- | --- | --- |
+| 9.1 | Every step by keyboard alone, every control named for its transaction | T "keyboard only: delete, undo and the focus that follows each step"; T "the controls name their line, so each is told apart"; T "Escape closes the dialog ..."; AC "the whole correction is done with the keyboard alone" (accounts side of the row link) |
+| 9.2 | Dialogs are modal, trap focus, close with Escape, return focus | T "Escape closes the dialog, sends nothing and returns focus to the Edit control"; T "the dialog asks first ..." (focus on Cancel, Escape, focus back on Delete); TB "opens the dialogs as native modals, with focus on Cancel in the delete dialog and no autofocus" |
+| 9.3 | The list reads date, payee, direction and amount, balance after, history and note | T "shows the account, the server balance, the lines and the History tag" (line text and order); AX list state. How a screen reader voices it: see manual item M-1 |
+| 9.4 | Zero axe violations in the eleven states, Firefox and Chromium | AX "axe: transactions page, empty register", "..., lines with history", "..., add form with errors", "..., edit form with currency change", "..., edit form with the version conflict", "..., delete dialog open", "..., undo time left", "..., undo warning", "..., undo limit reached", "..., undo window ended", "..., not found", and "axe: transactions, denial page"; AP "names eleven distinct states" and "audits the page in the state %s once" prove the list is complete |
+| 9.5 | Zoom and reflow, 320 px | T "the page, the dialogs and the undo panel need no horizontal scrolling at 320 CSS pixels". The 200 percent zoom of WCAG 1.4.4 is the same layout condition as 320 CSS px at a 1280 px window, which is what this test sets |
+| 9.6 | Targets of at least 24 by 24 px | AX (tag `wcag22aa` runs axe's `target-size` rule in every state, no rule disabled) |
+| 9.7 | Status messages are programmatic polite regions | TB "renders no dialog and no live region through a portal, and keeps both polite regions mounted"; T announcement tests (`DELETED`, `WARNING`, `EXPIRED`, `RESTORED`, extended text counted by the MutationObserver) |
+
+### EP-04 criteria of the intake
+
+| Criterion | Status | Tests |
+| --- | --- | --- |
+| EP-04#1 add (date, income or spending, amount in major units, payee, note, currency shown) | Automated; the **category part is deferred to EP-06** (no category field, #413 Q2 A) | Story 2 rows 2.1 to 2.3, 2.5 |
+| EP-04#2 field checks and display | Automated | Story 2 rows 2.6, 2.7; Story 6 |
+| EP-04#3 edit, move, delete with confirmation and undo | Automated | Stories 3, 4, 5 |
+| EP-04#4 own space, owner and member, entitlement | Automated | Story 7; J (`isolation`) |
+| EP-04#5 creator and last editor | **Deferred to EP-21#1** (Marco, Q2 B). `createdBy` and `lastEditedBy` stay on the wire; LT "builds a transaction with a bigint amount and drops the actor members" proves the page does not use them | none here |
+
+### Non-functional targets
+
+| NFR | Status | Tests |
+| --- | --- | --- |
+| NFR-04, NFR-40 (WCAG 2.2 AA, zero axe violations, no rule disabled, both browsers, audited-pages list) | Automated | AX (eleven states plus the denial page); AP (completeness); Story 9 rows |
+| NFR-101 (undo deadline, 60 s plus 60 s per extension; the WCAG 2.2.1 sentence: warning, at least 20 s, extendable at least ten times) | Automated | Story 5 rows 5.1 to 5.5; T "starts at 1:00 ..."; UM "advance: the warning (Q4)", "extended: the warning re-arms per deadline (Q4)"; J (`extend-200`, real stack) |
+| NFR-102 (the page warns before each undo deadline, including after each extension, never per tick, with Add time throughout; the limit from `extensionsLeft`) | Automated | T "says 30 seconds before the deadline, once ...", "three extensions give four warnings, and the last one says it cannot be extended", "ten extensions leave 0 ..."; UM "gives exactly four warnings for a window extended three times", "warns again 30 seconds before the new deadline ..."; TB R-W25 |
+| NFR-98 (balance consistency, the server's) | Automated (screen side: never computed in the browser) | RM "shows the register balance, never the balance of the account answer"; TB R-W23; T "shows the account, the server balance ..." |
+| NFR-99, NFR-94, NFR-95 (no content or person id in logs, metrics, responses) | Automated (screen side: no log line, no storage, no address) | TB R-W26 (no console and storage constructs); J (`storage-clean`); AV "holds no status number, code, title, detail, trace id or header name" |
+| NFR-85 (error shape: generic message, no detail) | Automated | AV (message table); T "a failed register read shows one fixed message and no list" |
+| NFR-89 (no account name or value in the document title) | Automated | TB "keeps the account name out of the document title (T417-05, M417-02 a)"; T "shows the account, the server balance, the lines and the History tag", "a payee and a note with markup and bidi controls ...", "an account name with markup ..." (title asserted "Transactions – Decisya"); J (`storage-clean`, title) |
+| #342 screen NFRs (fixed messages, plain baseline, no web storage) | Automated | AV; SR "S-c"; TB R-W26 |
+
+### G3 MUSTs and fix-now Lows
+
+| Item | Status | Tests |
+| --- | --- | --- |
+| M417-01 a (text only inside `bdi`, no member text in `href`, `id`, `title`, `aria-label`; no inline style) | Automated | TB "wraps every payee, note and name rendered as JSX text in bdi", "uses no number input, no date input, no inline style and no name-bearing attribute"; SR "R-W13" |
+| M417-01 b (one pure helper for plain-text sinks; a name holding `U+2069 U+202E` leaves one FSI and one PDI at its ends) | Automated | IT "wraps a plain name in one isolate", "leaves exactly one FSI and one PDI, at the ends, for a name holding U+2069 U+202E", "keeps ordinary non-ASCII letters and zero-width joiners outside the removed set"; TB "builds every option from an account name through isolatedText", "defines isolatedText once, in src/shared/isolated-text.ts" |
+| M417-01 c (E2E: hostile texts in every sink, empty CSP monitor, no browser dialog) | Automated | T "a payee and a note with markup and bidi controls are shown as text everywhere"; T "an account name with markup and bidi controls is text in the heading and isolated in the move control" (new, E2E result pending). The edit dialog's own payee field is covered by TB's `bdi` rule (note N-2) |
+| M417-02 a (title without the account name) | Automated | TB "keeps the account name out of the document title (T417-05, M417-02 a)"; T title assertions |
+| M417-02 c (nothing in the address, `history.state`, cookie, storage) | Automated | J (`storage-clean`); TB R-W26 |
+| M417-03 a (`deleteTransaction` called once, from the confirm handler, id bound at open; `Decisya-Confirm` once) | Automated | TB "calls the deletion from the delete dialog alone, with the id bound when it opened"; LT "keeps the confirm header literal in one place in ledger.ts" |
+| M417-03 b (every request through `apiFetch`; XSRF on POST, PUT, DELETE) | Automated | TB "calls fetch nowhere in the screen"; T "the dialog asks first ..." (`xsrf: true`); J (`delete-request-exact`) |
+| M417-03 c (no optimistic success; countdown from the send instant; clock moved backwards or forwards) | Automated | UM "advance: the end" (4 tests), "extended"; PC (7 tests); T "a system clock moved forward while the timer clock paused ends the offer at the next wake" |
+| M417-03 d (`parseDeletion` and the undo parsers fail on another id) | Automated | LT "parseDeletion (T417-10)" "refuses an answer about another transaction"; "fails an answer about another transaction (T417-10)" for delete, undo, extension |
+| M417-03 e (nothing on the device, nothing sent on unmount) | Automated | T "the offer is only in the open page: a reload shows no panel and keeps nothing on the device"; TB R-W26 |
+| M417-04 a (no request without the gate: signed out, no key, malformed id, each after a positive anchor) | Automated | T "a signed-out visitor sees the sign-in prompt and no ledger request is sent" (new, E2E result pending); "without the entitlement the page is the denial page, and no ledger request is sent"; "an id that is not a UUID is the not-found view and sends no request, and the view does not echo it" |
+| M417-04 b (not-found view never echoes the id; another space's id gives the same view) | Automated | T "an id that is not a UUID ... does not echo it"; "an account of another space is the same not-found view as one that does not exist" |
+| M417-04 c (only `code` read; no status, title, detail, trace id in a message) | Automated | AV "holds no status number, code, title, detail, trace id or header name"; T "a failed register read shows one fixed message and no list" |
+| M417-05 a to d (localhost guard, synthetic canaries; own ids only; device-state check; positive anchor before an absence; no `page.route` in the journey) | Automated | TJ "every write addresses a transaction of this run (M417-05)" (3 tests), "the canaries are synthetic random-token strings (M417-05)", "the spec of the journey observes and never fulfils (M417-05)" (5 tests), "the Playwright config orders the journey after the accounts journey (R-W33)" (4 tests), "keeps the localhost-only guard and trace and video off"; J (`writes-only-own`, `storage-clean`, `isolation`) |
+| T417-02 (bidi helper for plain-text sinks) | Automated | IT (above); T "an account name with markup ..." (new, E2E result pending) |
+| T417-10 (deletion answer id check) | Automated | LT "refuses an answer about another transaction", "fails an answer about another transaction (T417-10)" (delete, undo, extension), "fails when the restored transaction is another one (T417-10)" |
+| S417-01 (normalised payee compare, labels still show the payee as typed) | Automated | UM "treats %s as the same payee and gives both date and amount" (6 cases: zero-width space, case, soft hyphen, override, word joiner and BOM, NFC and NFD); "shows the payee exactly as typed, however it is compared"; "gives an ordinal to two payees that differ only in ignorable characters when the rest is equal"; "payeeKey normalises, strips ignorable code points and lower-cases" |
+| M-3 (G2, the navigation placeholder text "Open an account on the Accounts page to see its transactions.") | Automated | LF "login, identity, navigation, denial and logout" (asserts the new pointer text) |
+| S417-02 (refuse bidi and zero-width characters in payee names at the API) | **Deferred to the #243 backlog** (one line at G7). The render-side controls above hold until then (T417-03) | none here |
+
+### Manual and deferred items
+
+| Item | Kind | Reason or target |
+| --- | --- | --- |
+| M-1: how a real screen reader voices the polite regions, the countdown (`role="timer"`) and the line order | **Manual** | No automated test can run a screen reader. What can be proven is proven: the markup, names and the live-region message sequence (T, AX, TB). This is the "screen-reader check reasoned at G5" of the G1 mapping |
+| Category of a transaction (EP-04#1) | **Deferred** | EP-06 (#413 Q2 A) |
+| Creator and last-editor display (EP-04#5) | **Deferred** | EP-21#1 (Marco, Q2 B). Attribution is in the audit until then |
+| S417-02 refuse bidi and zero-width characters in payee and account names at the API | **Deferred** | #243 phase backlog, one line at G7 |
+
+### Gaps (a criterion without a test)
+
+None open. Both gaps of the earlier run are closed by `4172dac` and checked above.
+
+| Id | Scenario | Status |
+| --- | --- | --- |
+| G-1 | Story 4, the same delete twice (row 4.12) | Closed: T "a second confirm while the first delete is pending sends no second request" (E2E result pending) |
+| G-2 | Story 2, submitting twice, the "working" state (row 2.11) | Closed: `aria-disabled` asserted in T "a second activation while the first request is pending ..." (E2E result pending) |
+
+### Notes (not gaps)
+
+- N-1: Story 4 "The delete is refused" and Story 3 "Edit of a transaction that no longer exists" and "Nothing changed" are proved at the unit level (AV maps each answer to its fixed text per dialog, LT parses each status). No E2E drives a refused DELETE or PUT and checks that the line stays and no panel opens. The wiring is the same component path that the 409 conflict test, the 409 and 410 undo tests and the 500 register test already exercise in E2E. Frontend-dev may add one refused-delete E2E case if the PR has room.
+- N-2: M417-01 (c) lists the edit dialog as a sink for the hostile payee. The edit dialog's payee input is a form value (not rendered as text), and the `bdi` rule of TB covers every text use. No E2E opens the edit dialog on the hostile line.
+- N-3: Chromium last ran locally on `86e091e`. CI's `e2e` job runs both browsers on the PR, and it is the binding run for the real-stack journey path `own-accounts` (G3 G6 checks).
+- N-4: The six new tests (four of `d87952f`, two of `4172dac`) are E2E. They are not counted as passed in Firefox until Marco's repeat run reports them; Chromium passed the four of `d87952f` in his run, and the two of `4172dac` are not yet run.
+
+### Counts
+
+- Gherkin scenarios of Stories 1 to 9: 77. Automated 77 (of which rows 1.12, 2.11, 3.9, 4.12, 6.1 and 7.1 rest partly or wholly on the six tests whose E2E result is pending). Without a test: 0. Manual 0.
+- Cross-cutting rows: EP-04 criteria 5 (3 automated, 1 automated with the category deferred, 1 deferred); NFRs 8, all automated; G3 MUSTs and fix-now Lows 17 rows, 16 automated and 1 deferred (S417-02).
+- Manual: 1 (M-1, screen reader voicing).
+- Deferred: 3 (category to EP-06, creator and editor display to EP-21#1, S417-02 to #243). They are not gaps.
+- Gaps: 0 (G-1 and G-2 closed in `4172dac`).
+
+Verdict: PASS. Every criterion, NFR and G3 item is mapped to a test, and each of the six new tests proves its scenario. The pass is on the mapping; the E2E result of the six new tests is pending Marco's local run (see the status table and N-4), and the Firefox run of `d87952f` is void. Notes N-1 to N-4 stand.
+
+<!-- gate: G5 | verdict: PASS | issue: #417 -->
