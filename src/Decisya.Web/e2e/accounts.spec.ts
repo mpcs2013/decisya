@@ -1053,14 +1053,25 @@ test.describe('the member view is read-only', () => {
     await expect(itemOf(page, 'Travel')).toContainText('5,000 JPY');
     await expect(page.getByText(MEMBER_STATEMENT)).toBeVisible();
     await expectNoWriteControls(page);
-    // Nothing in main takes focus: after the nav, the next tab stop is in the footer.
+    // The only stops in main are each row's link to its transactions (#417): after the nav's own
+    // "Transactions" link come the two row links, then the footer. No control takes focus.
     await page.getByRole('link', { name: 'Accounts' }).first().focus();
-    const stops: boolean[] = [];
-    for (let index = 0; index < 4; index += 1) {
+    const stops: { label: string; inMain: boolean }[] = [];
+    for (let index = 0; index < 5; index += 1) {
       await page.keyboard.press('Tab');
-      stops.push(await page.evaluate(() => document.activeElement?.closest('main') !== null));
+      stops.push(
+        await page.evaluate(() => {
+          const active = document.activeElement;
+          return {
+            label: active?.tagName === 'A' ? (active.textContent?.trim() ?? '') : (active?.tagName ?? ''),
+            inMain: (active?.closest('main') ?? null) !== null,
+          };
+        }),
+      );
     }
-    expect(stops.every((inMain) => !inMain)).toBe(true);
+    expect(stops.map((stop) => stop.inMain)).toEqual([false, true, true, false, false]);
+    expect(stops[1]?.label).toBe('Transactions of Everyday');
+    expect(stops[2]?.label).toBe('Transactions of Travel');
   });
 
   test('an owner is not shown the member statement', async ({ page, baseURL }) => {
@@ -1173,12 +1184,12 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
     });
   }
 
-  test('the tab order is skip link, header, navigation, each account\'s three controls, the four fields, submit', async ({ page, baseURL }) => {
+  test('the tab order is skip link, header, navigation, each account\'s link and three controls, the four fields, submit', async ({ page, baseURL }) => {
     await openStubbed(page, baseURL, { accounts: [everyday(), travel()], limit: 5 });
     await expect(page.getByRole('button', { name: 'Rename Everyday', exact: true })).toBeVisible();
     await expect(submitButton(page)).toBeVisible();
     const stops: { label: string; outlined: boolean }[] = [];
-    for (let index = 0; index < 16; index += 1) {
+    for (let index = 0; index < 18; index += 1) {
       await page.keyboard.press('Tab');
       stops.push(await activeStop(page));
     }
@@ -1188,9 +1199,11 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
       'Home',
       'Accounts',
       'Transactions',
+      'Transactions of Everyday',
       'Rename Everyday',
       'Correct opening balance of Everyday',
       'Delete Everyday',
+      'Transactions of Travel',
       'Rename Travel',
       'Correct opening balance of Travel',
       'Delete Travel',

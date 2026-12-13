@@ -1,9 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { auditedPages, TRANSACTIONS_STATES, type AuditedPage } from './audited-pages';
+import { auditedPages, TRANSACTIONS_STATES, type AuditedPage, type AuditedState } from './audited-pages';
 import { expect, test } from './fixtures';
 import { reachAccountsState } from './ledger-stubs';
 import { signIn } from './support';
+import { reachTransactionsState, type TransactionsAxeState } from './transaction-stubs';
 
 // NFR-40: axe with the five WCAG tags and no rule disabled, excluded or filtered, on every
 // page and state in audited-pages.ts. Keycloak's hosted pages are third-party and out of scope.
@@ -17,12 +18,18 @@ function targetOf(audited: AuditedPage): string {
     : audited.path;
 }
 
+/** The eleven states of the transactions page and the state of its denial page. */
+function isTransactionsState(state: AuditedState): state is TransactionsAxeState {
+  return state === 'alice-transactions-denied' || (TRANSACTIONS_STATES as readonly string[]).includes(state);
+}
+
 async function reachState(page: Page, baseURL: string, audited: AuditedPage): Promise<void> {
   const target = targetOf(audited);
-  if ((TRANSACTIONS_STATES as readonly string[]).includes(audited.state)) {
-    // #417 pass 2 wires the stubs and the page clock for these states. Until then they fail loudly
-    // instead of auditing the sign-in prompt and passing.
-    throw new Error(`The state ${audited.state} is not wired yet (#417, pass 2).`);
+  if (isTransactionsState(audited.state)) {
+    // Stubbed API answers, the page clock for the undo states, and the interaction the state names
+    // (transaction-stubs.ts). Each one asserts its own state before axe runs, so none passes vacuously.
+    await reachTransactionsState(page, baseURL, audited.state);
+    return;
   }
   switch (audited.state) {
     case 'signed-out':
@@ -117,7 +124,9 @@ for (const audited of auditedPages) {
       audited.state === 'me-rate-limited' ||
       audited.state === 'accounts-limit-refused' ||
       audited.state === 'accounts-list-failed' ||
-      audited.state === 'accounts-correct-errors'; // the stubbed 400 date refusal
+      audited.state === 'accounts-correct-errors' || // the stubbed 400 date refusal
+      audited.state === 'transactions-edit-conflict' || // the stubbed 409 version conflict
+      audited.state === 'transactions-not-found'; // the stubbed 404 of the register
 
     await reachState(page, baseURL, audited);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

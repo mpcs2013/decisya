@@ -38,7 +38,9 @@ export type AuditedState =
   | 'transactions-undo-warning'
   | 'transactions-undo-limit'
   | 'transactions-undo-ended'
-  | 'transactions-not-found';
+  | 'transactions-not-found'
+  /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
+  | 'alice-transactions-denied';
 
 /** The eleven states of the transactions page that axe audits (#417 D10, R-W29). */
 export const TRANSACTIONS_STATES = [
@@ -152,6 +154,8 @@ const TRANSACTIONS_ROWS: readonly AuditedPage[] = [
     state: 'transactions-not-found',
     kind: 'route',
   },
+  // The denial page of the same address, with its own stub: ledger.transactions is false (R-W29).
+  { name: 'transactions, denial page', path: transactionsPath, state: 'alice-transactions-denied', kind: 'denied' },
 ];
 
 export const auditedPages: readonly AuditedPage[] = [

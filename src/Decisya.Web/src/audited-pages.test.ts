@@ -128,8 +128,16 @@ describe('the audited list covers the transactions page in every state (#417, R-
   });
 
   it('audits no other state of the page', () => {
-    const states = auditedPages.filter((page) => audits(TRANSACTIONS_ROUTE, page)).map((page) => page.state);
+    const states = auditedPages
+      .filter((page) => audits(TRANSACTIONS_ROUTE, page) && page.kind === 'route')
+      .map((page) => page.state);
     expect([...states].sort()).toEqual([...TRANSACTIONS_STATES].sort());
+  });
+
+  it('audits the denial page of the address once, with its own state', () => {
+    const rows = auditedPages.filter((page) => audits(TRANSACTIONS_ROUTE, page) && page.kind === 'denied');
+    expect(rows.map((row) => row.name)).toEqual(['transactions, denial page']);
+    expect(rows.map((row) => row.state)).toEqual(['alice-transactions-denied']);
   });
 });
 
