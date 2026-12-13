@@ -16,18 +16,20 @@ Financial-advice check (addendum): the dialog records a balance the person state
 
 Dates are provisional until the COND-03 re-plan (manifest).
 
-## Status: BLOCK, open questions
+## Status: PASS-WITH-NOTES, with Marco's answers of 2026-12-13 as binding input
 
-Ten questions are for Marco (section "Open questions", each with options, my recommendation and its risks). The stories below are written on my recommendations. Each story and scenario that depends on an answer carries the mark `[Qn]`; the table "If Marco answers differently" says what changes. When Marco answers, the only edits are those the table names and the verdict line.
+Marco answered all ten questions on 2026-12-13 (`docs/ai/pipeline/394.md`, "G1 decisions"): he accepted my recommendations for Q1 and Q3 to Q10, and chose **Q2 C** (a stored adjustment kind). The `[Qn]` marks in the stories point to the decisions table. Q2 C changed Stories 3 and 5 and the scope (schema, contract, audit set, list). Three details that C raises were not decided by Marco; I decided them as flagged assumptions (A16 to A18) and they do not block G2: G2 may reverse them in one line with Marco. No question is open.
 
 ## Who needs this, and does it change behaviour someone relies on
 
 - ACT-01 (owner of a space) and ACT-02 (member) need to bring an account's balance to the real figure in one step, at minimum from the Transactions page (Marco's manual check of #342, 2026-12-06). The owner can use both methods. The member can use the adjustment (method 1) only, because only the owner may correct an opening balance (#393 Story 2, #341 Story 5). [Q4]
 - **Behaviour changes (announcement needed):**
   1. **The #417 page gains a "Set balance" control and a modal dialog.** A visible change to a screen that ships just before this one. Announce to the #417 owners (the page, its audited states, its E2E and axe audit) and to G5.
-  2. **An adjustment line appears in the account's list** (method 1), as an ordinary transaction with a fixed payee label. People who later filter or total by payee (EP-07 and later reports) will see it. Announce to EP-05 and EP-07 owners as a forward note. [Q2]
-  3. **The API gains one additive write** if Marco accepts Q3 B (a "set balance by adjustment" write that computes the difference on the server). It changes no existing call. Announce to frontend-dev (generated client, contract lock) and to G5. With Q3 A there is no API change at all.
-  4. **Nothing in #393 or #413 changes** unless Marco answers Q1 B (relax the opening-balance rule), which would change behaviour #393's screen and tests rely on.
+  2. **The transaction model gains a stored kind** (Q2 C): "ordinary" or "balance adjustment". Every existing transaction becomes "ordinary" by the migration. Every transaction response and every list line gains the kind (additive). The list shows an adjustment as "Balance adjustment". Who relies on it: the #417 list and its generated client (the SPA ledger client lock is re-locked deliberately, as in #393), EP-05 and EP-07 and later reports (they can now tell an adjustment from ordinary income or spending), and the #413 tests and OpenAPI contract test. Announce to the #417 owners, frontend-dev, G5 and the EP-05/EP-07 owners as a forward note.
+  3. **The API gains one additive write** (Q3 B: the new balance and the balance the person saw; the server computes the difference). It changes no existing call except the additive kind of item 2. Announce to frontend-dev and G5.
+  3b. **The closed audit action set grows by one action** for creating an adjustment (Q2 C), a reviewed change of the Audit contract (G2). Announce to the audit owners and G5 (the closed-set check).
+  3c. **The payee of an adjustment is not stored** (A16): the payee column becomes optional for the adjustment kind only, a schema change with a database check that ties it to the kind. Ordinary transactions keep the required payee of #413 A6.
+  4. **Nothing in #393 changes** (Q1 A). #413's rules change only as items 2, 3b and 3c say.
   5. Every other existing behaviour is unchanged. No external user exists yet (Phase 1, synthetic data only).
 
 ## What exists today that this builds on
@@ -49,7 +51,7 @@ Ten questions are for Marco (section "Open questions", each with options, my rec
 - A2. "Current balance" is the server's current balance of the account (opening balance plus live transactions on or after the opening date; pending and expired deletions excluded). The dialog shows it read only, as it came from the last list or account response. The screen never computes a balance.
 - A3. "New balance" is typed in major units and converted with the account screen's functions and the currency's own exponent (A1 of #417, #342 Story 2a): no floating point, more decimals than the currency allows refused next to the field. A negative new balance is allowed, as for an opening balance (#341, #393). The new balance must lie within ±(2^53-1) minor units; the server's answer is final.
 - A4. No method is preselected. The person must choose method 1 or method 2 (as #417 Q8: a required choice avoids a wrongly recorded one). The dialog states the effect of each in text before saving.
-- A5. Method 1 (adjustment) writes one ordinary transaction. Direction: income when the new balance is higher than the current one, spending when lower. Amount: the absolute difference in minor units, in the account's currency. Payee: one fixed English label defined by the application (the wording is G2's; examples below write it "Balance adjustment"). Note: none. [Q2, Q6]
+- A5. Method 1 (adjustment) writes one transaction of the stored kind "balance adjustment" (Q2 C). It changes the balance like any transaction, with direction, amount and date, and records creator and last editor (EP-04#5). Direction: income when the new balance is higher than the current one, spending when lower. Amount: the absolute difference in minor units, in the account's currency. Payee: none (A16). Note: none. [Q2, Q6]
 - A6. Method 1 date: the server's date (UTC, injected `IClock`), or the account's opening date when that is later (an account opened up to 180 days ahead, #393), so that the adjustment always counts toward the current balance. The date is chosen by the server, never by the browser or the request. The dialog does not show a date before saving; the result shows it. [Q6]
 - A7. Method 2 (opening balance) restates the account's opening balance as the new value and keeps the stored opening date (the pair rule of #341 A2 and #393 A5). When the account has no opening date the dialog also asks for one (prefilled with the person's local date, editable); the 180-day rule of #393 applies. It uses the existing correction write and its rules, unchanged (Q1 A). [Q1, Q7]
 - A8. A new balance equal to the current balance is refused with a plain message and nothing is stored (no zero-amount transaction, no empty correction). [Q8]
@@ -60,10 +62,14 @@ Ten questions are for Marco (section "Open questions", each with options, my rec
 - A13. No web storage and no cookie written (the storage allowlist test holds); no amount or account name in the address, a title or a log line of the page; the document title stays "Transactions – Decisya" (T417-05, NFR-89).
 - A14. This issue ships after #417 is merged: the dialog sits on a page that must exist on main. G2 and G3 may run before; G4 starts after #417's merge. [Q10]
 - A15. Time: no `Date.now()` in components; any timer uses the injectable clock of #417; E2E controls it (Playwright clock). The server's clock is fixed by the test host (fake `IClock`) wherever a date is asserted.
+- A16. **(not decided by Marco; flagged)** Payee does not apply to an adjustment. An adjustment has no payee and creates no payee row; the list shows the words "Balance adjustment" in the place of the payee. A payee sent for an adjustment is refused as invalid. Reason: the kind is the marker, a fixed payee would again be a payee someone could type (Marco's own argument), and no payee row is polluted. Reversal: a fixed payee label plus the kind, which keeps the payee column required.
+- A17. **(not decided by Marco; flagged)** The kind is fixed for life. An edit of an adjustment may change amount, direction, date and account (a move, with the destination currency rules of #413 A8b); payee and note do not apply (a payee or note sent for an adjustment is refused as invalid, the note stays empty). An edit can never turn an adjustment into an ordinary transaction or the reverse: the kind is not in the edit request and is never changed by an edit or a move. A delete, an undo and an undo extension work as for any transaction and keep the kind. The kind is never accepted from a request on the ordinary add or edit routes (a field not in the schema); only the new set-balance write creates an adjustment. Reason: a stable kind is what lets reports separate adjustments from cash flow; letting the kind change would defeat that. An edited adjustment stays an adjustment even when its amount no longer matches the balance it once set.
+- A18. **(not decided by Marco; flagged)** Audit: creating an adjustment writes the one new dedicated action, with the transaction id as subject (as the #413 actions: no amount, date, account name or payee). An edit, delete, undo and extension of an adjustment write the existing #413 actions for those writes, with the transaction id only; none of them carries the kind. The set-balance write writes the new action only, never also the ordinary create action (exactly one record per successful write, NFR-83).
+- A19. The kind is returned as a closed value on every transaction response and every list line (names are G2's). Every existing row is "ordinary" after the migration, with 0 rows without a kind. Reports and filters by kind are out of scope here; the contract only makes them possible.
 
 ## Stories
 
-The issue is one PR (API write if Q3 B, screen, tests). Stories 1 to 4 are the user-visible behaviour; Stories 5 and 6 are the API rules and their proofs; Story 7 is accessibility. Each is checkable on its own.
+The issue is one PR (a schema change and migration for the transaction kind, the new API write with its OpenAPI document, the SPA client and its lock, the new audit action and its closed-set check, the screen, tests). Stories 1 to 4 are the user-visible behaviour; Stories 5 and 6 are the API rules and their proofs; Story 7 is accessibility. Each is checkable on its own.
 
 ### Story 1: open the dialog and see the current balance (issue scope: the current balance, read only) [Q4, Q10]
 
@@ -173,15 +179,18 @@ Scenario: The same text as the account screen
 
 As an owner or member, I want the balance set to a new value by adding one transaction for the difference, so that the list keeps the history and the balance equals my new value.
 
-Plan gate: Free. A new write (API, if Q3 B) plus the screen. The transaction is an ordinary EP-04 transaction with creator and last editor recorded (EP-04#5, R-P22).
+Plan gate: Free. A new write (API) plus the screen. The transaction is an EP-04 transaction of the stored kind "balance adjustment" (Q2 C), with creator and last editor recorded (EP-04#5, R-P22). It moves the balance like any transaction and is told apart from ordinary income and spending by its kind.
 
 ```gherkin
 Scenario: The balance rises by an income adjustment
   Given "Everyday" in "EUR" with an opening balance of 100000 minor units dated 2026-12-01, a spending of 4550 dated 2026-12-10 and the server's date 2026-12-13, so the balance reads 95450
   When I choose the adjustment, type the new balance "1200.00" and submit
-  Then one transaction is created: direction income, amount { amountMinor: 24550, currency: "EUR" }, dated 2026-12-13, the fixed adjustment payee, no note
+  Then one transaction is created: kind "balance adjustment", direction income, amount { amountMinor: 24550, currency: "EUR" }, dated 2026-12-13, no payee, no note
   And the balance reads 120000 minor units
-  And the page shows the first list line "+245.50 EUR" with the balance after "1,200.00 EUR" and the current balance "1,200.00 EUR"
+  And the page shows the first list line "Balance adjustment", "+245.50 EUR" with the balance after "1,200.00 EUR" and the current balance "1,200.00 EUR"
+  And the line says "Balance adjustment" in text in the place of the payee, and its direction is told by the sign and the words "Income" or "Spending" as for any line, never by colour alone
+  And a screen reader reads the line as date, "Balance adjustment", direction and amount, balance after, in the order of an ordinary line
+  And the kind is returned by the API on the response and on the list line, and no price, payee text or colour decides it
   And the dialog is closed, a polite status says that the balance was set to "1,200.00 EUR", and focus moves to the new line
 
 Scenario: The balance falls by a spending adjustment
@@ -215,10 +224,21 @@ Scenario: An account with no opening date
   When I set the new balance "250.00" by adjustment
   Then the transaction is dated 2026-12-13 and the balance reads 25000
 
-Scenario: The adjustment is an ordinary transaction afterwards  [Q2 A]
+Scenario: An adjustment can be edited, deleted and undone, and keeps its kind  [Q2 C, A17]
   When I open the new line
-  Then "Edit" and "Delete" are offered as for any line, an edit, a delete, an undo and an extension work as in #417, and the balance follows them
+  Then "Edit" and "Delete" are offered as for any line, and a delete, an undo and an extension work as in #417, and the balance follows them
+  And the edit form offers the date, direction, amount and account only: no payee field and no note field
+  And after an edit, including a move to another account, the line is still "Balance adjustment" and the API still returns that kind
+  And no request of the add or edit routes can set or change the kind (a kind or payee member for an adjustment is refused as not in the schema or invalid)
+  And an ordinary transaction can never become an adjustment, and an adjustment never an ordinary one
   And its creator reads "you" for me and "member" for the other person in the space, and its last editor is me
+
+Scenario: The delete dialog and the undo panel name an adjustment  [A16]
+  When I delete a "Balance adjustment" line
+  Then the confirmation dialog and the undo panel name it by its date, the words "Balance adjustment" and its amount, in text, with no payee, and two such entries are told apart by date and amount as in #417 Story 4
+
+Scenario: The kind is told in text on every surface  [Q2 C]
+  Then the words "Balance adjustment" appear in the list line, the edit form's heading, the delete dialog, the undo panel and the live region messages, as text nodes, never by an icon or colour alone, and the payee of an ordinary line is shown as in #417
 
 Scenario: Owner and member both can adjust
   Given the same account with a balance of 95450
@@ -298,16 +318,26 @@ Scenario: Nothing to change
 
 As the platform, I want the server to compute and check the adjustment inside one transaction on the account, so that the new balance is exact, a stale view is refused and a wrong request changes nothing.
 
-Plan gate: Free. Written for Q3 B (a write that takes the new balance and the balance the caller saw). With Q3 A these scenarios apply to the existing add write instead, except the three marked "Q3 B only".
+Plan gate: Free. A new write that takes the new balance and the balance the caller saw (Q3 B), creating a transaction of the stored kind "balance adjustment" (Q2 C). In scope with it: the schema change (the kind, an optional payee for that kind only, a database check that ties them), the migration (every existing row becomes ordinary), the OpenAPI document (the kind on responses and list lines, the new write) and the SPA ledger client with its lock, and the new audit action with the closed-set check.
 
 ```gherkin
-Scenario: The server computes the difference  [Q3 B only]
+Scenario: The server computes the difference  [Q3 B]
   Given an account with a balance of 95450 and a caller who sends the new balance { 120000, "EUR" } and the expected current balance { 95450, "EUR" }
-  Then the server creates the income of 24550 minor units dated by the rule of A6 in the same database transaction that checks the balance
-  And the response returns the transaction as typed, the amount of the adjustment and the account's balance, which equals 120000
-  And the caller does not send a direction, an amount, a date, a payee or a creator
+  Then the server creates the income of 24550 minor units, of kind "balance adjustment", dated by the rule of A6, in the same database transaction that checks the balance
+  And the response returns the transaction as typed with its kind, the amount of the adjustment and the account's balance, which equals 120000
+  And the caller does not send a kind, a direction, an amount, a date, a payee or a creator
 
-Scenario: A stale expected balance is refused  [Q3 B only]
+Scenario: The kind is stored, returned and fixed  [Q2 C]
+  Given an adjustment and an ordinary transaction on one account
+  Then a read and the list return "balance adjustment" for the first and "ordinary" for the second
+  And a migrated database holds "ordinary" for every pre-existing row and 0 rows without a kind
+  And the database refuses a row of the kind adjustment that holds a payee, and a row of the kind ordinary without a payee
+  And the add and edit routes refuse a kind member and a payee for an adjustment, and an edit leaves the kind unchanged, also on a move
+
+Scenario: An adjustment creates no payee  [A16]
+  Then after an adjustment the space holds no new payee row, and the payee text of other transactions is unchanged
+
+Scenario: A stale expected balance is refused  [Q3 B]
   Given the caller saw 95450 and another person added a spending of 1000 before the request
   When the request arrives with the expected balance 95450
   Then it is refused with 409 and a stable error code for "balance changed", nothing is stored and no audit record is written
@@ -355,8 +385,11 @@ Scenario: A caller without a resolved space gets nothing
 Scenario: One audit record per successful write, with no content
   When a person sets a balance by adjustment, then by opening balance on another account
   Then exactly one audit record exists for each write
-  And the adjustment's record is the existing transaction-create action with the transaction id as subject, and the correction's record is the existing opening-balance-correction action with the account id as subject  [Q2 A]
-  And no column holds a payee, note, amount, date, account name, balance, email or person's name, and a refusal writes no record  (NFR-99, NFR-83)
+  And the adjustment's record is the one new dedicated adjustment action of the closed set with the transaction id as subject, and no record of the ordinary create action is written for it  [Q2 C, A18]
+  And the correction's record is the existing opening-balance-correction action with the account id as subject
+  And no column holds a payee, note, amount, date, account name, balance, kind, email or person's name, and a refusal writes no record  (NFR-99, NFR-83)
+  And an edit, delete, undo and extension of an adjustment write the existing actions for those writes, with the transaction id only
+  And the closed-set check of the Audit contract lists the new action and fails when it is missing or an unlisted one is written
 
 Scenario: A failed audit write or ledger write rolls the adjustment back
   Then the transaction is not stored, the balance is unchanged and no success is reported
@@ -367,7 +400,7 @@ Scenario: Parallel adjustments and writes on one account never lose a balance
   Then no request ends in a 5xx
   And every refusal is a "balance changed", "balance unchanged", not-found or "balance out of range"
   And the balance in every successful adjustment's response equals the new balance that request sent
-  And the balance read afterwards equals the opening balance plus the signed sum of the live transactions on or after the opening date  [Q3 B only]
+  And the balance read afterwards equals the opening balance plus the signed sum of the live transactions (adjustments included) on or after the opening date  [Q3 B]
 ```
 
 ### Story 6: the screen answers every refusal in plain words (EP-04#2, #3)
@@ -436,7 +469,9 @@ Scenario Outline: Zero axe violations in every state
     | dialog with the opening-balance method unavailable (member)            |
     | dialog with field errors                                               |
     | dialog with a "balance changed" refusal                                |
-    | page after a successful adjustment (new line, status)                  |
+    | page after a successful adjustment (new "Balance adjustment" line, status) |
+    | edit form of an adjustment (no payee or note field)                    |
+    | delete dialog and undo panel naming an adjustment                      |
 
 Scenario: Zoom, reflow and target size
   Then at 200 % zoom and 320 CSS px width the dialog loses no content or function and has no horizontal scroll, and every control is at least 24 by 24 CSS px (WCAG 1.4.4, 1.4.10, 2.5.8)
@@ -448,26 +483,28 @@ Scenario: The new states are in the list
   Then every state above is a row of `e2e/audited-pages.ts` and its completeness test passes
 ```
 
-## If Marco answers differently (what changes)
+## Decisions of Marco (2026-12-13, binding; in `docs/ai/pipeline/394.md`)
 
-| Question | Answer | Changes |
+No question is open. Marco accepted all recommendations except Q2.
+
+| Q | Decision | Where it shows |
 | --- | --- | --- |
-| Q1 | B (allow method 2 with transactions) | Story 4 loses its "unavailable" scenarios for transactions; the #393 rule and its tests change; #413 A1 gets a rule for history balances; new API scenarios for the shifted anchor; G3 threat delta; announce to #393 and #413 readers |
-| Q2 | B (new audit action only) or C (marked kind) | Story 3 "ordinary transaction" scenario gains the marker or a new action; Story 5 audit scenario names the new action; C adds a schema column, a contract member, a list tag and its a11y states |
-| Q3 | A (existing add write, client computes) | Story 5 loses the three "Q3 B only" scenarios; Story 6 loses the "balance changed" row; the balance may end different from the new value under concurrency (accepted risk, below) |
-| Q3 | C (new write without expected balance) | The "stale expected balance" scenario is dropped; the response states the amount actually written |
-| Q4 | B (owner only) | Stories 1 and 3 lose the member scenarios; a member sees no control; Story 4 loses "member" |
-| Q4 | C (member may also use method 2) | An API change of #393's owner-only rule; out of this issue's size, goes to a new issue |
-| Q5 | B (block while a pending undo exists) | A scenario in Story 1: the dialog refuses to open or to submit while the page holds a pending undo panel |
-| Q6 | date chosen or note field | Story 3 gains a date and a note field with validation |
-| Q7 | B (use the server's date) or C (refuse) | Story 4 "no opening date" scenario changes |
-| Q8 | B (silent no-op) | Story 2 and 5 scenarios on "equal" change to a success with nothing written |
-| Q9 | B (split into several transactions) | Out of scope as one write; new rules, audit and tests |
-| Q10 | B (stack on #417's branch) | Manifest and PR order only |
+| Q1 | A: keep #393's rule; method 2 only on an account with no live or pending transaction; no API change | Story 4 |
+| Q2 | **C (not my recommendation A)**, Marco's words: "Store and return an explicit adjustment kind, show “Balance adjustment” in the list, and use a dedicated audit action. The adjustment still changes the account balance, but reports can distinguish it from ordinary income or spending. A fixed payee is not a reliable marker: someone could enter the same name, and later reports would count the adjustment as ordinary cash flow. I accept the added schema, contract and accessibility" | Behaviour changes 2, 3b, 3c; A5, A16 to A19; Stories 3, 5, 7; mapping |
+| Q3 | B: a new write with the new balance and the balance the person saw; the server computes the difference; a conflict when the balance changed | Story 5, 6; NFR-394-a, -c |
+| Q4 | A: everyone opens the dialog; method 1 for owner and member; method 2 owner only, shown unavailable to a member with the reason | Stories 1, 3, 4 |
+| Q5 | A: the server's balance; a text warning when the page holds a pending undo | A2, Story 1 |
+| Q6 | A: the server sets the date (its date, or the opening date if later); no note field | A6, Story 3 |
+| Q7 | A: method 2 on an account without an opening date asks for a date | Story 4 |
+| Q8 | A: an unchanged balance is refused with a message | A8, Stories 2, 5 |
+| Q9 | A: a difference above one transaction's limit is refused | A9, Stories 2, 5 |
+| Q10 | A: G2 and G3 now; G4 after #417 merges; one PR from main | A14 |
 
-## Open questions
+**Flagged assumptions that Q2 C raised and Marco did not decide (A16 to A18; they do not block G2):** (1) an adjustment has no payee and creates no payee row; (2) the kind is fixed for life: an adjustment can be edited (date, direction, amount, account), deleted and undone, never converted to or from an ordinary transaction, and no add or edit request can set the kind; (3) creating an adjustment writes one new dedicated audit action and nothing else; its later edit, delete, undo and extension use the existing actions. G2 confirms or reverses each with Marco in one line; the reversal costs for (1) is a required fixed payee again, for (2) an edit field for the kind (not recommended: it defeats the point of the kind), for (3) a second action.
 
-All for Marco, answerable in one message ("Q1 A, Q2 A, ..."). Each: options, my recommendation, its risks.
+## Record of the questions and options (answered; kept for the trail)
+
+Each had options, my recommendation and its risks. Where the text below differs from the decisions table, the table governs (notably Q2).
 
 ### Q1. When is method 2 (opening balance) allowed once transactions exist? (issue; the API rule of #393)
 
@@ -563,9 +600,11 @@ New rows are proposed below for the orchestrator to add to `nfr.md` on this issu
 
 | ID (proposal) | Category (ISO/IEC 25010) | Target | Verification |
 | --- | --- | --- | --- |
-| NFR-394-a | Functional suitability (correctness) | After a successful adjustment the balance in the response equals the new balance the caller sent, in 20 of 20 parallel rounds (16 adjustments with 8 adds and 8 deletes on one account), with 0 responses of 5xx, and the balance read afterwards equals the opening balance plus the signed sum of the live transactions on or after the opening date (applies if Q3 B) | Integration test on real Postgres (`Category=Integration`) (#394 Story 5) |
+| NFR-394-a | Functional suitability (correctness) | After a successful adjustment the balance in the response equals the new balance the caller sent, in 20 of 20 parallel rounds (16 adjustments with 8 adds and 8 deletes on one account), with 0 responses of 5xx, and the balance read afterwards equals the opening balance plus the signed sum of the live transactions on or after the opening date | Integration test on real Postgres (`Category=Integration`) (#394 Story 5) |
 | NFR-394-b | Functional suitability (correctness) | The amount typed as the new balance and the shown difference are exact: 0 rounding errors over a unit-test table that includes ±(2^53-1) minor units, the zero-decimal (JPY) and three-decimal (KWD) exponents and a difference above 2^53; 0 uses of floating point on an amount in the dialog code | Unit tests, static rule test (#394 Stories 2, 7) |
-| NFR-394-c | Performance efficiency (time behaviour) | A balance adjustment on an account holding 10,000 transactions answers with p95 at most 300 ms server time over 200 sequential requests on the Testcontainers host (informational until a CI baseline exists, as NFR-100) (applies if Q3 B) | Integration timing test, reported not gated (#394) |
+| NFR-394-c | Performance efficiency (time behaviour) | A balance adjustment on an account holding 10,000 transactions answers with p95 at most 300 ms server time over 200 sequential requests on the Testcontainers host (informational until a CI baseline exists, as NFR-100) | Integration timing test, reported not gated (#394) |
+| NFR-394-d | Functional suitability (completeness) and Maintainability | After the migration and in every response: 0 transactions without a kind (every pre-existing row is "ordinary"); 100 % of adjustments are returned with the kind "balance adjustment" on the read, the write response and every list line; 0 adjustments with a payee; 0 requests of the add or edit routes that change or set a kind; the kind is in 0 audit columns, logs or metric attributes | Integration test on the migrated schema (real Postgres), Contract test (`ledger.json`), canary test (#394 Story 5; extends NFR-99) |
+| NFR-394-e | Usability / Accessibility (inclusivity) | In every list line, edit form, delete dialog, undo panel and live message that shows an adjustment, "Balance adjustment" is a text node and the line reads in the same order as an ordinary line; zero axe violations in Firefox and Chromium for the new states (extends NFR-04, NFR-40) | E2E with axe, keyboard test (#394 Stories 3, 7) |
 
 ## Contract and test mapping (what G5 maps)
 
@@ -584,11 +623,16 @@ New rows are proposed below for the orchestrator to add to `nfr.md` on this issu
 | Concurrency: a stale view is refused, parallel writes never lose a balance (NFR-394-a) | 4, 5 | Integration, 20 rounds |
 | Refusals as plain messages | 6 | Unit (message table), E2E |
 | Keyboard, screen reader, zero axe violations, reflow, target size (NFR-04, NFR-40) | 7 | E2E Firefox and Chromium, axe, keyboard test |
-| Contract: the committed `ledger.json` equals the generated document (if Q3 B) | 5 | Contract |
+| Contract: the committed `ledger.json` equals the generated document (new write, kind on responses and list lines); the SPA ledger client lock is re-locked | 5 | Contract, `SpaLedgerClientLockTests` |
+| Q2 C: stored, returned, fixed kind; migration of existing rows; no payee for an adjustment; database check; list shows "Balance adjustment" as text; edit, delete, undo keep the kind (NFR-394-d, -e) | 3, 5, 7 | Integration (migrated schema), Contract, Unit, E2E with axe |
+| Q2 C: dedicated audit action, transaction id only; closed-set check; existing actions for edit, delete, undo, extension of an adjustment | 5 | Integration with canary values, Audit contract test |
 | Done-when: Playwright E2E pass in Firefox and Chromium with zero axe violations; API rules covered by integration tests on the real host, two-tenant isolation included; G5 maps every criterion | all | as above |
 
 ## Out of scope
 
-A category on the adjustment (EP-06); payee suggestions or merge (EP-05); a "reconcile with a statement" flow, bulk adjustments and adjusting a balance at an earlier date; transfers and currency conversion; splitting a large difference (Q9 B); choosing the adjustment's date or note (Q6 B); changing #393's owner-only or "has transactions" rules (Q1 B, Q4 C); showing creator and last editor (EP-21#1); any change to #413's transaction model unless Marco answers Q2 C; a pending-deletion list (the screen cannot know other sessions' pending undos, #417 Q6).
+A category on the adjustment (EP-06); payee suggestions or merge (EP-05); a "reconcile with a statement" flow, bulk adjustments and adjusting a balance at an earlier date; transfers and currency conversion; splitting a large difference (Q9 B); choosing the adjustment's date or note (Q6 B); changing #393's owner-only or "has transactions" rules (Q1 B, Q4 C); showing creator and last editor (EP-21#1); any change to #413's transaction model beyond the kind of Q2 C (and its payee rule A16); a pending-deletion list (the screen cannot know other sessions' pending undos, #417 Q6).
 
-<!-- gate: G1 | verdict: BLOCK | issue: #394 | reason: open questions -->
+Note for G2 (does not block): A16 to A18 are my assumptions on what Q2 C leaves open (no payee on an adjustment, a kind fixed for life, one dedicated audit action for creation only); G2 confirms them with Marco in one line each. Reports and filters by kind stay out of scope: the contract only makes them possible. The transaction-model, contract, SPA client and audit-set changes of Q2 C are in scope.
+
+<!-- gate: G1 | verdict: PASS-WITH-NOTES | issue: #394 -->
+
