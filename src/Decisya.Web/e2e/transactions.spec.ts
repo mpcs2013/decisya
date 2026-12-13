@@ -262,11 +262,15 @@ test.describe('add', () => {
     await page.getByLabel('Payee', { exact: true }).fill('Bakery');
     await addButton(page).click();
     await expect.poll(() => transactions.posts.length).toBe(1);
+    // While the first request is pending the button says it is unavailable.
+    await expect(addButton(page)).toHaveAttribute('aria-disabled', 'true');
     // The button keeps focus and stays in the order; the keyboard activates it twice more.
     await addButton(page).press('Enter');
     await addButton(page).press('Space');
     await expect(page.locator('.status-message').filter({ hasText: 'Transaction added:' })).toBeVisible();
     expect(transactions.posts).toHaveLength(1);
+    // The code removes the attribute once the answer is in.
+    await expect(addButton(page)).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   test('the date is prefilled with the local date of the page clock and stays editable', async ({ page, baseURL }) => {
@@ -398,6 +402,42 @@ test.describe('delete, the undo countdown and the page clock', () => {
     await expect(undoButton(page, 'Coffee House')).toBeFocused();
     await expect(lineOf(page, 'Coffee House')).toHaveCount(0);
     await expect(page.locator('.current-balance')).toHaveText('Current balance: 1,254.50 EUR');
+  });
+
+  test('a second confirm while the first delete is pending sends no second request', async ({ page, baseURL }) => {
+    const { transactions } = await open(page, baseURL, [coffee()], {
+      prepare: (stub) => {
+        // The answer comes 700 ms after the request arrived, so the first delete is still pending.
+        stub.deleteOutcome = async (id) => {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          stub.lines = stub.lines.filter((line) => line.id !== id);
+          return {
+            status: 200,
+            body: {
+              transactionId: id,
+              undoUntil: '2026-12-14T09:01:00Z',
+              undoRemainingMilliseconds: 60_000,
+              extensionsLeft: 10,
+            },
+          };
+        };
+      },
+    });
+    await deleteLineButton(page, LABEL_COFFEE).click();
+    const dialog = deleteDialog(page);
+    await expect(dialog).toBeVisible();
+    const confirm = confirmDeleteButton(page);
+    await confirm.click();
+    await expect.poll(() => transactions.deletes.length).toBe(1);
+    // The dialog stays open and the confirm control says it is unavailable until the answer comes.
+    await expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    await confirm.press('Enter');
+    await confirm.press('Space');
+    await expect(dialog).toBeVisible();
+    expect(transactions.deletes).toHaveLength(1);
+    await expect(undoButton(page, 'Coffee House')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(transactions.deletes).toHaveLength(1);
   });
 
   test('starts at 1:00 from the server value, still offers Undo at 59.9 s and ends at 60 s', async ({ page, baseURL }) => {
