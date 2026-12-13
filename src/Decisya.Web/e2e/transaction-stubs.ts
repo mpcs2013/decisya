@@ -23,7 +23,6 @@ import {
   RELOAD_LATEST,
   SUBMIT_ADD,
   SUBMIT_SAVE,
-  UNDO_AVAILABLE,
   moveSentence,
 } from '../src/transactions/messages';
 import {
@@ -605,11 +604,6 @@ export async function reachTransactionsState(
     return;
   }
 
-  const timed =
-    state === 'transactions-undo-time-left' ||
-    state === 'transactions-undo-warning' ||
-    state === 'transactions-undo-limit' ||
-    state === 'transactions-undo-ended';
   const lines = state === 'transactions-empty' ? [] : [coffee(), rent(), salary(), oldEntry()];
   const { transactions } = await stubTransactionsPage(page, lines);
   if (state === 'transactions-undo-limit') {
@@ -626,7 +620,7 @@ export async function reachTransactionsState(
     });
     return;
   }
-  await openTransactions(page, baseURL, { clock: timed });
+  await openTransactions(page, baseURL);
   const body = page.getByRole('main');
 
   switch (state) {
@@ -664,31 +658,39 @@ export async function reachTransactionsState(
       await deleteLineButton(page, LABEL_COFFEE).click();
       await expect(deleteDialog(page)).toBeVisible();
       return;
+    // The four undo states run on real time (no page.clock: in Firefox an installed clock crashes the
+    // page under axe's frame scan). The stubbed delete answer decides how much time the offer has.
     case 'transactions-undo-time-left':
-      await deleteLine(page, COFFEE_ENTRY);
-      await expect(page.getByRole('timer')).toHaveText('1:00');
-      break;
+      // The normal 60 s; real time runs, so the exact reading is not pinned.
+      await confirmDeleteOf(page, COFFEE_ENTRY);
+      await expect(undoEntry(page, COFFEE_ENTRY.id).getByRole('timer')).toBeVisible();
+      return;
     case 'transactions-undo-warning':
-      await deleteLine(page, COFFEE_ENTRY);
-      await page.clock.runFor(30_000);
+      // Starts inside the 30 s warning window: the first advance of the panel announces the warning.
+      // 28 s leaves far more than an axe run takes.
+      transactions.deleteRemainingMs = 28_000;
+      await confirmDeleteOf(page, COFFEE_ENTRY);
       await expect(body.getByText(ENDING_SOON)).toBeVisible();
-      await expect(page.getByRole('timer')).toHaveText('0:30');
-      break;
+      await expect(undoEntry(page, COFFEE_ENTRY.id).getByRole('timer')).toBeVisible();
+      return;
     case 'transactions-undo-limit':
-      await deleteLine(page, COFFEE_ENTRY);
+      await confirmDeleteOf(page, COFFEE_ENTRY);
       await expect(body.getByText(LIMIT_SENTENCE)).toBeVisible();
       await expect(addTimeButton(page, 'Coffee House')).toHaveAttribute('aria-disabled', 'true');
-      break;
+      return;
     case 'transactions-undo-ended':
-      await deleteLine(page, COFFEE_ENTRY);
-      await page.clock.runFor(60_000);
-      await expect(body.getByText(ENDED_ENTRY)).toBeVisible();
-      break;
+      // About four seconds left: the offer ends on its own and the web-first assertion waits for it.
+      transactions.deleteRemainingMs = 4_000;
+      await confirmDeleteOf(page, COFFEE_ENTRY);
+      await expect(body.getByText(ENDED_ENTRY)).toBeVisible({ timeout: 10_000 });
+      return;
   }
-  if (timed) {
-    // axe waits on page timers while it runs: let the clock run on from here. Every state above is
-    // already on screen and stays valid for far longer than an audit takes (the shortest left is 30 s).
-    await page.clock.resume();
-    await expect(body.getByText(UNDO_AVAILABLE).or(body.getByText(ENDED_ENTRY))).toBeVisible();
-  }
+}
+
+/** Deletes one line through the dialog and waits until its undo entry is offered; reads no countdown. */
+async function confirmDeleteOf(page: Page, deleted: DeletedLine): Promise<void> {
+  await deleteLineButton(page, deleted.line).first().click();
+  await expect(deleteDialog(page)).toBeVisible();
+  await confirmDeleteButton(page).click();
+  await expect(undoButton(page, deleted.entry)).toBeVisible();
 }
