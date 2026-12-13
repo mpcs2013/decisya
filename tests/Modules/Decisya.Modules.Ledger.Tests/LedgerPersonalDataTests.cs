@@ -1,0 +1,108 @@
+using System.Reflection;
+using Decisya.Modules.Ledger.Contracts;
+using Decisya.Modules.Ledger.Domain;
+using Decisya.SharedKernel.Observability;
+using Microsoft.Extensions.Logging;
+
+namespace Decisya.Modules.Ledger.Tests;
+
+/// <summary>
+/// Issue #413, G2 R-413-16 and NFR-99 (G3 M413-04): a payee name and a note are personal data. They carry
+/// <c>[Sensitive]</c> on the entity (<c>Payee.Name</c>, <c>LedgerTransaction.Note</c>) and on every request and DTO member
+/// named <c>Payee</c> or <c>Note</c>, so the log processor masks them; and the module's compiled log messages take no string
+/// but the three bounded fields <c>operation</c>, <c>result</c> and <c>reason</c>, no <c>long</c> (an amount), and no exception
+/// (a parser message can echo the body). The whole-repository log rule (<c>PersonalDataLogRuleTests</c>) covers the module's
+/// call sites. No database, no host.
+/// </summary>
+[Trait("Category", "Architecture")]
+public sealed class LedgerPersonalDataTests
+{
+    private const BindingFlags AllDeclared =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    private static readonly string[] BoundedStrings = ["operation", "result", "reason"];
+
+    private static readonly Type[] LoggerAndId = [typeof(ILogger), typeof(Guid)];
+
+    private static bool IsSensitive(PropertyInfo property) => property.GetCustomAttribute<SensitiveAttribute>() is not null;
+
+    [Fact]
+    public void Payee_Name_and_LedgerTransaction_Note_are_Sensitive()
+    {
+        IsSensitive(typeof(Payee).GetProperty(nameof(Payee.Name))!).Should().BeTrue();
+        IsSensitive(typeof(LedgerTransaction).GetProperty(nameof(LedgerTransaction.Note))!).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(typeof(CreateTransactionRequest), "Payee")]
+    [InlineData(typeof(CreateTransactionRequest), "Note")]
+    [InlineData(typeof(EditTransactionRequest), "Payee")]
+    [InlineData(typeof(EditTransactionRequest), "Note")]
+    [InlineData(typeof(TransactionDto), "Payee")]
+    [InlineData(typeof(TransactionDto), "Note")]
+    [InlineData(typeof(TransactionListItemDto), "Payee")]
+    [InlineData(typeof(TransactionListItemDto), "Note")]
+    public void Every_request_and_DTO_payee_and_note_member_is_Sensitive(Type type, string member)
+    {
+        var property = type.GetProperty(member);
+
+        property.Should().NotBeNull($"{type.Name} has a {member} member");
+        IsSensitive(property!).Should().BeTrue($"{type.Name}.{member} carries personal data");
+    }
+
+    [Fact]
+    public void No_contract_member_named_payee_or_note_is_left_unmarked()
+    {
+        var unmarked = typeof(LedgerErrorCodes).Assembly.GetExportedTypes()
+            .SelectMany(t => t.GetProperties().Select(p => (Type: t, Property: p)))
+            .Where(m => m.Property.Name is "Payee" or "Note" or "PayeeName")
+            .Where(m => !IsSensitive(m.Property))
+            .Select(m => $"{m.Type.Name}.{m.Property.Name}");
+
+        unmarked.Should().BeEmpty();
+    }
+
+    // ---- the compiled log messages ----
+
+    [Fact]
+    public void LedgerLog_methods_take_no_string_but_operation_result_and_reason_and_no_amount_or_exception()
+    {
+        var logType = typeof(LedgerModule).Assembly.GetType("Decisya.Modules.Ledger.Application.LedgerLog", throwOnError: true)!;
+        var methods = logType.GetMethods(AllDeclared)
+            .Where(m => m.GetCustomAttribute<System.Runtime.CompilerServices.CompilerGeneratedAttribute>() is null)
+            .Where(m => !m.IsSpecialName)
+            .ToList();
+
+        methods.Select(m => m.Name).Should().Contain(["Succeeded", "TransactionSucceeded", "Refused", "WriteForbidden"]);
+
+        foreach (var method in methods)
+        {
+            foreach (var parameter in method.GetParameters())
+            {
+                var type = Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType;
+
+                if (type == typeof(string))
+                {
+                    BoundedStrings.Should().Contain(parameter.Name!,$"{method.Name}: a string parameter is one of the bounded fields");
+                }
+                else
+                {
+                    LoggerAndId.Should().Contain(type, $"{method.Name}.{parameter.Name}: only the logger and an opaque id");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void LedgerLog_has_no_parameter_for_a_payee_a_note_an_amount_a_name_or_a_person()
+    {
+        var logType = typeof(LedgerModule).Assembly.GetType("Decisya.Modules.Ledger.Application.LedgerLog", throwOnError: true)!;
+        var names = logType.GetMethods(AllDeclared).SelectMany(m => m.GetParameters().Select(p => p.Name ?? string.Empty)).ToList();
+
+        names.Should().NotBeEmpty();
+        foreach (var forbidden in new[] { "payee", "note", "amount", "balance", "name", "person", "user", "email", "exception", "message", "date" })
+        {
+            names.Should().NotContain(n => n.Contains(forbidden, StringComparison.OrdinalIgnoreCase), forbidden);
+        }
+    }
+}

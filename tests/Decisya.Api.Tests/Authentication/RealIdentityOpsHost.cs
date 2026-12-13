@@ -36,10 +36,13 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
     private readonly HttpClient _client;
     private readonly TestTokenIssuer _issuer;
 
-    private RealIdentityOpsHost(WebApplicationFactory<Program> factory, TestTokenIssuer issuer, string owner, PersonSink sink)
+    private readonly string?[] _pooledStrings;
+
+    private RealIdentityOpsHost(WebApplicationFactory<Program> factory, TestTokenIssuer issuer, string owner, PersonSink sink, string?[] pooledStrings)
     {
         _factory = factory;
         _issuer = issuer;
+        _pooledStrings = pooledStrings;
         OwnerConnectionString = owner;
         Sink = sink;
         _client = factory.CreateClient();
@@ -84,6 +87,9 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
             configuration.Add(new("ConnectionStrings:ledger", apiConnection));
         }
 
+        var identityOpsString = identityOpsConnection?.Invoke(owner) ?? owner;
+        string?[] pooledStrings = [owner, identityOpsString, .. configuration.Select(pair => pair.Value)];
+
         var sink = new PersonSink();
         var factory = ApiTestFactory.Create(
             issuer,
@@ -92,11 +98,11 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
             configureServices: services =>
             {
                 services.RemoveAll<IPersonResolver>();
-                services.AddIdentityOpsModule(identityOpsConnection?.Invoke(owner) ?? owner);
+                services.AddIdentityOpsModule(identityOpsString);
                 services.AddSingleton<IStartupFilter>(new PersonProbeStartupFilter(sink));
             });
 
-        return new RealIdentityOpsHost(factory, issuer, owner, sink);
+        return new RealIdentityOpsHost(factory, issuer, owner, sink, pooledStrings);
     }
 
     public static async Task MigrateAsync(string ownerConnectionString, CancellationToken cancellationToken)
@@ -136,10 +142,21 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
     }
 
     /// <summary>Any method with an optional JSON body, bearer token attached (#402 route sweep).</summary>
-    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string token, string? jsonBody, CancellationToken cancellationToken)
+    public async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string path,
+        string token,
+        string? jsonBody,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        foreach (var header in headers ?? new Dictionary<string, string>())
+        {
+            request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
         if (jsonBody is not null)
         {
             request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
@@ -217,6 +234,9 @@ internal sealed class RealIdentityOpsHost : IAsyncDisposable
     {
         _client.Dispose();
         await _factory.DisposeAsync();
+
+        // Npgsql pools outlive the host and are keyed by the exact string: close them under every form the modules rewrote it to.
+        NpgsqlPools.ClearAllForms(_pooledStrings);
     }
 
     /// <summary>What the probe saw: the caller's identity id (from the principal) and the person id it carried, in-process only.</summary>

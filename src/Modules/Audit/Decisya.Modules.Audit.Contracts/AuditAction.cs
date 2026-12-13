@@ -31,4 +31,19 @@ public enum AuditAction
 
     /// <summary>A tenant owner deleted a ledger account that held no transaction (self-service). Subject = account id. Appended only by Modules.Ledger.</summary>
     LedgerAccountDelete = 8,
+
+    /// <summary>A tenant user (owner or member) added a ledger transaction. Subject = transaction id. Appended only by Modules.Ledger.</summary>
+    LedgerTransactionCreate = 9,
+
+    /// <summary>A tenant user edited a ledger transaction, a move to another account included. Subject = transaction id. Appended only by Modules.Ledger.</summary>
+    LedgerTransactionUpdate = 10,
+
+    /// <summary>A tenant user deleted a ledger transaction (undo window opened). Subject = transaction id. Appended only by Modules.Ledger.</summary>
+    LedgerTransactionDelete = 11,
+
+    /// <summary>A tenant user undid a deletion within its window. Subject = transaction id. Appended only by Modules.Ledger.</summary>
+    LedgerTransactionUndo = 12,
+
+    /// <summary>A tenant user extended a pending deletion's undo window by 60 s. Subject = transaction id. Appended only by Modules.Ledger.</summary>
+    LedgerTransactionUndoExtend = 13,
 }

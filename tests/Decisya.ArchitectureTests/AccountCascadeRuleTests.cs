@@ -27,6 +27,49 @@ public class AccountCascadeRuleTests
     }
 
     [Fact]
+    public void The_Ledger_transaction_table_points_at_Account_and_Payee_with_no_cascading_key()
+    {
+        var options = new DbContextOptionsBuilder<LedgerDbContext>().UseNpgsql(ModelOnlyConnectionString).Options;
+        using var db = new LedgerDbContext(options, new FixedNoTenant());
+
+        db.Model.GetEntityTypes().Select(e => e.ClrType.Name).Should().Contain(["Account", "Payee", "LedgerTransaction"]);
+
+        // The rule is not vacuous: the transaction entity declares exactly one key onto each principal.
+        var transaction = db.Model.GetEntityTypes().Single(e => e.ClrType.Name == "LedgerTransaction");
+        transaction.GetForeignKeys().Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee");
+
+        AccountCascadeRule.LedgerPrincipals.Should().Equal("Account", "Payee");
+        AccountCascadeRule.Violations(db.Model, AccountCascadeRule.LedgerPrincipals).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_red_fixture_with_a_cascading_key_onto_Payee_fails_the_rule_for_the_ledger_principals()
+    {
+        using var db = new PayeeCascadeFixture(Options<PayeeCascadeFixture>());
+
+        AccountCascadeRule.Violations(db.Model, AccountCascadeRule.LedgerPrincipals)
+            .Should().ContainSingle().Which.Should().Contain("PayeePosting references Payee with Cascade");
+    }
+
+    [Fact]
+    public void A_red_fixture_with_a_set_null_key_onto_Payee_fails_the_rule_for_the_ledger_principals()
+    {
+        using var db = new PayeeSetNullFixture(Options<PayeeSetNullFixture>());
+
+        AccountCascadeRule.Violations(db.Model, AccountCascadeRule.LedgerPrincipals)
+            .Should().ContainSingle().Which.Should().Contain("SetNull");
+    }
+
+    [Fact]
+    public void A_green_fixture_with_a_restricting_key_onto_Payee_passes_the_rule_for_the_ledger_principals()
+    {
+        using var db = new PayeeRestrictFixture(Options<PayeeRestrictFixture>());
+
+        db.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()).Should().ContainSingle("the fixture has the one key the rule looks at");
+        AccountCascadeRule.Violations(db.Model, AccountCascadeRule.LedgerPrincipals).Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_red_fixture_with_a_cascading_key_onto_Account_fails_the_rule()
     {
         using var db = new CascadeFixture(Options<CascadeFixture>());
@@ -85,6 +128,43 @@ public class AccountCascadeRuleTests
         public Guid Id { get; set; }
 
         public Guid AccountId { get; set; }
+    }
+
+    private sealed class Payee
+    {
+        public Guid Id { get; set; }
+    }
+
+    private sealed class PayeePosting
+    {
+        public Guid Id { get; set; }
+
+        public Guid PayeeId { get; set; }
+    }
+
+    private sealed class OptionalPayeePosting
+    {
+        public Guid Id { get; set; }
+
+        public Guid? PayeeId { get; set; }
+    }
+
+    private sealed class PayeeCascadeFixture(DbContextOptions<PayeeCascadeFixture> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.Entity<PayeePosting>().HasOne<Payee>().WithMany().HasForeignKey(p => p.PayeeId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    private sealed class PayeeSetNullFixture(DbContextOptions<PayeeSetNullFixture> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.Entity<OptionalPayeePosting>().HasOne<Payee>().WithMany().HasForeignKey(p => p.PayeeId).OnDelete(DeleteBehavior.SetNull);
+    }
+
+    private sealed class PayeeRestrictFixture(DbContextOptions<PayeeRestrictFixture> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.Entity<PayeePosting>().HasOne<Payee>().WithMany().HasForeignKey(p => p.PayeeId).OnDelete(DeleteBehavior.Restrict);
     }
 
     private sealed class OptionalPosting

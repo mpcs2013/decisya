@@ -32,7 +32,23 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         ("PUT", "/api/ledger/accounts/{accountId}/currency", """{"currency":"USD"}"""),
         ("PUT", "/api/ledger/accounts/{accountId}/opening-balance", """{"openingBalanceMinor":100}"""),
         ("DELETE", "/api/ledger/accounts/{accountId}", null),
+
+        // Issue #413: the seven transaction operations. The ids are random, so each call reaches its real handler and
+        // answers 404 or 400 (never a 5xx); the scan proves no person id or sub appears in any answer or header.
+        ("POST", "/api/ledger/transactions", TransactionBody),
+        ("GET", "/api/ledger/transactions/{transactionId}", null),
+        ("PUT", "/api/ledger/transactions/{transactionId}", EditBody),
+        ("DELETE", "/api/ledger/transactions/{transactionId}", null),
+        ("POST", "/api/ledger/transactions/{transactionId}/undo", null),
+        ("POST", "/api/ledger/transactions/{transactionId}/undo-extension", null),
+        ("GET", "/api/ledger/accounts/{accountId}/transactions", null),
     ];
+
+    private const string EditBody =
+        """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";
+
+    private const string TransactionBody =
+        """{"accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";
 
     private readonly TestTokenIssuer _issuer = DecisyaTestTokens.Create();
 
@@ -103,8 +119,10 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
             var token = host.TokenFor(caller.Sub, caller.Tenant.ToString());
             foreach (var (method, pattern, validBody) in Catalogue)
             {
-                var path = pattern.Replace("{accountId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
-                string?[] bodies = method is "POST" or "PUT" ? [validBody, "{}", "{not json"] : [null];
+                var path = pattern
+                    .Replace("{accountId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal)
+                    .Replace("{transactionId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
+                string?[] bodies = method is "POST" or "PUT" && validBody is not null ? [validBody, "{}", "{not json"] : [null];
                 foreach (var body in bodies)
                 {
                     using var response = await host.SendAsync(new HttpMethod(method), path, token, body, ct);
@@ -138,6 +156,126 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
             {
                 item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["role", "isCaller"]);
             }
+        }
+    }
+
+    /// <summary>
+    /// Issue #413, G3 M413-04 (e) and G1 Story 6 "The person id is in no response, URL, log or metric attribute of any transaction endpoint" [NFR-95]: the
+    /// sweep above reaches the seven new routes with random ids, so it proves 404 and 400 answers only. Here each tenant owns a real account and a real
+    /// transaction, so every transaction route answers 2xx as well (add, read, list, edit, delete, extend, undo), and a foreign caller's calls answer the
+    /// generic 404. No body, header or <c>Location</c> holds a canary person id (D, N and upper-case forms), a canary sub, or the other tenant's id.
+    /// </summary>
+    [Fact]
+    public async Task No_transaction_route_response_holds_a_canary_person_id_or_sub_with_real_transactions_as_each_tenant()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct, allModules: true);
+        try
+        {
+            var callers = new[]
+            {
+                (Sub: "sub-" + Guid.NewGuid().ToString("N"), Tenant: Guid.NewGuid()),
+                (Sub: "sub-" + Guid.NewGuid().ToString("N"), Tenant: Guid.NewGuid()),
+            };
+            var confirm = new Dictionary<string, string> { ["Decisya-Confirm"] = "delete" };
+            var persons = new List<Guid>();
+            foreach (var caller in callers)
+            {
+                using var provision = await host.GetAsync("/api/tenancy/me", host.TokenFor(caller.Sub, caller.Tenant.ToString()), ct);
+                provision.StatusCode.Should().Be(HttpStatusCode.OK);
+                persons.Add((await host.LinksOfAsync(caller.Sub, ct)).Single().Person);
+            }
+
+            var scanned = new List<(string Label, int Caller, string Text)>();
+
+            async Task<(HttpStatusCode Status, string Body)> CallAsync(
+                string label, int callerIndex, HttpMethod method, string path, string? body = null, bool withConfirm = false)
+            {
+                var caller = callers[callerIndex];
+                using var response = await host.SendAsync(
+                    method, path, host.TokenFor(caller.Sub, caller.Tenant.ToString()), body, ct, withConfirm ? confirm : null);
+                var text = await response.Content.ReadAsStringAsync(ct);
+                scanned.Add((label, callerIndex, text
+                    + string.Join('\n', response.Headers.Select(h => $"{h.Key}: {string.Join(',', h.Value)}"))
+                    + string.Join('\n', response.Content.Headers.Select(h => $"{h.Key}: {string.Join(',', h.Value)}"))
+                    + (response.Headers.Location?.ToString() ?? string.Empty)));
+                return (response.StatusCode, text);
+            }
+
+            static string Member(string json, string name)
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(json);
+                return document.RootElement.GetProperty(name).ValueKind == System.Text.Json.JsonValueKind.String
+                    ? document.RootElement.GetProperty(name).GetString()!
+                    : document.RootElement.GetProperty(name).GetRawText();
+            }
+
+            var accounts = new string[callers.Length];
+            var transactions = new string[callers.Length];
+            for (var index = 0; index < callers.Length; index++)
+            {
+                var who = index == 0 ? "A" : "B";
+                var account = await CallAsync($"{who} add account", index, HttpMethod.Post, "/api/ledger/accounts", """{"name":"Canary account","currency":"EUR"}""");
+                account.Status.Should().Be(HttpStatusCode.Created);
+                accounts[index] = Member(account.Body, "id");
+
+                var added = await CallAsync(
+                    $"{who} add", index, HttpMethod.Post, "/api/ledger/transactions",
+                    $$"""{"accountId":"{{accounts[index]}}","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""");
+                added.Status.Should().Be(HttpStatusCode.Created);
+                transactions[index] = Member(added.Body, "id");
+                Member(added.Body, "createdBy").Should().Be("you");
+                var version = Member(added.Body, "version");
+
+                (await CallAsync($"{who} read", index, HttpMethod.Get, $"/api/ledger/transactions/{transactions[index]}")).Status.Should().Be(HttpStatusCode.OK);
+                (await CallAsync($"{who} list", index, HttpMethod.Get, $"/api/ledger/accounts/{accounts[index]}/transactions")).Status.Should().Be(HttpStatusCode.OK);
+                (await CallAsync(
+                    $"{who} edit", index, HttpMethod.Put, $"/api/ledger/transactions/{transactions[index]}",
+                    $$"""{"version":"{{version}}","accountId":"{{accounts[index]}}","date":"2026-11-03","direction":"spending","amount":{"amountMinor":1300,"currency":"EUR"},"payee":"Canary payee","note":null}""")).Status
+                    .Should().Be(HttpStatusCode.OK);
+                (await CallAsync($"{who} delete", index, HttpMethod.Delete, $"/api/ledger/transactions/{transactions[index]}", withConfirm: true)).Status.Should().Be(HttpStatusCode.OK);
+                (await CallAsync($"{who} extend", index, HttpMethod.Post, $"/api/ledger/transactions/{transactions[index]}/undo-extension")).Status.Should().Be(HttpStatusCode.OK);
+                (await CallAsync($"{who} undo", index, HttpMethod.Post, $"/api/ledger/transactions/{transactions[index]}/undo")).Status.Should().Be(HttpStatusCode.OK);
+            }
+
+            // Each caller against the other's account and transaction: the generic 404 on every route.
+            for (var index = 0; index < callers.Length; index++)
+            {
+                var other = 1 - index;
+                var who = index == 0 ? "A" : "B";
+                var foreignTransaction = $"/api/ledger/transactions/{transactions[other]}";
+                (await CallAsync($"{who} foreign read", index, HttpMethod.Get, foreignTransaction)).Status.Should().Be(HttpStatusCode.NotFound);
+                (await CallAsync($"{who} foreign list", index, HttpMethod.Get, $"/api/ledger/accounts/{accounts[other]}/transactions")).Status.Should().Be(HttpStatusCode.NotFound);
+                (await CallAsync($"{who} foreign delete", index, HttpMethod.Delete, foreignTransaction, withConfirm: true)).Status.Should().Be(HttpStatusCode.NotFound);
+                (await CallAsync($"{who} foreign undo", index, HttpMethod.Post, $"{foreignTransaction}/undo")).Status.Should().Be(HttpStatusCode.NotFound);
+                (await CallAsync($"{who} foreign extend", index, HttpMethod.Post, $"{foreignTransaction}/undo-extension")).Status.Should().Be(HttpStatusCode.NotFound);
+                (await CallAsync(
+                    $"{who} foreign add", index, HttpMethod.Post, "/api/ledger/transactions",
+                    $$"""{"accountId":"{{accounts[other]}}","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1,"currency":"EUR"},"payee":"Canary payee","note":null}""")).Status
+                    .Should().Be(HttpStatusCode.NotFound);
+            }
+
+            scanned.Should().HaveCount(28, "the scan is not vacuous: eight calls and six foreign calls per tenant");
+            foreach (var (label, callerIndex, text) in scanned)
+            {
+                foreach (var forbidden in persons.SelectMany(Spellings))
+                {
+                    text.Should().NotContain(forbidden, $"{label}: no person id");
+                }
+
+                foreach (var caller in callers)
+                {
+                    text.Should().NotContain(caller.Sub, $"{label}: no identity id");
+                }
+
+                text.Should().NotContain(callers[1 - callerIndex].Tenant.ToString("D"), $"{label}: a response to one tenant holds no value of the other");
+                text.Should().NotContain(callers[1 - callerIndex].Tenant.ToString("N"), $"{label}: a response to one tenant holds no value of the other");
+            }
+        }
+        finally
+        {
+            // The host's dispose closes every pool form of its database (NpgsqlPools.ClearAllForms).
+            await host.DisposeAsync();
         }
     }
 

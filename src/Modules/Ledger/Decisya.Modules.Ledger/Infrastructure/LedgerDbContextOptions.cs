@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Decisya.Modules.Ledger.Infrastructure;
 
@@ -16,7 +17,22 @@ public static class LedgerDbContextOptions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        builder.UseNpgsql(connectionString, npgsql =>
+        builder.UseNpgsql(WithoutErrorDetail(connectionString), npgsql =>
             npgsql.MigrationsHistoryTable("__EFMigrationsHistory", LedgerDbContext.Schema));
+    }
+
+    /// <summary>
+    /// Forces the Npgsql error-detail switch off whatever the configured string says (issue #413, G3 M413-04 (d)): a
+    /// unique-violation detail would carry the payee or note text, which the module now stores. As in
+    /// <c>IdentityOpsConnection</c>, this one assignment names the switch only to turn it off. Sensitive-data logging is never enabled.
+    /// </summary>
+    internal static string WithoutErrorDetail(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            IncludeErrorDetail = false,
+        };
+
+        return builder.ConnectionString;
     }
 }

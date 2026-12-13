@@ -65,13 +65,16 @@ public sealed class LedgerCorrectDeleteIsolationTests(PostgresFixture pg)
     public async Task A_foreign_id_learns_nothing_whatever_the_request_would_otherwise_answer()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await CreateAsync(pg, ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await CreateAsync(pg, ct);
         h.Clock.Reset(Instant.FromUtc(2026, 12, 7, 12, 0));
         var accountOfA = await SeedAsync(h, TenantA, "A's account", ct);
         await SeedAsync(h, TenantB, "B's account", ct);
 
-        // Each request would be a different refusal on A's own account: a mismatch, a date too far ahead, "has transactions" (every account
-        // holds one here) and an unchanged pair. For B, all of them are the same outcome as for a missing id.
+        // A's account holds one real transaction (issue #413 replaced the EP-04 seam).
+        await h.AddOkAsync(TenantA, new TxInput(accountOfA, new LocalDate(2026, 11, 15), 100), ct);
+
+        // Each request would be a different refusal on A's own account: a mismatch, a date too far ahead, "has transactions" (A's
+        // account holds one here) and an unchanged pair. For B, all of them are the same outcome as for a missing id.
         var requests = new (string Currency, long? Minor, LocalDate? Date)[]
         {
             ("JPY", 125000, new LocalDate(2026, 11, 1)),
