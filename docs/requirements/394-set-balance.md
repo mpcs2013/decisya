@@ -63,7 +63,7 @@ Marco answered all ten questions on 2026-12-13 (`docs/ai/pipeline/394.md`, "G1 d
 - A14. This issue ships after #417 is merged: the dialog sits on a page that must exist on main. G2 and G3 may run before; G4 starts after #417's merge. [Q10]
 - A15. Time: no `Date.now()` in components; any timer uses the injectable clock of #417; E2E controls it (Playwright clock). The server's clock is fixed by the test host (fake `IClock`) wherever a date is asserted.
 - A16. **(not decided by Marco; flagged)** Payee does not apply to an adjustment. An adjustment has no payee and creates no payee row; the list shows the words "Balance adjustment" in the place of the payee. A payee sent for an adjustment is refused as invalid. Reason: the kind is the marker, a fixed payee would again be a payee someone could type (Marco's own argument), and no payee row is polluted. Reversal: a fixed payee label plus the kind, which keeps the payee column required.
-- A17. **(not decided by Marco; flagged)** The kind is fixed for life. An edit of an adjustment may change amount, direction, date and account (a move, with the destination currency rules of #413 A8b); payee and note do not apply (a payee or note sent for an adjustment is refused as invalid, the note stays empty). An edit can never turn an adjustment into an ordinary transaction or the reverse: the kind is not in the edit request and is never changed by an edit or a move. A delete, an undo and an undo extension work as for any transaction and keep the kind. The kind is never accepted from a request on the ordinary add or edit routes (a field not in the schema); only the new set-balance write creates an adjustment. Reason: a stable kind is what lets reports separate adjustments from cash flow; letting the kind change would defeat that. An edited adjustment stays an adjustment even when its amount no longer matches the balance it once set.
+- A17. **(not decided by Marco; flagged)** The kind is fixed for life. An edit of an adjustment may change amount, direction, date and account (a move, with the destination currency rules of #413 A8b); payee and note do not apply (a payee or note sent for an adjustment is refused as invalid, the note stays empty). An edit can never turn an adjustment into an ordinary transaction or the reverse: the kind is not in any request and is never changed by an edit or a move. Per G2 D4 there is one edit route per kind (the ordinary edit unchanged; a separate adjustment edit without payee and note); a `kind` member is `body_invalid`, and the wrong route for the stored kind is 409 `ledger.transaction_kind_mismatch`. A delete, an undo and an undo extension work as for any transaction and keep the kind. The kind is never accepted from a request on the ordinary add or edit routes (a field not in the schema); only the new set-balance write creates an adjustment. Reason: a stable kind is what lets reports separate adjustments from cash flow; letting the kind change would defeat that. An edited adjustment stays an adjustment even when its amount no longer matches the balance it once set.
 - A18. **(not decided by Marco; flagged)** Audit: creating an adjustment writes the one new dedicated action, with the transaction id as subject (as the #413 actions: no amount, date, account name or payee). An edit, delete, undo and extension of an adjustment write the existing #413 actions for those writes, with the transaction id only; none of them carries the kind. The set-balance write writes the new action only, never also the ordinary create action (exactly one record per successful write, NFR-83).
 - A19. The kind is returned as a closed value on every transaction response and every list line (names are G2's). Every existing row is "ordinary" after the migration, with 0 rows without a kind. Reports and filters by kind are out of scope here; the contract only makes them possible.
 
@@ -187,7 +187,8 @@ Scenario: The balance rises by an income adjustment
   When I choose the adjustment, type the new balance "1200.00" and submit
   Then one transaction is created: kind "balance adjustment", direction income, amount { amountMinor: 24550, currency: "EUR" }, dated 2026-12-13, no payee, no note
   And the balance reads 120000 minor units
-  And the page shows the first list line "Balance adjustment", "+245.50 EUR" with the balance after "1,200.00 EUR" and the current balance "1,200.00 EUR"
+  And the page shows a list line "Balance adjustment", "+245.50 EUR", dated 2026-12-13, with the balance after that line, and the current balance "1,200.00 EUR" equal to the new balance
+  And when no line is dated after the adjustment, it is the first line and its balance after is "1,200.00 EUR"; when a line is dated after it, the adjustment is not the first line and its balance after is the new balance minus the later lines, and only the current balance equals the new balance
   And the line says "Balance adjustment" in text in the place of the payee, and its direction is told by the sign and the words "Income" or "Spending" as for any line, never by colour alone
   And a screen reader reads the line as date, "Balance adjustment", direction and amount, balance after, in the order of an ordinary line
   And the kind is returned by the API on the response and on the list line, and no price, payee text or colour decides it
@@ -229,7 +230,8 @@ Scenario: An adjustment can be edited, deleted and undone, and keeps its kind  [
   Then "Edit" and "Delete" are offered as for any line, and a delete, an undo and an extension work as in #417, and the balance follows them
   And the edit form offers the date, direction, amount and account only: no payee field and no note field
   And after an edit, including a move to another account, the line is still "Balance adjustment" and the API still returns that kind
-  And no request of the add or edit routes can set or change the kind (a kind or payee member for an adjustment is refused as not in the schema or invalid)
+  And no request can set or change the kind: a `kind` member on the add or the edit is refused with 400 `body_invalid` (unknown member); a payee or note member on the adjustment's own edit is refused with 400 `body_invalid`
+  And the ordinary edit route used on an adjustment, and the adjustment edit route used on an ordinary transaction, are each refused with 409 `ledger.transaction_kind_mismatch`, nothing changes, no audit record is written, and the screen says "This transaction changed. The list has been reloaded." and reloads
   And an ordinary transaction can never become an adjustment, and an adjustment never an ordinary one
   And its creator reads "you" for me and "member" for the other person in the space, and its last editor is me
 
@@ -238,7 +240,7 @@ Scenario: The delete dialog and the undo panel name an adjustment  [A16]
   Then the confirmation dialog and the undo panel name it by its date, the words "Balance adjustment" and its amount, in text, with no payee, and two such entries are told apart by date and amount as in #417 Story 4
 
 Scenario: The kind is told in text on every surface  [Q2 C]
-  Then the words "Balance adjustment" appear in the list line, the edit form's heading, the delete dialog, the undo panel and the live region messages, as text nodes, never by an icon or colour alone, and the payee of an ordinary line is shown as in #417
+  Then the words "Balance adjustment" appear in the list line, the edit form (its heading and the dialog's accessible name read "Edit balance adjustment"), the delete dialog, the undo panel and the live region messages, as text nodes, never by an icon or colour alone, and the payee of an ordinary line is shown as in #417
 
 Scenario: Owner and member both can adjust
   Given the same account with a balance of 95450
@@ -311,7 +313,7 @@ Scenario: The account gets a transaction while the dialog is open
 
 Scenario: Nothing to change
   Given the new balance equals the stored opening balance
-  Then the screen refuses it as in Story 2, and a server refusal "opening balance unchanged" shows "Nothing was changed."
+  Then the screen refuses it as in Story 2, and a server refusal of #393's existing correction, which answers 400 `ledger.opening_balance_unchanged` (not 409; method 2 reuses that route unchanged, Q1 A), shows "Nothing was changed."
 ```
 
 ### Story 5: the API rules for the adjustment, the same for every caller (done-when: API covered by integration tests on the real host) [Q2, Q3, Q8, Q9]
@@ -332,7 +334,8 @@ Scenario: The kind is stored, returned and fixed  [Q2 C]
   Then a read and the list return "balance adjustment" for the first and "ordinary" for the second
   And a migrated database holds "ordinary" for every pre-existing row and 0 rows without a kind
   And the database refuses a row of the kind adjustment that holds a payee, and a row of the kind ordinary without a payee
-  And the add and edit routes refuse a kind member and a payee for an adjustment, and an edit leaves the kind unchanged, also on a move
+  And a `kind` member on the add or edit routes is 400 `body_invalid`, a payee or note member on the adjustment's own edit route is 400 `body_invalid`, and the ordinary edit route on an adjustment (or the adjustment edit route on an ordinary transaction) is 409 `ledger.transaction_kind_mismatch` (G2 D4)
+  And an edit leaves the kind unchanged, also on a move
 
 Scenario: An adjustment creates no payee  [A16]
   Then after an adjustment the space holds no new payee row, and the payee text of other transactions is unchanged
@@ -359,7 +362,7 @@ Scenario Outline: Invalid input is refused with a generic validation error
     | a balance sent as 12.5, 1e3 or a string                               |
     | a currency that is not the account's (400 currency mismatch)          |
     | a field not in the schema (direction, payee, date, creator, tenant)   |
-    | a body that is not JSON, or above 8 KB                                |
+    | a body that is not JSON, or above the write's limit (4 KiB for the set-balance write, 8 KiB for the adjustment edit) |
 
 Scenario: The same entitlement, roles and tenancy as a transaction add
   Then an owner and a member succeed, a space without "ledger.transactions" is refused as not entitled, and nothing is stored in either refusal
@@ -423,8 +426,9 @@ Scenario Outline: A refusal of the API has a fixed message at its place
     | 409 balance unchanged                    | 1      | "The new balance is the same as the current balance. Nothing was changed."                             | the balance field |
     | 409 adjustment out of range              | 1      | "The difference is too large for one adjustment."                                                     | the balance field |
     | 409 balance out of range                 | 1      | "This would take the balance beyond the largest amount that can be kept."                              | the balance field |
+    | 409 `ledger.transaction_kind_mismatch`   | edit of an adjustment or of an ordinary line | "This transaction changed. The list has been reloaded." and the list reloads | the page |
     | 409 account has transactions             | 2      | the reason text of Story 4; the page reloads                                                           | the dialog     |
-    | 409 opening balance unchanged            | 2      | "Nothing was changed."                                                                                 | the balance field |
+    | 400 `ledger.opening_balance_unchanged` (#393's route) | 2 | "Nothing was changed."                                                                                 | the balance field |
     | 400 opening date too far ahead           | 2      | "The opening date can be at most N days in the future." with N from the server                         | the date field |
     | 403                                      | 2      | "Only the owner can change an opening balance."                                                        | the dialog     |
     | 403 (any other)                          | 1 or 2 | the fixed 403 message of the accounts page                                                             | the dialog     |
@@ -631,6 +635,8 @@ New rows are proposed below for the orchestrator to add to `nfr.md` on this issu
 ## Out of scope
 
 A category on the adjustment (EP-06); payee suggestions or merge (EP-05); a "reconcile with a statement" flow, bulk adjustments and adjusting a balance at an earlier date; transfers and currency conversion; splitting a large difference (Q9 B); choosing the adjustment's date or note (Q6 B); changing #393's owner-only or "has transactions" rules (Q1 B, Q4 C); showing creator and last editor (EP-21#1); any change to #413's transaction model beyond the kind of Q2 C (and its payee rule A16); a pending-deletion list (the screen cannot know other sessions' pending undos, #417 Q6).
+
+G2 alignment (`docs/architecture/394-set-balance.md`, notes N-1 to N-3, decisions D1 to D10; Marco's decisions unchanged): the opening-balance "unchanged" refusal is 400 `ledger.opening_balance_unchanged` (#393's route, reused as is); Story 3's first-line wording holds only without later-dated lines, and the general rule is the current balance equals the new balance; the kind and payee/note refusals are `body_invalid` for a member that does not exist and 409 `ledger.transaction_kind_mismatch` for the wrong edit route; the adjustment's edit heading is "Edit balance adjustment"; the set-balance write's body limit is 4 KiB. G2 also raises O-1 for Marco (an ordinary payee typed "Balance adjustment" looks like an adjustment on screen; recommendation: accept, since the stored kind decides everything that counts); it does not block G3.
 
 Note for G2 (does not block): A16 to A18 are my assumptions on what Q2 C leaves open (no payee on an adjustment, a kind fixed for life, one dedicated audit action for creation only); G2 confirms them with Marco in one line each. Reports and filters by kind stay out of scope: the contract only makes them possible. The transaction-model, contract, SPA client and audit-set changes of Q2 C are in scope.
 
