@@ -1,11 +1,22 @@
+import { matchPath } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { ACCOUNTS_STATES, auditedPages } from '../e2e/audited-pages';
+import {
+  ACCOUNTS_STATES,
+  TRANSACTIONS_STATES,
+  auditedPages,
+  type AuditedPage,
+} from '../e2e/audited-pages';
 import { LEGAL_LANGUAGES, legalPages } from './legal/pages';
-import { routes } from './routes';
+import { TRANSACTIONS_ROUTE, routes } from './routes';
+
+// R-W29: a parameterised route is matched by its pattern, so it needs a concrete audited row.
+function audits(path: string, page: AuditedPage): boolean {
+  return matchPath({ path, end: true }, page.path) !== null;
+}
 
 describe('the axe audited-page list', () => {
   it.each(routes.map((route) => route.path))('audits the route %s', (path) => {
-    expect(auditedPages.some((page) => page.path === path && page.kind === 'route')).toBe(true);
+    expect(auditedPages.some((page) => audits(path, page) && page.kind === 'route')).toBe(true);
   });
 
   it('audits the denial page and the not-found page', () => {
@@ -15,7 +26,7 @@ describe('the axe audited-page list', () => {
 
   it('audits every gated route as denied or as allowed', () => {
     for (const route of routes.filter((candidate) => candidate.feature !== null)) {
-      const kinds = auditedPages.filter((page) => page.path === route.path).map((p) => p.kind);
+      const kinds = auditedPages.filter((page) => audits(route.path, page)).map((p) => p.kind);
       expect(kinds, route.path).toContain('route');
     }
   });
@@ -23,6 +34,32 @@ describe('the axe audited-page list', () => {
   it('has unique names', () => {
     const names = auditedPages.map((page) => page.name);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('the route table (R-W29)', () => {
+  it('lists exactly four routes in the primary navigation: Home, Accounts, Transactions, Scenarios', () => {
+    expect(routes.filter((route) => route.navigation).map((route) => route.label)).toEqual([
+      'Home',
+      'Accounts',
+      'Transactions',
+      'Scenarios',
+    ]);
+  });
+
+  it('keeps the account transactions page out of the navigation, behind the same key as Accounts', () => {
+    const page = routes.find((route) => route.path === TRANSACTIONS_ROUTE);
+    expect(page).toBeDefined();
+    expect(page?.navigation).toBe(false);
+    expect(page?.view).toBe('transactions');
+    expect(page?.feature).toBe(routes.find((route) => route.path === '/accounts')?.feature);
+  });
+
+  it('matches a concrete address by its pattern and nothing shorter', () => {
+    const concrete = '/accounts/5b0c1d2e-3f40-4a51-8b62-7c83d94ea5f6/transactions';
+    expect(matchPath({ path: TRANSACTIONS_ROUTE, end: true }, concrete)).not.toBeNull();
+    expect(matchPath({ path: '/accounts', end: true }, concrete)).toBeNull();
+    expect(matchPath({ path: TRANSACTIONS_ROUTE, end: true }, '/accounts')).toBeNull();
   });
 });
 
@@ -56,6 +93,43 @@ describe('the audited list covers the accounts screen in every state (#342, R-W1
   it('audits no other state of /accounts', () => {
     const states = auditedPages.filter((page) => page.path === '/accounts').map((page) => page.state);
     expect([...states].sort()).toEqual([...ACCOUNTS_STATES].sort());
+  });
+});
+
+describe('the audited list covers the transactions page in every state (#417, R-W29)', () => {
+  it('names eleven distinct states', () => {
+    expect(TRANSACTIONS_STATES).toHaveLength(11);
+    expect(new Set(TRANSACTIONS_STATES).size).toBe(11);
+  });
+
+  it('names the states of D10', () => {
+    for (const state of [
+      'transactions-empty',
+      'transactions-lines-with-history',
+      'transactions-add-errors',
+      'transactions-edit-currency-change',
+      'transactions-edit-conflict',
+      'transactions-delete-open',
+      'transactions-undo-time-left',
+      'transactions-undo-warning',
+      'transactions-undo-limit',
+      'transactions-undo-ended',
+      'transactions-not-found',
+    ] as const) {
+      expect(TRANSACTIONS_STATES, state).toContain(state);
+    }
+  });
+
+  it.each(TRANSACTIONS_STATES)('audits the page in the state %s once', (state) => {
+    const rows = auditedPages.filter(
+      (page) => audits(TRANSACTIONS_ROUTE, page) && page.kind === 'route' && page.state === state,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('audits no other state of the page', () => {
+    const states = auditedPages.filter((page) => audits(TRANSACTIONS_ROUTE, page)).map((page) => page.state);
+    expect([...states].sort()).toEqual([...TRANSACTIONS_STATES].sort());
   });
 });
 

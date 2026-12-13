@@ -23,13 +23,19 @@ const sources = walk(join(webRoot, 'src'))
   .filter((file) => /\.(ts|tsx)$/.test(file) && !file.endsWith('.test.ts'))
   .map((file) => ({ name: rel(file), text: readFileSync(file, 'utf8') }));
 
-/** The files of R-W1: calendar-date.ts is the one named exception (it handles no amount). */
+/**
+ * The files of R-W1 and R-W23. Two files are named exceptions because they handle no amount:
+ * calendar-date.ts (the leap-year rule) and undo-time.ts (the countdown's division and Math).
+ */
 const scanned = sources.filter(
   (file) =>
     (file.name.startsWith('src/money/') ||
       file.name === 'src/api/ledger.ts' ||
-      file.name.startsWith('src/accounts/')) &&
-    file.name !== 'src/accounts/calendar-date.ts',
+      file.name.startsWith('src/accounts/') ||
+      file.name.startsWith('src/transactions/') ||
+      file.name.startsWith('src/shared/')) &&
+    file.name !== 'src/shared/calendar-date.ts' &&
+    file.name !== 'src/transactions/undo-time.ts',
 );
 
 const banned = [
@@ -50,7 +56,11 @@ describe('R-W2: no floating-point construct in the amount code', () => {
     expect(names).toContain('src/api/ledger.ts');
     expect(names).toContain('src/accounts/form-model.ts');
     expect(names).toContain('src/accounts/AccountsPage.tsx');
-    expect(names).not.toContain('src/accounts/calendar-date.ts');
+    expect(names).toContain('src/transactions/form-model.ts');
+    expect(names).toContain('src/transactions/TransactionsPage.tsx');
+    expect(names).toContain('src/shared/isolated-text.ts');
+    expect(names).not.toContain('src/shared/calendar-date.ts');
+    expect(names).not.toContain('src/transactions/undo-time.ts');
   });
 
   it.each(banned)('finds no %s', (word) => {
@@ -90,7 +100,11 @@ describe('R-W2: no floating-point construct in the amount code', () => {
     expect(config).toContain("'src/money/**/*.ts'");
     expect(config).toContain("'src/api/ledger.ts'");
     expect(config).toContain("'src/accounts/**/*.{ts,tsx}'");
-    expect(config).toContain("'src/accounts/calendar-date.ts'");
+    expect(config).toContain("'src/transactions/**/*.{ts,tsx}'");
+    expect(config).toContain("'src/shared/**/*.{ts,tsx}'");
+    expect(config).toContain("'src/shared/calendar-date.ts'");
+    expect(config).toContain("'src/transactions/undo-time.ts'");
+    expect(config).toContain("'src/transactions/page-clock.ts'");
     expect(config).toContain("'no-restricted-syntax'");
     expect(config).toContain("'no-restricted-globals'");
     expect(config).toContain("'no-restricted-properties'");
@@ -99,9 +113,14 @@ describe('R-W2: no floating-point construct in the amount code', () => {
   it('keeps calendar-date.ts out of every other module', () => {
     const importers = sources
       .filter((file) => /from\s+['"][^'"]*calendar-date['"]/.test(file.text))
-      .map((file) => file.name);
-    expect(importers).toEqual(['src/accounts/form-model.ts']);
-    const calendar = sources.find((file) => file.name === 'src/accounts/calendar-date.ts');
+      .map((file) => file.name)
+      .sort();
+    expect(importers).toEqual([
+      'src/accounts/form-model.ts',
+      'src/transactions/form-model.ts',
+      'src/transactions/register-model.ts',
+    ]);
+    const calendar = sources.find((file) => file.name === 'src/shared/calendar-date.ts');
     expect(calendar?.text).not.toMatch(/^\s*import\b/m);
   });
 });

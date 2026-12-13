@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { auditedPages, type AuditedPage } from './audited-pages';
+import { auditedPages, TRANSACTIONS_STATES, type AuditedPage } from './audited-pages';
 import { expect, test } from './fixtures';
 import { reachAccountsState } from './ledger-stubs';
 import { signIn } from './support';
@@ -19,6 +19,11 @@ function targetOf(audited: AuditedPage): string {
 
 async function reachState(page: Page, baseURL: string, audited: AuditedPage): Promise<void> {
   const target = targetOf(audited);
+  if ((TRANSACTIONS_STATES as readonly string[]).includes(audited.state)) {
+    // #417 pass 2 wires the stubs and the page clock for these states. Until then they fail loudly
+    // instead of auditing the sign-in prompt and passing.
+    throw new Error(`The state ${audited.state} is not wired yet (#417, pass 2).`);
+  }
   switch (audited.state) {
     case 'signed-out':
       await page.goto(target);

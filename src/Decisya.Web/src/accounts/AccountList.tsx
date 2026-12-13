@@ -1,13 +1,16 @@
 import { useEffect, useRef, type ReactElement } from 'react';
+import { Link } from 'react-router';
 import type { Account, CorrectResult, LedgerDeps, RenameResult } from '../api/ledger';
 import { exponentOf } from '../money/currencies';
 import { formatMoney } from '../money/minor-units';
+import { transactionsPathOf } from '../routes';
 import { CorrectOpeningBalanceForm } from './CorrectOpeningBalanceForm';
 import {
   CORRECT_ACTION,
   DELETE_ACTION,
   HAS_TRANSACTIONS_SENTENCE,
   RENAME_ACTION,
+  TRANSACTIONS_ACTION,
   futureDateWarning,
 } from './messages';
 import { RenameAccountForm } from './RenameAccountForm';
@@ -91,6 +94,16 @@ function AccountItem(props: ItemProps): ReactElement {
       <p>
         Balance:{' '}
         {exponent === null ? account.balance.currency : formatMoney(account.balance.minor, exponent, account.balance.currency)}
+      </p>
+      {/* #417 D1: the link to the account's own page; the name makes each row's link distinct. */}
+      <p>
+        <Link to={transactionsPathOf(account.id)}>
+          {TRANSACTIONS_ACTION}
+          <span className="visually-hidden">
+            {' of '}
+            <bdi>{account.name}</bdi>
+          </span>
+        </Link>
       </p>
       {/* Text, never colour alone; static, so nothing is announced twice. The number is the server's. */}
       {account.openingDateDaysAhead !== null ? <p>{futureDateWarning(account.openingDateDaysAhead)}</p> : null}
