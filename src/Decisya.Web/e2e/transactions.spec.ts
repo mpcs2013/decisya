@@ -808,9 +808,11 @@ test.describe('text is text, and the page reflows', () => {
     await editButton(page, LABEL_COFFEE).click();
     const dialog = editDialog(page);
     await expect(dialog).toBeVisible();
-    const labels = await dialog.getByLabel('Account', { exact: true }).locator('option').evaluateAll((options) =>
-      options.map((option) => option.textContent ?? ''),
-    );
+    // Playwright's Firefox crashes the page when a locator resolves the options of this select
+    // (diagnosed for #417 on 2026-12-13), so the options are read through the select element.
+    const labels = await dialog
+      .getByLabel('Account', { exact: true })
+      .evaluate((select) => Array.from((select as HTMLSelectElement).options, (option) => option.textContent ?? ''));
     // Each label: one isolate at the start, the name without its own controls, one pop at the end.
     expect(labels).toEqual([
       '⁨<i>Main</i><b>Home</b>⁩ (EUR), current',
