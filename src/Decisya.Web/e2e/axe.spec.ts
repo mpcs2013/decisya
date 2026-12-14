@@ -8,8 +8,48 @@ import { reachTransactionsState, type TransactionsAxeState } from './transaction
 
 // NFR-40: axe with the five WCAG tags and no rule disabled, excluded or filtered, on every
 // page and state in audited-pages.ts. Keycloak's hosted pages are third-party and out of scope.
+// One temporary exception: the six rules in FIREFOX_UNDO_PANEL_CRASH_RULES, on the undo panel
+// of the four undo states, in Firefox only (see the constant).
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+// Playwright's Firefox crashes the page when any of these rules runs on the undo panel (diagnosed
+// for #417 on 2026-12-14, Playwright 1.65.0, Firefox 159.0, axe-core 4.14.0). The page outside the
+// panel and the panel's other rules keep the full audit in Firefox; these six rules on the panel
+// are audited in Chromium only, and Chromium's pass does not establish them in Firefox.
+// Temporary, tracked on backlog issue #243; remove when a Playwright/Firefox update no longer crashes.
+const FIREFOX_UNDO_PANEL_CRASH_RULES = [
+  'aria-allowed-attr',
+  'aria-conditional-attr',
+  'aria-prohibited-attr',
+  'label-content-name-mismatch',
+  'nested-interactive',
+  'target-size',
+];
+
+const UNDO_STATES: readonly AuditedState[] = [
+  'transactions-undo-time-left',
+  'transactions-undo-warning',
+  'transactions-undo-limit',
+  'transactions-undo-ended',
+];
+
+function isUndoState(state: AuditedState): boolean {
+  return UNDO_STATES.includes(state);
+}
+
+/** Firefox, undo states: the page without the panel, then the panel without the six crashing rules. */
+async function scanUndoStateInFirefox(page: Page) {
+  const outside = await new AxeBuilder({ page }).withTags(wcagTags).exclude('.undo-panel').analyze();
+  // The panel must exist, so the second scan cannot pass vacuously.
+  await expect(page.locator('.undo-panel')).toHaveCount(1);
+  const panel = await new AxeBuilder({ page })
+    .withTags(wcagTags)
+    .include('.undo-panel')
+    .disableRules(FIREFOX_UNDO_PANEL_CRASH_RULES)
+    .analyze();
+  return [...outside.violations, ...panel.violations];
+}
 
 /** The address to open: legal rows carry their language in the query. */
 function targetOf(audited: AuditedPage): string {
@@ -113,7 +153,7 @@ async function reachState(page: Page, baseURL: string, audited: AuditedPage): Pr
 }
 
 for (const audited of auditedPages) {
-  test(`axe: ${audited.name}`, async ({ page, baseURL, monitor }) => {
+  test(`axe: ${audited.name}`, async ({ page, baseURL, monitor, browserName }) => {
     if (baseURL === undefined) {
       throw new Error('The Playwright config must set baseURL.');
     }
@@ -131,9 +171,10 @@ for (const audited of auditedPages) {
     await reachState(page, baseURL, audited);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
-    const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
-    expect(
-      results.violations.map((violation) => `${violation.id}: ${violation.help}`),
-    ).toEqual([]);
+    const violations =
+      browserName === 'firefox' && isUndoState(audited.state)
+        ? await scanUndoStateInFirefox(page)
+        : (await new AxeBuilder({ page }).withTags(wcagTags).analyze()).violations;
+    expect(violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
   });
 }
