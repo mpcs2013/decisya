@@ -5,17 +5,30 @@ import { describe, expect, it } from 'vitest';
 import { MAX_WIRE_MINOR, MIN_WIRE_MINOR } from '../money/minor-units';
 import lock from './ledger-contract.lock.json';
 import {
+  CONFIRM_DELETE_VALUE,
+  CONFIRM_HEADER,
+  CURSOR_PATTERN,
+  DEFAULT_TRANSACTION_PAGE_SIZE,
   HAS_TRANSACTIONS_CODE,
   LIMIT_REACHED_CODE,
   OPENING_BALANCE_UNCHANGED_CODE,
   OPENING_DATE_TOO_FAR_CODE,
+  TRANSACTION_CODES,
+  TRANSACTION_PAGE_SIZES,
   WIRE_ACCOUNT_KEYS,
   WIRE_ACCOUNT_LIST_KEYS,
   WIRE_CORRECT_KEYS,
   WIRE_CREATE_KEYS,
   WIRE_CREATE_REQUIRED_KEYS,
+  WIRE_CREATE_TRANSACTION_KEYS,
+  WIRE_CREATE_TRANSACTION_REQUIRED_KEYS,
+  WIRE_DELETION_KEYS,
+  WIRE_EDIT_TRANSACTION_KEYS,
   WIRE_MONEY_KEYS,
   WIRE_RENAME_KEYS,
+  WIRE_TRANSACTION_ITEM_KEYS,
+  WIRE_TRANSACTION_KEYS,
+  WIRE_TRANSACTION_PAGE_KEYS,
   WIRE_USAGE_KEYS,
 } from './ledger';
 
@@ -26,8 +39,20 @@ interface Schema {
   readonly properties?: Record<string, { readonly minimum?: number; readonly maximum?: number; readonly enum?: string[] }>;
   readonly required?: readonly string[];
 }
+interface Parameter {
+  readonly name: string;
+  readonly in: string;
+  readonly required?: boolean;
+  readonly schema?: {
+    readonly enum?: readonly (string | number)[];
+    readonly default?: number;
+    readonly maxLength?: number;
+    readonly pattern?: string;
+  };
+}
 interface Operation {
   readonly responses: Record<string, unknown>;
+  readonly parameters?: readonly Parameter[];
 }
 interface Document {
   readonly paths: Record<string, Record<string, Operation>>;
@@ -100,6 +125,68 @@ describe('ledger.json and the client key lists', () => {
     ['/api/ledger/accounts/{accountId}/name', 'put', ['200', '400', '403', '404']],
     ['/api/ledger/accounts/{accountId}/opening-balance', 'put', ['200', '400', '403', '404', '409']],
     ['/api/ledger/accounts/{accountId}', 'delete', ['204', '403', '404', '409']],
+  ] as const)('%s %s answers the statuses the client handles', (path, verb, statuses) => {
+    const operation = document.paths[path]?.[verb];
+    expect(operation, `${verb} ${path} exists`).toBeDefined();
+    for (const status of statuses) {
+      expect(Object.keys(operation?.responses ?? {}), `${verb} ${path}`).toContain(status);
+    }
+  });
+});
+
+// R-W28 (#417): the transactions part of the client matches the same document.
+describe('ledger.json and the transaction key lists (R-W28)', () => {
+  it.each([
+    ['TransactionDto', WIRE_TRANSACTION_KEYS, WIRE_TRANSACTION_KEYS],
+    ['TransactionListItemDto', WIRE_TRANSACTION_ITEM_KEYS, WIRE_TRANSACTION_ITEM_KEYS],
+    ['TransactionPageDto', WIRE_TRANSACTION_PAGE_KEYS, WIRE_TRANSACTION_PAGE_KEYS],
+    ['TransactionDeletionDto', WIRE_DELETION_KEYS, WIRE_DELETION_KEYS],
+    ['CreateTransactionRequest', WIRE_CREATE_TRANSACTION_KEYS, WIRE_CREATE_TRANSACTION_REQUIRED_KEYS],
+    ['EditTransactionRequest', WIRE_EDIT_TRANSACTION_KEYS, WIRE_EDIT_TRANSACTION_KEYS],
+  ] as const)('%s has the members and required members the client uses', (name, members, required) => {
+    const found = schema(name);
+    expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(members));
+    expect(sorted(found.required ?? [])).toEqual(sorted(required));
+  });
+
+  it('names every code the client branches on', () => {
+    const codes = schema('ProblemDetails').properties?.code?.enum;
+    for (const code of Object.values(TRANSACTION_CODES)) {
+      expect(codes, code).toContain(code);
+    }
+  });
+
+  it('holds the register query: the page-size enum, its default, the cursor pattern and length', () => {
+    const operation = document.paths['/api/ledger/accounts/{accountId}/transactions']?.get;
+    expect(operation, 'the register operation exists').toBeDefined();
+    const pageSize = operation?.parameters?.find((parameter) => parameter.name === 'pageSize');
+    expect(pageSize?.in).toBe('query');
+    expect(pageSize?.schema?.enum).toEqual([...TRANSACTION_PAGE_SIZES]);
+    expect(pageSize?.schema?.default).toBe(DEFAULT_TRANSACTION_PAGE_SIZE);
+    const cursor = operation?.parameters?.find((parameter) => parameter.name === 'cursor');
+    expect(cursor?.in).toBe('query');
+    expect(cursor?.schema?.maxLength).toBe(96);
+    expect(cursor?.schema?.pattern).toBe('^[A-Za-z0-9_-]+$');
+    // The client's pattern is the contract's pattern with the same length bound.
+    expect(CURSOR_PATTERN.source).toBe('^[A-Za-z0-9_-]{1,96}$');
+  });
+
+  it('requires the confirm header on a delete and names its only value', () => {
+    const operation = document.paths['/api/ledger/transactions/{transactionId}']?.delete;
+    const confirm = operation?.parameters?.find((parameter) => parameter.name === CONFIRM_HEADER);
+    expect(confirm?.in).toBe('header');
+    expect(confirm?.required).toBe(true);
+    expect(confirm?.schema?.enum).toEqual([CONFIRM_DELETE_VALUE]);
+  });
+
+  it.each([
+    ['/api/ledger/transactions', 'post', ['201', '400', '403', '404', '409']],
+    ['/api/ledger/transactions/{transactionId}', 'get', ['200', '403', '404']],
+    ['/api/ledger/transactions/{transactionId}', 'put', ['200', '400', '403', '404', '409']],
+    ['/api/ledger/transactions/{transactionId}', 'delete', ['200', '400', '403', '404', '409']],
+    ['/api/ledger/transactions/{transactionId}/undo', 'post', ['200', '403', '404', '409', '410']],
+    ['/api/ledger/transactions/{transactionId}/undo-extension', 'post', ['200', '403', '404', '409', '410']],
+    ['/api/ledger/accounts/{accountId}/transactions', 'get', ['200', '400', '403', '404']],
   ] as const)('%s %s answers the statuses the client handles', (path, verb, statuses) => {
     const operation = document.paths[path]?.[verb];
     expect(operation, `${verb} ${path} exists`).toBeDefined();

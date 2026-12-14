@@ -9,8 +9,7 @@ export const LIMIT_REACHED_SENTENCE = 'You have reached the account limit of you
 export const MEMBER_STATEMENT = 'Only the owner of this space can add, change or delete accounts.';
 
 export const LIST_FAILED = 'Your accounts could not be loaded. Reload the page to try again.';
-export const SESSION_ENDED = 'Your session has ended. Sign in again to continue.';
-export const SIGN_IN_LABEL = 'Sign in';
+export { SESSION_ENDED, SIGN_IN_LABEL } from '../shared/messages';
 export const LIST_FORBIDDEN = 'Accounts are not available to you.';
 
 export const CREATE_INVALID =
@@ -73,6 +72,7 @@ export const SUBMIT_CREATE = 'Add account';
 export const SUBMIT_RENAME = 'Save';
 export const CANCEL_RENAME = 'Cancel';
 export const RENAME_ACTION = 'Rename';
+export const TRANSACTIONS_ACTION = 'Transactions';
 
 /** "{used} of {limit} accounts used", or the use alone when there is no limit. */
 export function usageText(used: number, limit: number | null): string {

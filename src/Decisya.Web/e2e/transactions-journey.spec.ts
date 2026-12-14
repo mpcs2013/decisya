@@ -1,0 +1,505 @@
+import { randomBytes } from 'node:crypto';
+import type { BrowserContext, Page, Request as PwRequest } from '@playwright/test';
+import { SUBMIT_CREATE } from '../src/accounts/messages';
+import {
+  DELETE_ACTION,
+  EDIT_ACTION,
+  EMPTY_LIST,
+  HEADING_PENDING,
+  MOVED_BEFORE,
+  NOT_FOUND_HEADING,
+  SUBMIT_ADD,
+  SUBMIT_SAVE,
+  extensionsLeftText,
+  moveSentence,
+} from '../src/transactions/messages';
+import { expect, test } from './fixtures';
+import { isAllowed, readAllowlist } from './legal-data';
+import { accountsJourneyRequiresFullPath, accountsOwnerFor, otherAccountsOwnerFor, signIn } from './support';
+import {
+  chooseTransactionsPath,
+  compareTransactionsFacts,
+  expectedAccountCreates,
+  noteCanary,
+  payeeCanary,
+  transactionsPathReport,
+  writesOutsideRun,
+  type TransactionsJourneyFact,
+} from './transactions-journey';
+
+// #417 D10, layer 2: one journey on the real stack, through the BFF, in a real browser. It proves the
+// round trip the stubbed layer cannot: the POST, the PUT with its version, and the DELETE with the
+// antiforgery header and the confirm header, each answered by the real server; one move; one undo; one
+// real extension; a final deletion left pending. It runs in the `-ledger` project of each browser,
+// after the accounts journey of the same user. No request is faked here: every request is observed,
+// never fulfilled. It writes only transactions it created, in accounts it created or, when the space
+// has no room for two, in the first account of the space (M417-05).
+
+const ACCOUNTS_PATH = '/api/ledger/accounts';
+const REGISTER_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}\/transactions$/;
+const CREATE_PATH = '/api/ledger/transactions';
+const ITEM_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}$/;
+const UNDO_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}\/undo$/;
+const EXTEND_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}\/undo-extension$/;
+const TRANSACTIONS_TITLE = 'Transactions – Decisya';
+
+/** The typed amount and its minor units, by the currency's decimal places. Test data only. */
+const AMOUNTS: Readonly<Record<number, { readonly typed: string; readonly minor: number }>> = {
+  0: { typed: '5', minor: 5 },
+  2: { typed: '4.50', minor: 450 },
+  3: { typed: '4.500', minor: 4500 },
+  4: { typed: '4.5000', minor: 45000 },
+};
+const EXPONENTS: Readonly<Record<string, number>> = { JPY: 0, KWD: 3, CLF: 4 };
+
+function amountFor(currency: string): { readonly typed: string; readonly minor: number } {
+  return AMOUNTS[EXPONENTS[currency] ?? 2] ?? { typed: '4.50', minor: 450 };
+}
+
+function requireBase(baseURL: string | undefined): string {
+  if (baseURL === undefined) {
+    throw new Error('The Playwright config must set baseURL.');
+  }
+  return baseURL;
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isRegisterRead(request: PwRequest): boolean {
+  return REGISTER_PATH.test(new URL(request.url()).pathname) && request.method() === 'GET';
+}
+function isCreate(request: PwRequest): boolean {
+  return new URL(request.url()).pathname === CREATE_PATH && request.method() === 'POST';
+}
+function isEdit(request: PwRequest): boolean {
+  return ITEM_PATH.test(new URL(request.url()).pathname) && request.method() === 'PUT';
+}
+function isDelete(request: PwRequest): boolean {
+  return ITEM_PATH.test(new URL(request.url()).pathname) && request.method() === 'DELETE';
+}
+function isUndo(request: PwRequest): boolean {
+  return UNDO_PATH.test(new URL(request.url()).pathname) && request.method() === 'POST';
+}
+function isExtend(request: PwRequest): boolean {
+  return EXTEND_PATH.test(new URL(request.url()).pathname) && request.method() === 'POST';
+}
+
+async function hasXsrfHeader(request: PwRequest): Promise<boolean> {
+  const value = (await request.allHeaders())['x-xsrf-token'];
+  return value !== undefined && value !== '';
+}
+
+async function readUsage(page: Page): Promise<{ status: number; used: number | null; limit: number | null }> {
+  return page.evaluate(async () => {
+    const response = await fetch('/api/ledger/accounts', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    if (response.status !== 200) {
+      return { status: response.status, used: null, limit: null };
+    }
+    const body = (await response.json()) as { usage: { used: number; limit: number | null } };
+    return { status: 200, used: body.usage.used, limit: body.usage.limit };
+  });
+}
+
+interface DeviceState {
+  readonly url: string;
+  readonly title: string;
+  readonly cookieNames: string[];
+  readonly cookieText: string;
+  readonly localEntries: string[];
+  readonly sessionEntries: string[];
+  readonly databases: string[];
+}
+
+async function readDeviceState(page: Page, context: BrowserContext): Promise<DeviceState> {
+  const cookies = await context.cookies(); // never document.cookie: it misses HttpOnly cookies
+  const inPage = await page.evaluate(async () => {
+    if (typeof indexedDB.databases !== 'function') {
+      throw new Error('indexedDB.databases is not available: the IndexedDB check cannot run.');
+    }
+    const databases = await indexedDB.databases();
+    return {
+      title: document.title,
+      localEntries: Object.entries(window.localStorage).flat(),
+      sessionEntries: Object.entries(window.sessionStorage).flat(),
+      databases: databases.map((database) => database.name ?? '(unnamed)'),
+    };
+  });
+  return {
+    url: page.url(),
+    cookieNames: cookies.map((cookie) => cookie.name),
+    cookieText: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join('\n'),
+    ...inPage,
+  };
+}
+
+/** The account id in a transactions address, or an error: the page the journey is on. */
+function accountIdOfUrl(page: Page): string {
+  const match = /^\/accounts\/([0-9a-f-]{36})\/transactions$/.exec(new URL(page.url()).pathname);
+  const id = match?.[1];
+  if (id === undefined) {
+    throw new Error('The journey is not on a transactions page.');
+  }
+  return id;
+}
+
+function lineOf(page: Page, payee: string): ReturnType<Page['locator']> {
+  return page.locator('li.transaction').filter({ hasText: payee });
+}
+function lineButton(page: Page, action: string, payee: string): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: new RegExp(`^${escapeRegex(action)} ${escapeRegex(payee)}, `) });
+}
+function entryOf(page: Page, id: string): ReturnType<Page['locator']> {
+  return page.locator(`[data-undo-entry="${id}"]`);
+}
+
+test('transactions journey on the real stack', async ({ page, context, browser, baseURL }, testInfo) => {
+  test.setTimeout(300_000);
+  const base = requireBase(baseURL);
+  const projectName = testInfo.project.name;
+  const owner = accountsOwnerFor(projectName);
+  const otherUser = otherAccountsOwnerFor(projectName);
+  const requiresFull = accountsJourneyRequiresFullPath();
+  const proved = new Set<TransactionsJourneyFact>();
+  const prove = (fact: TransactionsJourneyFact): void => {
+    proved.add(fact);
+  };
+  // Synthetic random-token texts: never a real name, payee or note (M417-05).
+  const token = randomBytes(4).toString('hex');
+  const payeeText = payeeCanary(token);
+  const editedPayee = `${payeeText}-edited`;
+  const noteText = noteCanary(token);
+  const eurName = `Ledger EUR ${token}`;
+  const jpyName = `Ledger JPY ${token}`;
+  const everCreatedIds: string[] = [];
+  const observedWrites: string[] = [];
+  const createdAccountNames: string[] = [];
+  let accountCreates = 0;
+  page.on('request', (request) => {
+    const pathname = new URL(request.url()).pathname;
+    // Every write that names a transaction in its address; the create's own address has no id.
+    if (request.method() !== 'GET' && pathname.startsWith(`${CREATE_PATH}/`)) {
+      observedWrites.push(pathname);
+    }
+  });
+
+  await signIn(page, base, owner);
+  const start = await readUsage(page);
+  expect(start.status, 'the account list answers 200 before the journey starts').toBe(200);
+  if (start.used === null) {
+    throw new Error('The transactions journey needs a readable account list.');
+  }
+  const choice = chooseTransactionsPath(start.used, start.limit, requiresFull);
+  if (!choice.ok) {
+    throw new Error(choice.message); // before any write
+  }
+  const path = choice.path;
+  const report = transactionsPathReport(path, projectName, start.used, start.limit, requiresFull);
+  testInfo.annotations.push({ type: 'transactions-journey-path', description: report });
+  console.log(`transactions-journey-path: ${report}`);
+
+  // ---- the account that holds the journey's transactions ----------------------------------------
+  let holderName = '';
+  let eurId = '';
+  let jpyId = '';
+  await page.goto('/accounts');
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
+  await expect(page.locator('.limit-use')).toBeVisible();
+
+  async function createAccount(name: string, currency: string): Promise<string> {
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Currency', { exact: true }).selectOption(currency);
+    const responded = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === ACCOUNTS_PATH && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: SUBMIT_CREATE, exact: true }).click();
+    const response = await responded;
+    expect(response.status(), 'the account is created').toBe(201);
+    accountCreates += 1;
+    createdAccountNames.push(name);
+    return ((await response.json()) as { id: string }).id;
+  }
+
+  await test.step('the accounts the journey writes in', async () => {
+    if (path === 'own-accounts') {
+      eurId = await createAccount(eurName, 'EUR');
+      jpyId = await createAccount(jpyName, 'JPY');
+      expect(accountCreates).toBe(expectedAccountCreates(path));
+      holderName = eurName;
+      prove('accounts-created');
+    } else {
+      // No room for two: the first account of the space holds the journey's own transactions.
+      holderName = ((await page.locator('.account h3').first().textContent()) ?? '').trim();
+      expect(holderName, 'the first account has a name').not.toBe('');
+      expect(accountCreates).toBe(expectedAccountCreates(path));
+    }
+  });
+
+  await test.step('the account row opens its transactions page', async () => {
+    const registerLoaded = page.waitForResponse((response) => isRegisterRead(response.request()));
+    await page.getByRole('link', { name: `Transactions of ${holderName}`, exact: true }).click();
+    expect((await registerLoaded).status(), 'the register answers 200').toBe(200);
+    await expect(page.getByRole('heading', { level: 1, name: `Transactions: ${holderName}`, exact: true })).toBeFocused();
+    await expect(page).toHaveTitle(TRANSACTIONS_TITLE);
+    prove('row-link-opens-page');
+    if (path === 'own-accounts') {
+      expect(accountIdOfUrl(page)).toBe(eurId);
+      await expect(page.getByText(EMPTY_LIST)).toBeVisible();
+    }
+    await expect(page.locator('.current-balance')).toContainText('Current balance');
+    prove('register-loaded');
+  });
+
+  const holderId = accountIdOfUrl(page);
+  const currencyLabel = (await page.locator('label').filter({ hasText: /^Amount in [A-Z]{3}$/ }).first().textContent()) ?? '';
+  const currency = currencyLabel.replace('Amount in ', '').trim();
+  const amount = amountFor(currency);
+  let transactionId = '';
+  let currentPayee = payeeText;
+  let leftAfterDelete = 0;
+
+  await test.step('add a transaction', async () => {
+    const date = await page.getByLabel('Date', { exact: true }).inputValue();
+    expect(date, 'the date field is prefilled with a calendar date').toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.getByLabel('Spending', { exact: true }).check();
+    await page.getByLabel(`Amount in ${currency}`, { exact: true }).fill(amount.typed);
+    await page.getByLabel('Payee', { exact: true }).fill(payeeText);
+    await page.getByLabel('Note (optional)', { exact: true }).fill(noteText);
+    const requested = page.waitForRequest(isCreate);
+    const responded = page.waitForResponse((response) => isCreate(response.request()));
+    await page.getByRole('button', { name: SUBMIT_ADD, exact: true }).click();
+    const request = await requested;
+    const response = await responded;
+    expect(request.postDataJSON() as unknown).toEqual({
+      accountId: holderId,
+      date,
+      direction: 'spending',
+      amount: { amountMinor: amount.minor, currency },
+      payee: payeeText,
+      note: noteText,
+    });
+    expect(String(request.postData())).toContain(`"amountMinor":${String(amount.minor)},`);
+    expect(await hasXsrfHeader(request), 'the create carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(201);
+    transactionId = ((await response.json()) as { id: string }).id;
+    everCreatedIds.push(transactionId);
+    prove('add-post-exact');
+    await expect(lineOf(page, payeeText)).toContainText(noteText);
+    await expect(page.locator('.status-message').filter({ hasText: `Transaction added: ${payeeText}` })).toBeVisible();
+    await expect(page.getByLabel('Date', { exact: true })).toBeFocused();
+    prove('add-listed');
+  });
+
+  await test.step('edit the payee with the version the server gave', async () => {
+    await lineButton(page, EDIT_ACTION, currentPayee).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction', exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Payee', { exact: true }).fill(editedPayee);
+    const requested = page.waitForRequest(isEdit);
+    const responded = page.waitForResponse((response) => isEdit(response.request()));
+    await dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true }).click();
+    const request = await requested;
+    const response = await responded;
+    const sent = request.postDataJSON() as { version: unknown; accountId: unknown; payee: unknown };
+    expect(typeof sent.version, 'the version is a string, sent as received').toBe('string');
+    expect(String(sent.version)).toMatch(/^[1-9][0-9]*$/);
+    expect(sent.accountId).toBe(holderId);
+    expect(sent.payee).toBe(editedPayee);
+    expect(new URL(request.url()).pathname).toBe(`${CREATE_PATH}/${transactionId}`);
+    expect(await hasXsrfHeader(request), 'the edit carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(200);
+    const saved = (await response.json()) as { version: string };
+    expect(saved.version, 'the saved transaction has a new version').not.toBe(sent.version);
+    prove('edit-put-version');
+    currentPayee = editedPayee;
+    await expect(dialog).toHaveCount(0);
+    await expect(lineOf(page, editedPayee)).toBeVisible();
+    await expect(lineButton(page, EDIT_ACTION, editedPayee)).toBeFocused();
+    prove('edit-listed');
+  });
+
+  await test.step('move the line to the JPY account, the amount typed again', async () => {
+    if (path !== 'own-accounts') {
+      return;
+    }
+    await lineButton(page, EDIT_ACTION, currentPayee).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction', exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Account', { exact: true }).selectOption(jpyId);
+    await expect(dialog.getByText(moveSentence('JPY', amountFor('EUR').typed, 'EUR'))).toBeVisible();
+    prove('move-sentence');
+    const yen = amountFor('JPY');
+    await dialog.getByLabel('Amount in JPY', { exact: true }).fill(yen.typed);
+    const requested = page.waitForRequest(isEdit);
+    const responded = page.waitForResponse((response) => isEdit(response.request()));
+    await dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true }).click();
+    const request = await requested;
+    const response = await responded;
+    const sent = request.postDataJSON() as { accountId: unknown; amount: unknown };
+    expect(sent.accountId).toBe(jpyId);
+    expect(sent.amount).toEqual({ amountMinor: yen.minor, currency: 'JPY' });
+    expect(await hasXsrfHeader(request), 'the move carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(200);
+    prove('move-put-200');
+    await expect(dialog).toHaveCount(0);
+    await expect(lineOf(page, editedPayee)).toHaveCount(0);
+    const moved = page.locator('.status-message').filter({ hasText: MOVED_BEFORE });
+    await expect(moved).toContainText(jpyName);
+    // The reload of the EUR page may still be answering: wait for the JPY account's own register.
+    const registerLoaded = page.waitForResponse(
+      (reply) => isRegisterRead(reply.request()) && new URL(reply.url()).pathname === `${ACCOUNTS_PATH}/${jpyId}/transactions`,
+    );
+    await moved.getByRole('link', { name: jpyName, exact: true }).click();
+    expect((await registerLoaded).status()).toBe(200);
+    expect(accountIdOfUrl(page)).toBe(jpyId);
+    await expect(lineOf(page, editedPayee)).toBeVisible();
+    prove('move-listed');
+  });
+
+  async function deleteConfirmed(): Promise<{ request: PwRequest; status: number; extensionsLeft: number; remainingMs: number }> {
+    await lineButton(page, DELETE_ACTION, currentPayee).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete this transaction?', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription(/You can undo the deletion for 60 seconds, and only while this page stays open\./);
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    const requested = page.waitForRequest(isDelete);
+    const responded = page.waitForResponse((response) => isDelete(response.request()));
+    await dialog.getByRole('button', { name: 'Delete transaction', exact: true }).click();
+    const request = await requested;
+    const response = await responded;
+    const answer = (await response.json()) as {
+      transactionId: string;
+      undoRemainingMilliseconds: number;
+      extensionsLeft: number;
+    };
+    expect(answer.transactionId).toBe(transactionId);
+    return {
+      request,
+      status: response.status(),
+      extensionsLeft: answer.extensionsLeft,
+      remainingMs: answer.undoRemainingMilliseconds,
+    };
+  }
+
+  await test.step('delete: the confirm header, the antiforgery header, no body, and the offer to undo', async () => {
+    const { request, status, extensionsLeft, remainingMs } = await deleteConfirmed();
+    expect(new URL(request.url()).pathname).toBe(`${CREATE_PATH}/${transactionId}`);
+    expect(await hasXsrfHeader(request), 'the delete carries X-XSRF-TOKEN').toBe(true);
+    expect((await request.allHeaders())['decisya-confirm'], 'the delete carries the confirm header').toBe('delete');
+    expect(request.postData(), 'a delete sends no body').toBeNull();
+    expect(status).toBe(200);
+    prove('delete-request-exact');
+    leftAfterDelete = extensionsLeft;
+    expect(remainingMs, 'the server leaves time to undo').toBeGreaterThan(0);
+    expect(remainingMs, 'the undo window is at most a minute').toBeLessThanOrEqual(60_000);
+    const entry = entryOf(page, transactionId);
+    await expect(page.getByRole('heading', { level: 2, name: HEADING_PENDING, exact: true })).toBeVisible();
+    await expect(entry.getByRole('timer')).toHaveText(/^(1:00|0:[0-5]\d)$/);
+    await expect(entry.getByText(extensionsLeftText(leftAfterDelete), { exact: true })).toBeVisible();
+    await expect(lineOf(page, editedPayee)).toHaveCount(0);
+    prove('undo-offer-shown');
+  });
+
+  await test.step('undo restores the line', async () => {
+    const entry = entryOf(page, transactionId);
+    const undoButton = page.getByRole('button', { name: `Undo deletion of ${editedPayee}`, exact: true });
+    await expect(undoButton).toBeFocused();
+    const requested = page.waitForRequest(isUndo);
+    const responded = page.waitForResponse((response) => isUndo(response.request()));
+    await undoButton.click();
+    const request = await requested;
+    expect(await hasXsrfHeader(request), 'the undo carries X-XSRF-TOKEN').toBe(true);
+    expect((await responded).status()).toBe(200);
+    await expect(entry).toHaveCount(0);
+    await expect(lineOf(page, editedPayee)).toBeVisible();
+    await expect(lineOf(page, editedPayee)).toBeFocused();
+    prove('undo-restored');
+  });
+
+  await test.step('delete again, add one minute for real, and leave the deletion pending', async () => {
+    const { status, extensionsLeft } = await deleteConfirmed();
+    expect(status).toBe(200);
+    leftAfterDelete = extensionsLeft;
+    const entry = entryOf(page, transactionId);
+    await expect(entry.getByRole('timer')).toHaveText(/^(1:00|0:[0-5]\d)$/);
+    const extendButton = page.getByRole('button', {
+      name: `Add time of 1 minute to the undo of ${editedPayee}`,
+      exact: true,
+    });
+    const requested = page.waitForRequest(isExtend);
+    const responded = page.waitForResponse((response) => isExtend(response.request()));
+    await extendButton.click();
+    const request = await requested;
+    const response = await responded;
+    expect(await hasXsrfHeader(request), 'the extension carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(200);
+    const answer = (await response.json()) as { transactionId: string; extensionsLeft: number };
+    expect(answer.transactionId).toBe(transactionId);
+    expect(answer.extensionsLeft, 'the server counts one extension used').toBe(leftAfterDelete - 1);
+    prove('extend-200');
+    await expect(entry.getByText(extensionsLeftText(answer.extensionsLeft), { exact: true })).toBeVisible();
+    await expect(entry.getByRole('timer')).toHaveText(/^[0-2]:\d\d$/);
+    // The offer stays: the last deletion is left pending and ends on the server by itself.
+    await expect(page.getByRole('button', { name: `Undo deletion of ${editedPayee}`, exact: true })).toBeVisible();
+    await expect(lineOf(page, editedPayee)).toHaveCount(0);
+    prove('final-delete-pending');
+  });
+
+  await test.step('nothing about the transactions is kept on the device', async () => {
+    // The positive anchor first: the pending offer is on screen, so the absence checks look at real data.
+    await expect(page.getByRole('heading', { level: 2, name: HEADING_PENDING, exact: true })).toBeVisible();
+    const state = await readDeviceState(page, context);
+    const allowlist = readAllowlist();
+    const haystack = [
+      state.url,
+      state.title,
+      state.cookieText,
+      ...state.localEntries,
+      ...state.sessionEntries,
+      ...state.databases,
+    ].join('\n');
+    for (const secret of [payeeText, editedPayee, noteText, ...createdAccountNames, holderName]) {
+      expect(haystack, 'device state holds a canary text').not.toContain(secret);
+    }
+    expect(state.title).toBe(TRANSACTIONS_TITLE);
+    expect(state.cookieNames.filter((name) => !isAllowed(allowlist, 'cookie', name))).toEqual([]);
+    expect(state.localEntries).toEqual([]);
+    expect(state.sessionEntries).toEqual([]);
+    expect(state.databases).toEqual([]);
+    prove('storage-clean');
+  });
+
+  await test.step('the other user does not see this account or its lines', async () => {
+    const otherContext = await browser.newContext({ baseURL: base, ignoreHTTPSErrors: true });
+    try {
+      const otherPage = await otherContext.newPage();
+      await signIn(otherPage, base, otherUser);
+      const accountId = accountIdOfUrl(page);
+      await otherPage.goto(`/accounts/${accountId}/transactions`);
+      // The positive anchor: the other user's own page has loaded and refused, then the absence is checked.
+      await expect(otherPage.getByRole('heading', { level: 1, name: NOT_FOUND_HEADING, exact: true })).toBeVisible();
+      for (const text of [payeeText, editedPayee, noteText, holderName]) {
+        await expect(otherPage.getByText(text)).toHaveCount(0);
+      }
+      const content = await otherPage.content();
+      for (const text of [payeeText, noteText]) {
+        expect(content).not.toContain(text);
+      }
+      prove('isolation');
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  // Only transactions this run created were written to, found by the ids of its own 201 answers.
+  expect(writesOutsideRun(everCreatedIds, observedWrites), 'write addresses of transactions this run did not create').toEqual([]);
+  prove('writes-only-own');
+  expect(observedWrites.length, 'the journey observed its own writes').toBeGreaterThan(0);
+
+  const { missing, extra } = compareTransactionsFacts(path, proved);
+  expect({ missing, extra }, `facts proved on the ${path} path`).toEqual({ missing: [], extra: [] });
+});

@@ -14,13 +14,15 @@ export const EMAILS: Record<DevUser, string> = {
 
 /**
  * The owner whose space the real-stack accounts journey uses (G2 D9): one per browser project,
- * so the two projects of one run never share a space. Any other project name is a mistake.
+ * so the two projects of one run never share a space. The transactions journey (#417 D10) runs in
+ * the `-ledger` project of the same browser, after the accounts journey, as the same user. Any
+ * other project name is a mistake.
  */
 export function accountsOwnerFor(projectName: string): DevUser {
-  if (projectName === 'firefox') {
+  if (projectName === 'firefox' || projectName === 'firefox-ledger') {
     return 'dev-alice';
   }
-  if (projectName === 'chromium') {
+  if (projectName === 'chromium' || projectName === 'chromium-ledger') {
     return 'dev-bob';
   }
   throw new Error(`No accounts journey owner is defined for the project "${projectName}".`);

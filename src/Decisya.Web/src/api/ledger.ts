@@ -428,6 +428,606 @@ export async function correctOpeningBalance(
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The transactions client (#417 D3). The same rules as above: fixed paths, apiFetch, an explicit
+// JSON content type, a timeout, every answer read as unknown, fail closed, no module state.
+// ---------------------------------------------------------------------------------------------
+
+// Key lists of ledger.json's schemas; the drift test compares them with the document.
+export const WIRE_TRANSACTION_KEYS = [
+  'id',
+  'accountId',
+  'date',
+  'direction',
+  'amount',
+  'payee',
+  'note',
+  'createdBy',
+  'lastEditedBy',
+  'version',
+] as const;
+export const WIRE_TRANSACTION_ITEM_KEYS = [...WIRE_TRANSACTION_KEYS, 'balanceAfter'] as const;
+export const WIRE_TRANSACTION_PAGE_KEYS = ['items', 'balance', 'pageSize', 'nextCursor'] as const;
+export const WIRE_DELETION_KEYS = [
+  'transactionId',
+  'undoUntil',
+  'undoRemainingMilliseconds',
+  'extensionsLeft',
+] as const;
+export const WIRE_CREATE_TRANSACTION_KEYS = [
+  'accountId',
+  'date',
+  'direction',
+  'amount',
+  'payee',
+  'note',
+] as const;
+export const WIRE_CREATE_TRANSACTION_REQUIRED_KEYS = [
+  'accountId',
+  'date',
+  'direction',
+  'amount',
+  'payee',
+] as const;
+export const WIRE_EDIT_TRANSACTION_KEYS = [
+  'version',
+  'accountId',
+  'date',
+  'direction',
+  'amount',
+  'payee',
+  'note',
+] as const;
+/** The register's query enum; the page offers exactly these sizes. */
+export const TRANSACTION_PAGE_SIZES = [10, 50, 100] as const;
+export type TransactionPageSize = (typeof TRANSACTION_PAGE_SIZES)[number];
+export const DEFAULT_TRANSACTION_PAGE_SIZE: TransactionPageSize = 50;
+/** The cursor's contract pattern and maximum length. */
+export const CURSOR_PATTERN = /^[A-Za-z0-9_-]{1,96}$/;
+export const CONFIRM_HEADER = 'Decisya-Confirm';
+export const CONFIRM_DELETE_VALUE = 'delete';
+/** Only the codes the client branches on. */
+export const TRANSACTION_CODES = {
+  currencyMismatch: 'ledger.currency_mismatch',
+  confirmationRequired: 'ledger.confirmation_required',
+  transactionChanged: 'ledger.transaction_changed',
+  transactionUnchanged: 'ledger.transaction_unchanged',
+  balanceOutOfRange: 'ledger.balance_out_of_range',
+  undoExpired: 'ledger.undo_expired',
+  undoExtensionLimit: 'ledger.undo_extension_limit',
+  cursorInvalid: 'ledger.cursor_invalid',
+} as const;
+
+export type Direction = 'income' | 'spending';
+export type WireActor = 'you' | 'member' | 'formerMember';
+
+export interface WireCreateTransactionRequest {
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: WireMoney;
+  readonly payee: string;
+  readonly note: string | null;
+}
+export interface WireEditTransactionRequest extends WireCreateTransactionRequest {
+  readonly version: string;
+}
+export interface WireTransaction {
+  readonly id: string;
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: WireMoney;
+  readonly payee: string;
+  readonly note: string | null;
+  readonly createdBy: WireActor;
+  readonly lastEditedBy: WireActor;
+  readonly version: string;
+}
+export interface WireTransactionListItem extends WireTransaction {
+  readonly balanceAfter: WireMoney;
+}
+export interface WireTransactionPage {
+  readonly items: readonly WireTransactionListItem[];
+  readonly balance: WireMoney;
+  readonly pageSize: number;
+  readonly nextCursor: string | null;
+}
+export interface WireTransactionDeletion {
+  readonly transactionId: string;
+  readonly undoUntil: string;
+  readonly undoRemainingMilliseconds: number;
+  readonly extensionsLeft: number;
+}
+
+/** Client model: the amount is positive and the direction gives the sign; no actor members (Q2 B). */
+export interface Transaction {
+  readonly id: string;
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: Money;
+  readonly payee: string;
+  readonly note: string | null;
+  readonly version: string;
+}
+export interface TransactionLine extends Transaction {
+  readonly balanceAfter: Money;
+}
+export interface TransactionPage {
+  readonly items: readonly TransactionLine[];
+  readonly balance: Money;
+  readonly pageSize: TransactionPageSize;
+  readonly nextCursor: string | null;
+}
+/** The answer to a delete or an extension. undoUntil is not kept (D4). */
+export interface Deletion {
+  readonly transactionId: string;
+  readonly remainingMs: number;
+  readonly extensionsLeft: number;
+}
+
+export interface TransactionInput {
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: Money;
+  readonly payee: string;
+  readonly note: string | null;
+}
+
+export type ListTransactionsResult =
+  | { readonly kind: 'ok'; readonly page: TransactionPage }
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'cursor-invalid' }
+  | LedgerFailure;
+export type GetTransactionResult =
+  | { readonly kind: 'ok'; readonly transaction: Transaction }
+  | { readonly kind: 'not-found' }
+  | LedgerFailure;
+type WriteRefusal =
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'currency-mismatch' }
+  | { readonly kind: 'balance-out-of-range' }
+  | { readonly kind: 'not-found' };
+export type CreateTransactionResult =
+  | { readonly kind: 'created'; readonly transaction: Transaction }
+  | WriteRefusal
+  | LedgerFailure;
+export type EditTransactionResult =
+  | { readonly kind: 'saved'; readonly transaction: Transaction }
+  | WriteRefusal
+  | { readonly kind: 'changed' }
+  | { readonly kind: 'unchanged' }
+  | LedgerFailure;
+export type DeleteTransactionResult =
+  | { readonly kind: 'deleted'; readonly deletion: Deletion }
+  | { readonly kind: 'not-confirmed' }
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'changed' }
+  | { readonly kind: 'balance-out-of-range' }
+  | LedgerFailure;
+export type UndoResult =
+  | { readonly kind: 'restored'; readonly transaction: Transaction }
+  | { readonly kind: 'expired' }
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'balance-out-of-range' }
+  | LedgerFailure;
+export type ExtendResult =
+  | { readonly kind: 'extended'; readonly deletion: Deletion }
+  | { readonly kind: 'expired' }
+  | { readonly kind: 'limit' }
+  | { readonly kind: 'not-found' }
+  | LedgerFailure;
+
+const VERSION_PATTERN = /^[1-9][0-9]{0,15}$/;
+const DIRECTIONS: readonly string[] = ['income', 'spending'];
+const TRANSACTIONS_PATH = '/api/ledger/transactions';
+
+function isDirection(value: unknown): value is Direction {
+  return typeof value === 'string' && DIRECTIONS.includes(value);
+}
+
+/** True for a lower-case canonical UUID: the only form of an id that reaches a path. */
+export function isCanonicalId(value: unknown): value is string {
+  return typeof value === 'string' && CANONICAL_UUID.test(value);
+}
+
+/** The code of a problem body: the only member of an error answer the client reads. */
+function codeOf(body: unknown): string | null {
+  return isRecord(body) && typeof body.code === 'string' ? body.code : null;
+}
+
+/** A body member that is a string or null; undefined for anything else. */
+function stringOrNull(value: unknown): string | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  return typeof value === 'string' ? value : undefined;
+}
+
+function parseTransactionMembers(body: Record<string, unknown>): Transaction | null {
+  const { id, accountId, date, direction, payee, version } = body;
+  if (!isCanonicalId(id) || !isCanonicalId(accountId)) {
+    return null;
+  }
+  if (typeof date !== 'string' || !CALENDAR_DATE.test(date) || !isDirection(direction)) {
+    return null;
+  }
+  const note = stringOrNull(body.note);
+  if (typeof payee !== 'string' || note === undefined) {
+    return null;
+  }
+  if (typeof version !== 'string' || !VERSION_PATTERN.test(version)) {
+    return null;
+  }
+  const amount = parseMoney(body.amount);
+  // An amount is unsigned and at least one minor unit; the direction gives the sign.
+  if (amount === null || amount.minor < 1n) {
+    return null;
+  }
+  return { id, accountId, date, direction, amount, payee, note, version };
+}
+
+/**
+ * One transaction. createdBy and lastEditedBy must be present and are dropped (Q2 B: nothing of
+ * them is shown until EP-21); unknown members are ignored.
+ */
+export function parseTransaction(body: unknown): Transaction | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_TRANSACTION_KEYS)) {
+    return null;
+  }
+  return parseTransactionMembers(body);
+}
+
+function parseTransactionLine(
+  body: unknown,
+  accountId: string,
+  currency: string,
+): TransactionLine | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_TRANSACTION_ITEM_KEYS)) {
+    return null;
+  }
+  const transaction = parseTransactionMembers(body);
+  const balanceAfter = parseMoney(body.balanceAfter);
+  if (transaction === null || balanceAfter === null) {
+    return null;
+  }
+  if (transaction.accountId !== accountId) {
+    return null;
+  }
+  if (transaction.amount.currency !== currency || balanceAfter.currency !== currency) {
+    return null;
+  }
+  return { ...transaction, balanceAfter };
+}
+
+/** One register page of the requested account at the requested size; anything else fails it. */
+export function parseTransactionPage(
+  body: unknown,
+  accountId: string,
+  pageSize: TransactionPageSize,
+): TransactionPage | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_TRANSACTION_PAGE_KEYS)) {
+    return null;
+  }
+  const rawItems = body.items;
+  const nextCursor = stringOrNull(body.nextCursor);
+  const balance = parseMoney(body.balance);
+  if (balance === null || !Array.isArray(rawItems) || body.pageSize !== pageSize) {
+    return null;
+  }
+  if (nextCursor === undefined || (nextCursor !== null && !CURSOR_PATTERN.test(nextCursor))) {
+    return null;
+  }
+  const items: TransactionLine[] = [];
+  for (const raw of rawItems as unknown[]) {
+    const line = parseTransactionLine(raw, accountId, balance.currency);
+    if (line === null) {
+      return null;
+    }
+    items.push(line);
+  }
+  return { items, balance, pageSize, nextCursor };
+}
+
+/**
+ * A deletion or extension answer. It must be about the transaction that was asked for (T417-10):
+ * another id fails the answer. undoUntil must be present and is dropped.
+ */
+export function parseDeletion(body: unknown, requestedId: string): Deletion | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_DELETION_KEYS)) {
+    return null;
+  }
+  const { transactionId, undoUntil, undoRemainingMilliseconds, extensionsLeft } = body;
+  if (!isCanonicalId(transactionId) || transactionId !== requestedId) {
+    return null;
+  }
+  if (typeof undoUntil !== 'string') {
+    return null;
+  }
+  if (!isCount(undoRemainingMilliseconds) || !isCount(extensionsLeft)) {
+    return null;
+  }
+  return { transactionId, remainingMs: undoRemainingMilliseconds, extensionsLeft };
+}
+
+function transactionPayload(input: TransactionInput): WireCreateTransactionRequest {
+  return {
+    accountId: input.accountId,
+    date: input.date,
+    direction: input.direction,
+    amount: { amountMinor: toWireAmount(input.amount.minor), currency: input.amount.currency },
+    payee: input.payee,
+    // Blank after trimming is null; anything else goes exactly as typed.
+    note: input.note !== null && input.note.trim() === '' ? null : input.note,
+  };
+}
+
+function bodylessRequest(method: 'GET' | 'POST' | 'DELETE', headers?: Record<string, string>): RequestInit {
+  return { method, ...(headers === undefined ? {} : { headers }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+}
+
+/** The outcome of a refused create or edit that both share. */
+function writeRefusal(status: number, code: string | null): WriteRefusal | LedgerFailure {
+  if (status === 400) {
+    return code === TRANSACTION_CODES.currencyMismatch ? { kind: 'currency-mismatch' } : { kind: 'invalid' };
+  }
+  if (status === 404) {
+    return { kind: 'not-found' };
+  }
+  if (status === 409 && code === TRANSACTION_CODES.balanceOutOfRange) {
+    return { kind: 'balance-out-of-range' };
+  }
+  return failureOf(status);
+}
+
+/** The status of a problem answer whose code decides the outcome. */
+function needsCode(status: number): boolean {
+  return status === 400 || status === 409;
+}
+
+export async function listTransactions(
+  accountId: string,
+  pageSize: TransactionPageSize,
+  cursor: string | null,
+  deps: LedgerDeps = defaultDeps,
+): Promise<ListTransactionsResult> {
+  if (!CANONICAL_UUID.test(accountId)) {
+    return FAILED;
+  }
+  if (cursor !== null && !CURSOR_PATTERN.test(cursor)) {
+    return { kind: 'cursor-invalid' };
+  }
+  const query = `pageSize=${String(pageSize)}${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+  try {
+    const response = await deps.fetch(
+      `${ACCOUNTS_PATH}/${encodeURIComponent(accountId)}/transactions?${query}`,
+      bodylessRequest('GET'),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const page = parseTransactionPage(await readJson(response), accountId, pageSize);
+      return page === null ? FAILED : { kind: 'ok', page };
+    }
+    if (response.status === 400) {
+      return codeOf(await readJson(response)) === TRANSACTION_CODES.cursorInvalid
+        ? { kind: 'cursor-invalid' }
+        : FAILED;
+    }
+    if (response.status === 404) {
+      return { kind: 'not-found' };
+    }
+    return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function getTransaction(
+  transactionId: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<GetTransactionResult> {
+  if (!CANONICAL_UUID.test(transactionId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}`,
+      bodylessRequest('GET'),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const transaction = parseTransaction(await readJson(response));
+      return transaction === null || transaction.id !== transactionId
+        ? FAILED
+        : { kind: 'ok', transaction };
+    }
+    if (response.status === 404) {
+      return { kind: 'not-found' };
+    }
+    return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function createTransaction(
+  input: TransactionInput,
+  deps: LedgerDeps = defaultDeps,
+): Promise<CreateTransactionResult> {
+  if (!CANONICAL_UUID.test(input.accountId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      TRANSACTIONS_PATH,
+      jsonRequest('POST', transactionPayload(input)),
+      deps.onForbidden,
+    );
+    if (response.status === 201) {
+      const transaction = parseTransaction(await readJson(response));
+      return transaction === null || transaction.accountId !== input.accountId
+        ? FAILED
+        : { kind: 'created', transaction };
+    }
+    const code = needsCode(response.status) ? codeOf(await readJson(response)) : null;
+    return writeRefusal(response.status, code);
+  } catch {
+    return FAILED;
+  }
+}
+
+/** Sends the version exactly as received; the destination account id in the input moves the line. */
+export async function editTransaction(
+  transactionId: string,
+  version: string,
+  input: TransactionInput,
+  deps: LedgerDeps = defaultDeps,
+): Promise<EditTransactionResult> {
+  if (!CANONICAL_UUID.test(transactionId) || !CANONICAL_UUID.test(input.accountId)) {
+    return FAILED;
+  }
+  try {
+    const payload: WireEditTransactionRequest = { ...transactionPayload(input), version };
+    const response = await deps.fetch(
+      `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}`,
+      jsonRequest('PUT', payload),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const transaction = parseTransaction(await readJson(response));
+      return transaction === null || transaction.id !== transactionId || transaction.accountId !== input.accountId
+        ? FAILED
+        : { kind: 'saved', transaction };
+    }
+    const code = needsCode(response.status) ? codeOf(await readJson(response)) : null;
+    if (response.status === 409 && code === TRANSACTION_CODES.transactionChanged) {
+      return { kind: 'changed' };
+    }
+    if (response.status === 409 && code === TRANSACTION_CODES.transactionUnchanged) {
+      return { kind: 'unchanged' };
+    }
+    return writeRefusal(response.status, code);
+  } catch {
+    return FAILED;
+  }
+}
+
+/**
+ * Deletes one transaction: the confirm header and no body. This is the one place the header is set;
+ * the page calls this function from the delete dialog's confirm handler only (M417-03 a).
+ */
+export async function deleteTransaction(
+  transactionId: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<DeleteTransactionResult> {
+  if (!CANONICAL_UUID.test(transactionId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}`,
+      bodylessRequest('DELETE', { [CONFIRM_HEADER]: CONFIRM_DELETE_VALUE }),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const deletion = parseDeletion(await readJson(response), transactionId);
+      return deletion === null ? FAILED : { kind: 'deleted', deletion };
+    }
+    if (response.status === 404) {
+      return { kind: 'not-found' };
+    }
+    if (needsCode(response.status)) {
+      const code = codeOf(await readJson(response));
+      if (response.status === 400 && code === TRANSACTION_CODES.confirmationRequired) {
+        return { kind: 'not-confirmed' };
+      }
+      if (response.status === 409 && code === TRANSACTION_CODES.transactionChanged) {
+        return { kind: 'changed' };
+      }
+      if (response.status === 409 && code === TRANSACTION_CODES.balanceOutOfRange) {
+        return { kind: 'balance-out-of-range' };
+      }
+      return FAILED;
+    }
+    return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function undoTransactionDelete(
+  transactionId: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<UndoResult> {
+  if (!CANONICAL_UUID.test(transactionId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}/undo`,
+      bodylessRequest('POST'),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const transaction = parseTransaction(await readJson(response));
+      // The restored transaction must be the one that was asked for (T417-10).
+      return transaction === null || transaction.id !== transactionId
+        ? FAILED
+        : { kind: 'restored', transaction };
+    }
+    if (response.status === 410) {
+      return { kind: 'expired' };
+    }
+    if (response.status === 404) {
+      return { kind: 'not-found' };
+    }
+    if (response.status === 409) {
+      return codeOf(await readJson(response)) === TRANSACTION_CODES.balanceOutOfRange
+        ? { kind: 'balance-out-of-range' }
+        : FAILED;
+    }
+    return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function extendTransactionUndo(
+  transactionId: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<ExtendResult> {
+  if (!CANONICAL_UUID.test(transactionId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}/undo-extension`,
+      bodylessRequest('POST'),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const deletion = parseDeletion(await readJson(response), transactionId);
+      return deletion === null ? FAILED : { kind: 'extended', deletion };
+    }
+    if (response.status === 410) {
+      return { kind: 'expired' };
+    }
+    if (response.status === 404) {
+      return { kind: 'not-found' };
+    }
+    if (response.status === 409) {
+      return codeOf(await readJson(response)) === TRANSACTION_CODES.undoExtensionLimit
+        ? { kind: 'limit' }
+        : FAILED;
+    }
+    return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
 /** Deletes an account that holds no transaction: DELETE, no body, no content type. */
 export async function deleteAccount(accountId: string, deps: LedgerDeps = defaultDeps): Promise<DeleteResult> {
   if (!CANONICAL_UUID.test(accountId)) {

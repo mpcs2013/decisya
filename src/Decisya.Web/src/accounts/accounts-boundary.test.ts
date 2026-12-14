@@ -37,6 +37,8 @@ function specifiersOf(text: string): string[] {
 }
 
 describe('R-W10: import boundaries of src/accounts', () => {
+  // #417 R-W24: the accounts screen gains the shared folder (the moved files) and the route table
+  // (the link to an account's transactions page), and nothing else.
   const allowed = new Set([
     'react',
     'react-router',
@@ -44,6 +46,7 @@ describe('R-W10: import boundaries of src/accounts', () => {
     '../api/tenancy',
     '../api/bff',
     '../PageHeading',
+    '../routes',
   ]);
 
   it('scans a non-vacuous set of files', () => {
@@ -64,7 +67,11 @@ describe('R-W10: import boundaries of src/accounts', () => {
       expect(specs.length, name).toBeGreaterThan(2);
       for (const spec of specs) {
         expect(
-          spec === 'react' || spec === '../api/ledger' || spec.startsWith('./') || spec.startsWith('../money/'),
+          spec === 'react' ||
+            spec === '../api/ledger' ||
+            spec.startsWith('./') ||
+            spec.startsWith('../money/') ||
+            spec.startsWith('../shared/'),
           `${name} -> ${spec}`,
         ).toBe(true);
       }
@@ -79,7 +86,15 @@ describe('R-W10: import boundaries of src/accounts', () => {
   it('imports only react, the router, the three api modules, the heading, money and itself', () => {
     const offenders = accounts.flatMap((source) =>
       specifiersOf(source.text)
-        .filter((spec) => !(allowed.has(spec) || spec.startsWith('./') || spec.startsWith('../money/')))
+        .filter(
+          (spec) =>
+            !(
+              allowed.has(spec) ||
+              spec.startsWith('./') ||
+              spec.startsWith('../money/') ||
+              spec.startsWith('../shared/')
+            ),
+        )
         .map((spec) => `${source.name} -> ${spec}`),
     );
     expect(offenders).toEqual([]);
@@ -198,13 +213,12 @@ describe('R-W17: no browser clock in the screen, the client or the money code', 
 
 describe('R-W18: no date limit or day count in the screen source', () => {
   // A line that mentions days holds no numeric literal other than 0 and 1: the numbers are the server's.
-  // calendar-date.ts is the one named exception: it is the month-length table of a calendar check.
+  // calendar-date.ts (now in src/shared/, outside this scan) is the one named exception: it is the
+  // month-length table of a calendar check.
   const mention = /day/i;
   const bigNumeral = /\b(?!(?:0|1)\b)\d+\b/;
   const scanned = sources.filter(
-    (source) =>
-      (source.name.startsWith('src/accounts/') || source.name === 'src/api/ledger.ts') &&
-      source.name !== 'src/accounts/calendar-date.ts',
+    (source) => source.name.startsWith('src/accounts/') || source.name === 'src/api/ledger.ts',
   );
 
   it('recognises a line that breaks the rule', () => {
