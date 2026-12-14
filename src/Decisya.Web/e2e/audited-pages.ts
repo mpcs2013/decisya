@@ -26,7 +26,40 @@ export type AuditedState =
   | 'accounts-correct-errors'
   | 'accounts-delete-confirm-open'
   | 'accounts-has-transactions-owner'
-  | 'accounts-two-member-warning';
+  | 'accounts-two-member-warning'
+  // #417: the transactions screen, each reached through stubbed answers and the page clock.
+  | 'transactions-empty'
+  | 'transactions-lines-with-history'
+  | 'transactions-add-errors'
+  | 'transactions-edit-currency-change'
+  | 'transactions-edit-conflict'
+  | 'transactions-delete-open'
+  | 'transactions-undo-time-left'
+  | 'transactions-undo-warning'
+  | 'transactions-undo-limit'
+  | 'transactions-undo-ended'
+  | 'transactions-not-found'
+  /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
+  | 'alice-transactions-denied';
+
+/** The eleven states of the transactions page that axe audits (#417 D10, R-W29). */
+export const TRANSACTIONS_STATES = [
+  'transactions-empty',
+  'transactions-lines-with-history',
+  'transactions-add-errors',
+  'transactions-edit-currency-change',
+  'transactions-edit-conflict',
+  'transactions-delete-open',
+  'transactions-undo-time-left',
+  'transactions-undo-warning',
+  'transactions-undo-limit',
+  'transactions-undo-ended',
+  'transactions-not-found',
+] as const satisfies readonly AuditedState[];
+
+/** The account the stubbed transaction states open, and one the stubs answer 404 for. Synthetic ids. */
+export const TRANSACTIONS_STUB_ACCOUNT_ID = '5b0c1d2e-3f40-4a51-8b62-7c83d94ea5f6';
+export const TRANSACTIONS_MISSING_ACCOUNT_ID = '6c1d2e3f-4051-4b62-9c73-8d94ea5fb607';
 
 /** The thirteen states of /accounts that axe audits (#342 G1 Story 6 and D9, plus six from #393 G2). */
 export const ACCOUNTS_STATES = [
@@ -77,6 +110,54 @@ const legalRows: readonly AuditedPage[] = legalPaths.flatMap(({ path, label }) =
   ),
 );
 
+const transactionsPath = `/accounts/${TRANSACTIONS_STUB_ACCOUNT_ID}/transactions`;
+
+const TRANSACTIONS_ROWS: readonly AuditedPage[] = [
+  { name: 'transactions page, empty register', path: transactionsPath, state: 'transactions-empty', kind: 'route' },
+  {
+    name: 'transactions page, lines with a History tag',
+    path: transactionsPath,
+    state: 'transactions-lines-with-history',
+    kind: 'route',
+  },
+  { name: 'transactions page, add form with errors', path: transactionsPath, state: 'transactions-add-errors', kind: 'route' },
+  {
+    name: 'transactions page, edit dialog with a currency change',
+    path: transactionsPath,
+    state: 'transactions-edit-currency-change',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, edit dialog with a version conflict',
+    path: transactionsPath,
+    state: 'transactions-edit-conflict',
+    kind: 'route',
+  },
+  { name: 'transactions page, delete dialog open', path: transactionsPath, state: 'transactions-delete-open', kind: 'route' },
+  {
+    name: 'transactions page, undo with time left',
+    path: transactionsPath,
+    state: 'transactions-undo-time-left',
+    kind: 'route',
+  },
+  { name: 'transactions page, undo warning', path: transactionsPath, state: 'transactions-undo-warning', kind: 'route' },
+  {
+    name: 'transactions page, undo at the extension limit',
+    path: transactionsPath,
+    state: 'transactions-undo-limit',
+    kind: 'route',
+  },
+  { name: 'transactions page, undo window ended', path: transactionsPath, state: 'transactions-undo-ended', kind: 'route' },
+  {
+    name: 'transactions page, account not found',
+    path: `/accounts/${TRANSACTIONS_MISSING_ACCOUNT_ID}/transactions`,
+    state: 'transactions-not-found',
+    kind: 'route',
+  },
+  // The denial page of the same address, with its own stub: ledger.transactions is false (R-W29).
+  { name: 'transactions, denial page', path: transactionsPath, state: 'alice-transactions-denied', kind: 'denied' },
+];
+
 export const auditedPages: readonly AuditedPage[] = [
   { name: 'home, signed out', path: '/', state: 'signed-out', kind: 'route' },
   { name: 'home, signed in as dev-alice', path: '/', state: 'alice', kind: 'route' },
@@ -95,6 +176,7 @@ export const auditedPages: readonly AuditedPage[] = [
   { name: 'accounts, account with transactions, owner', path: '/accounts', state: 'accounts-has-transactions-owner', kind: 'route' },
   { name: 'accounts, two accounts with warning, member', path: '/accounts', state: 'accounts-two-member-warning', kind: 'route' },
   { name: 'transactions, capability true', path: '/transactions', state: 'alice', kind: 'route' },
+  ...TRANSACTIONS_ROWS,
   {
     name: 'scenarios, capability true (stubbed Pro manifest)',
     path: '/scenarios',

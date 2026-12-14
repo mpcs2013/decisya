@@ -11,7 +11,7 @@ import { renameAccount, type Account, type LedgerDeps, type RenameResult } from 
 import { renameFailureView, type AlertView } from './alert-view';
 import { validateRename } from './form-model';
 import { CANCEL_RENAME, SUBMIT_RENAME } from './messages';
-import { ProblemAlert } from './ProblemAlert';
+import { ProblemAlert } from '../shared/ProblemAlert';
 
 export interface RenameAccountFormProps {
   readonly account: Account;

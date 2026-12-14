@@ -24,7 +24,7 @@ import {
   SUBMIT_CORRECT,
   openingDateTooFarText,
 } from './messages';
-import { ProblemAlert } from './ProblemAlert';
+import { ProblemAlert } from '../shared/ProblemAlert';
 
 export interface CorrectOpeningBalanceFormProps {
   readonly account: Account;
