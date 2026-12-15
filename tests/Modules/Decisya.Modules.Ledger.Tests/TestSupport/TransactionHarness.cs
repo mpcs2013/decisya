@@ -30,7 +30,7 @@ internal sealed record StoredTx(
     Guid Id,
     Guid TenantId,
     Guid AccountId,
-    Guid PayeeId,
+    Guid? PayeeId,
     string OccurredOn,
     long AmountMinor,
     string Currency,
@@ -40,7 +40,8 @@ internal sealed record StoredTx(
     long Version,
     bool Deleted,
     DateTimeOffset? UndoUntil,
-    int UndoExtensions)
+    int UndoExtensions,
+    string Kind = "ordinary")
 {
     public bool Live => !Deleted;
 }
@@ -140,7 +141,8 @@ internal static class TransactionHarness
     {
         using var scope = Act(h, ambient, by);
         var command = new EditTransaction(
-            transactionId, version, input.AccountId, input.Date, input.Direction, AmountOf(input), PayeeOf(input.Payee), NoteOf(input.Note));
+            transactionId, version, TransactionKind.Ordinary, input.AccountId, input.Date, input.Direction, AmountOf(input),
+            PayeeOf(input.Payee), NoteOf(input.Note));
         return await scope.ServiceProvider.GetRequiredService<EditTransactionHandler>().HandleAsync(command, cancellationToken);
     }
 
@@ -249,7 +251,7 @@ internal static class TransactionHarness
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
             "SELECT id, tenant_id, account_id, payee_id, occurred_on::text, amount_minor, currency, note, created_by, last_edited_by, " +
-            "version, deleted_at IS NOT NULL, undo_until, undo_extensions FROM ledger.transactions ORDER BY created_at, id",
+            "version, deleted_at IS NOT NULL, undo_until, undo_extensions, kind FROM ledger.transactions ORDER BY created_at, id",
             connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -258,7 +260,7 @@ internal static class TransactionHarness
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetGuid(2),
-                reader.GetGuid(3),
+                reader.IsDBNull(3) ? null : reader.GetGuid(3),
                 reader.GetString(4),
                 reader.GetInt64(5),
                 reader.GetString(6),
@@ -268,7 +270,8 @@ internal static class TransactionHarness
                 reader.GetInt64(10),
                 reader.GetBoolean(11),
                 reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
-                reader.GetInt32(13)));
+                reader.GetInt32(13),
+                reader.GetString(14)));
         }
 
         return rows;

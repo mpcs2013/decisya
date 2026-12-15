@@ -179,6 +179,7 @@ public sealed class AuditWriterTests(PostgresFixture pg)
         AuditAction.LedgerTransactionDelete,
         AuditAction.LedgerTransactionUndo,
         AuditAction.LedgerTransactionUndoExtend,
+        AuditAction.LedgerBalanceAdjustmentCreate,
     };
 
     private static AuditEntry LedgerEntry(AuditAction action, Guid? subject, string? featureKey = null, TenantId? tenant = null) =>

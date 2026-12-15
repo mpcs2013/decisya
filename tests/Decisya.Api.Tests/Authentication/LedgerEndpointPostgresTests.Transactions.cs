@@ -2052,6 +2052,7 @@ public sealed partial class LedgerEndpointPostgresTests
         [
             "list", "get", "create", "rename", "currency_change", "opening_balance_correct", "delete", "transaction_create", "transaction_get",
             "transaction_update", "transaction_delete", "transaction_undo", "transaction_undo_extend", "transaction_list",
+            "balance_adjustment_create",
         ];
         string[] results = ["ok", "refused", "error"];
         string[] reasons =
@@ -2059,6 +2060,7 @@ public sealed partial class LedgerEndpointPostgresTests
             "none", "invalid", "forbidden", "not_found", "limit_reached", "currency_locked", "currency_unchanged", "opening_date_too_far",
             "opening_balance_unchanged", "has_transactions", "transaction_changed", "transaction_unchanged", "balance_out_of_range",
             "undo_expired", "undo_extension_limit", "confirmation_required",
+            "balance_changed", "balance_unchanged", "adjustment_out_of_range", "transaction_kind_mismatch",
         ];
         foreach (var point in requests)
         {

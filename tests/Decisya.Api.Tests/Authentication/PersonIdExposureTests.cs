@@ -42,7 +42,17 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         ("POST", "/api/ledger/transactions/{transactionId}/undo", null),
         ("POST", "/api/ledger/transactions/{transactionId}/undo-extension", null),
         ("GET", "/api/ledger/accounts/{accountId}/transactions", null),
+
+        // Issue #394: the two balance-adjustment operations (set a balance, edit an adjustment), same rule as above.
+        ("POST", "/api/ledger/accounts/{accountId}/balance-adjustments", BalanceAdjustmentBody),
+        ("PUT", "/api/ledger/transactions/{transactionId}/balance-adjustment", EditAdjustmentBody),
     ];
+
+    private const string BalanceAdjustmentBody =
+        """{"newBalance":{"amountMinor":5000,"currency":"EUR"},"expectedBalance":{"amountMinor":1250,"currency":"EUR"}}""";
+
+    private const string EditAdjustmentBody =
+        """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"}}""";
 
     private const string EditBody =
         """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";

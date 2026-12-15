@@ -336,6 +336,7 @@ public sealed class LedgerTransactionAuditTests(PostgresFixture pg)
             "deleted_at:timestamp with time zone",
             "undo_until:timestamp with time zone",
             "undo_extensions:integer",
+            "kind:character varying",
         ];
         columns.Should().BeEquivalentTo(expected);
     }

@@ -26,12 +26,21 @@ public class LedgerActorReaderRuleTests
 
     private static readonly MemberTarget[] PersonIdGetter = [new(CallerType, "get_PersonId")];
 
-    private static readonly MemberTarget[] ActorSetters = [new(TransactionType, "Record"), new(TransactionType, "Edit")];
+    // Issue #394 (R-394-5): RecordAdjustment and EditAdjustment join Record and Edit; the first two stay at indexes 0 and 1.
+    private static readonly MemberTarget[] ActorSetters =
+    [
+        new(TransactionType, "Record"), new(TransactionType, "Edit"),
+        new(TransactionType, "RecordAdjustment"), new(TransactionType, "EditAdjustment"),
+    ];
 
     private static readonly HashSet<string> CallerReaders = KeysOf(
-        ["CreateTransactionHandler", "EditTransactionHandler", "UndoTransactionDeleteHandler", "TransactionQueries"]);
+        [
+            "CreateTransactionHandler", "EditTransactionHandler", "UndoTransactionDeleteHandler", "TransactionQueries",
+            "CreateBalanceAdjustmentHandler",
+        ]);
 
-    private static readonly HashSet<string> SetterReaders = KeysOf(["CreateTransactionHandler", "EditTransactionHandler"]);
+    private static readonly HashSet<string> SetterReaders = KeysOf(
+        ["CreateTransactionHandler", "EditTransactionHandler", "CreateBalanceAdjustmentHandler"]);
 
     private static HashSet<string> KeysOf(IEnumerable<string> types) =>
         [.. types.Select(t => MemberReaderRule.Key(LedgerAssembly, Application + t))];
@@ -47,7 +56,7 @@ public class LedgerActorReaderRuleTests
     // ---- the real Ledger ----
 
     [Fact]
-    public void ICurrentCaller_PersonId_is_read_in_the_Ledger_by_exactly_the_four_pinned_types()
+    public void ICurrentCaller_PersonId_is_read_in_the_Ledger_by_exactly_the_five_pinned_types()
     {
         var readers = ReadersInLedger(PersonIdGetter);
 
@@ -55,13 +64,15 @@ public class LedgerActorReaderRuleTests
     }
 
     [Fact]
-    public void LedgerTransaction_Record_and_Edit_are_called_only_by_the_create_and_edit_handlers()
+    public void LedgerTransaction_Record_Edit_and_the_two_adjustment_members_are_called_only_by_the_create_edit_and_set_balance_handlers()
     {
         var readers = ReadersInLedger(ActorSetters);
 
         readers.Should().BeEquivalentTo(SetterReaders);
         ReadersInLedger([ActorSetters[0]]).Should().BeEquivalentTo(KeysOf(["CreateTransactionHandler"]), "only a new transaction is recorded");
         ReadersInLedger([ActorSetters[1]]).Should().BeEquivalentTo(KeysOf(["EditTransactionHandler"]), "only an edit sets the editor");
+        ReadersInLedger([ActorSetters[2]]).Should().BeEquivalentTo(KeysOf(["CreateBalanceAdjustmentHandler"]));
+        ReadersInLedger([ActorSetters[3]]).Should().BeEquivalentTo(KeysOf(["EditTransactionHandler"]));
     }
 
     [Fact]

@@ -108,7 +108,8 @@ public sealed class LedgerModelTests
         var transaction = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction");
         transaction.GetCheckConstraints().Select(c => c.Name).Should().BeEquivalentTo(
             "ck_transactions_actors", "ck_transactions_amount", "ck_transactions_currency", "ck_transactions_date",
-            "ck_transactions_note", "ck_transactions_pending", "ck_transactions_undo_extensions", "ck_transactions_version");
+            "ck_transactions_note", "ck_transactions_pending", "ck_transactions_undo_extensions", "ck_transactions_version",
+            "ck_transactions_kind", "ck_transactions_kind_fields");
         transaction.GetIndexes().Select(i => i.GetDatabaseName()).Should().BeEquivalentTo(
             "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee");
         transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_pending").GetFilter()
@@ -137,7 +138,9 @@ public sealed class LedgerModelTests
         keys.Should().OnlyContain(k => k.Properties.Count == 2 && k.Properties[0].GetColumnName() == "tenant_id");
         keys.Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee");
         keys.Should().OnlyContain(k => k.DeleteBehavior == DeleteBehavior.NoAction || k.DeleteBehavior == DeleteBehavior.Restrict);
-        keys.Should().OnlyContain(k => k.IsRequired);
+        keys.Single(k => k.GetConstraintName() == "fk_transactions_account").IsRequired.Should().BeTrue();
+        keys.Single(k => k.GetConstraintName() == "fk_transactions_payee").IsRequired
+            .Should().BeFalse("a balance adjustment has no payee (#394, A16), so the payee key is optional");
     }
 
     [Fact]
@@ -150,6 +153,8 @@ public sealed class LedgerModelTests
         transaction.GetProperty("CreatedBy").GetColumnType().Should().Be("uuid");
         transaction.GetProperty("LastEditedBy").GetColumnType().Should().Be("uuid");
         transaction.GetProperty("Note").IsNullable.Should().BeTrue();
+        transaction.GetProperty("PayeeId").IsNullable.Should().BeTrue("a balance adjustment has no payee (#394, A16)");
+        transaction.GetProperty("Kind").IsNullable.Should().BeFalse();
         transaction.GetProperty("DeletedAt").IsNullable.Should().BeTrue();
         transaction.GetProperty("UndoUntil").IsNullable.Should().BeTrue();
     }

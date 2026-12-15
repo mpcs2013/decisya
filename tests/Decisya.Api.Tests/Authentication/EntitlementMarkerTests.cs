@@ -96,7 +96,7 @@ public class EntitlementMarkerTests : IDisposable
         var (fallback, resolved) = await ServicesAsync("/api/ledger");
 
         fallback.AuthenticationSchemes.Should().NotBeEmpty("the live fallback names its scheme, so a dropped Combine is visible here");
-        resolved.Should().HaveCount(14, "the fourteen ledger operations (seven for accounts, seven for transactions)");
+        resolved.Should().HaveCount(16, "the sixteen ledger operations (seven for accounts, nine for transactions)");
         foreach (var (endpoint, combined) in resolved)
         {
             combined.Should().NotBeNull(Describe(endpoint));
@@ -131,7 +131,7 @@ public class EntitlementMarkerTests : IDisposable
         var (_, resolved) = await ServicesAsync("/api/ledger");
         var endpoints = resolved.Select(r => r.Endpoint).ToList();
 
-        endpoints.Should().HaveCount(14);
+        endpoints.Should().HaveCount(16);
         var accountWrites = 0;
         var transactionWrites = 0;
         var reads = 0;
@@ -146,7 +146,8 @@ public class EntitlementMarkerTests : IDisposable
                 .Any(data => string.Equals(data.Policy, Decisya.Modules.Ledger.LedgerModule.OwnerPolicy, StringComparison.Ordinal));
             var carriesOperation = endpoint.Metadata.Any(m => m.GetType().Name == "LedgerOperationMetadata");
             var isAccountRoute = endpoint.RoutePattern.RawText!.StartsWith("/api/ledger/accounts", StringComparison.OrdinalIgnoreCase)
-                && !endpoint.RoutePattern.RawText!.EndsWith("/transactions", StringComparison.OrdinalIgnoreCase);
+                && !endpoint.RoutePattern.RawText!.EndsWith("/transactions", StringComparison.OrdinalIgnoreCase)
+                && !endpoint.RoutePattern.RawText!.EndsWith("/balance-adjustments", StringComparison.OrdinalIgnoreCase);
 
             if (HttpMethods.IsGet(method))
             {
@@ -170,7 +171,7 @@ public class EntitlementMarkerTests : IDisposable
 
         reads.Should().Be(4, "accounts list, account, transaction, register");
         accountWrites.Should().Be(5);
-        transactionWrites.Should().Be(5);
+        transactionWrites.Should().Be(7, "five transaction writes plus the set-balance create and the balance-adjustment edit (#394, Q4 A)");
     }
 
     private static void AssertHoldsFallback(AuthorizationPolicy combined, AuthorizationPolicy fallback, bool requireSchemes, string because)

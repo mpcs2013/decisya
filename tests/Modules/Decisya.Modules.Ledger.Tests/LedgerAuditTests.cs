@@ -276,6 +276,8 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         { "ledger.transaction.undo", null, false, "ck_audit_records_subject" },
         { "ledger.transaction.undo_extend", null, false, "ck_audit_records_subject" },
         { "ledger.transaction.undo_extend", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
+        { "ledger.transaction.balance_adjustment_create", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.balance_adjustment_create", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
         { "ledger.account.purge", null, false, "ck_audit_records_action" },
         { "ledger.transaction.purge", null, false, "ck_audit_records_action" },
     };
@@ -318,6 +320,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.undo", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.undo_extend", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.balance_adjustment_create", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.trial.start", null, null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.grant", "forecasting.scenarios", null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
@@ -353,7 +356,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
             "ledger.account.opening_balance_correct", "ledger.account.delete",
             "ledger.transaction.create", "ledger.transaction.update", "ledger.transaction.delete",
-            "ledger.transaction.undo", "ledger.transaction.undo_extend",
+            "ledger.transaction.undo", "ledger.transaction.undo_extend", "ledger.transaction.balance_adjustment_create",
         })
         {
             definition.Should().Contain($"'{code}'");

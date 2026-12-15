@@ -77,7 +77,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void No_request_type_has_a_member_named_for_today_a_clock_a_zone_or_the_limit()
     {
         var requests = ContractsAssembly.GetExportedTypes().Where(t => t.Name.EndsWith("Request", StringComparison.Ordinal)).ToList();
-        requests.Should().HaveCount(6, "create, rename, currency change and correction, plus the transaction add and edit (issue #413)");
+        requests.Should().HaveCount(8, "create, rename, currency change and correction, plus the transaction add and edit (issue #413) and the set-balance create and adjustment edit (issue #394)");
 
         var names = requests.SelectMany(t => t.GetProperties().Select(p => p.Name)).ToList();
         names.Should().NotBeEmpty();
@@ -132,19 +132,20 @@ public sealed class LedgerOpeningDateRulesTests
     }
 
     [Fact]
-    public void The_contracts_export_the_341_types_plus_the_correction_request_the_transaction_types_and_twenty_five_codes()
+    public void The_contracts_export_the_341_types_plus_the_correction_request_the_transaction_types_the_set_balance_types_and_twenty_nine_codes()
     {
         ContractsAssembly.GetExportedTypes().Select(t => t.Name).Should().BeEquivalentTo(
             "AccountDto", "AccountListResponse", "AccountUsageDto", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest",
             "CreateAccountRequest", "LedgerErrorCodes", "MoneyDto", "RenameAccountRequest",
             "CreateTransactionRequest", "EditTransactionRequest", "TransactionDto", "TransactionDeletionDto",
             "TransactionListItemDto", "TransactionPageDto", "TransactionDirections", "TransactionActors",
-            "TransactionPageSizes", "LedgerHeaders");
+            "TransactionPageSizes", "LedgerHeaders",
+            "BalanceAdjustmentDto", "CreateBalanceAdjustmentRequest", "EditBalanceAdjustmentRequest", "TransactionKinds");
 
         typeof(LedgerErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(f => f.IsLiteral)
             .Select(f => (string)f.GetRawConstantValue()!)
-            .Should().HaveCount(25).And.OnlyHaveUniqueItems();
+            .Should().HaveCount(29).And.OnlyHaveUniqueItems();
     }
 
     [Fact]
@@ -216,6 +217,8 @@ public sealed class LedgerOpeningDateRulesTests
     [InlineData(typeof(TransactionCursor))]
     [InlineData(typeof(BalancePath))]
     [InlineData(typeof(BalanceImpact))]
+    // Issue #394: the kind the set-balance issue adds.
+    [InlineData(typeof(TransactionKind))]
     public void The_domain_types_hold_no_DateTime_DateTimeOffset_TimeZoneInfo_double_or_float(Type domainType)
     {
         Type[] banned = [typeof(DateTime), typeof(DateTimeOffset), typeof(TimeZoneInfo), typeof(double), typeof(float)];
