@@ -827,7 +827,7 @@ public sealed partial class LedgerEndpointPostgresTests
             foreach (var item in items)
             {
                 item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-                    ["id", "accountId", "date", "direction", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter"]);
+                    ["id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter"]);
                 TxActorValues.Should().Contain(item.GetProperty("createdBy").GetString()!);
                 TxActorValues.Should().Contain(item.GetProperty("lastEditedBy").GetString()!);
             }
