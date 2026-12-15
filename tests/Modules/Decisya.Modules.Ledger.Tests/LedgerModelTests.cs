@@ -159,6 +159,38 @@ public sealed class LedgerModelTests
         transaction.GetProperty("UndoUntil").IsNullable.Should().BeTrue();
     }
 
+    /// <summary>Issue #394, G2 R-394-4 and D1: the stored kind is a text code through the explicit converter, with no default in the model.</summary>
+    [Fact]
+    public void The_kind_is_a_varchar_32_not_null_text_code_through_the_explicit_converter_with_no_default_and_no_generated_value()
+    {
+        using var db = NewContext();
+        var kind = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction").GetProperty("Kind");
+
+        kind.GetColumnName().Should().Be("kind");
+        kind.GetColumnType().Should().Be("character varying(32)");
+        kind.GetMaxLength().Should().Be(32);
+        kind.IsNullable.Should().BeFalse();
+        kind.GetValueConverter().Should().BeOfType<TransactionKindConverter>("the stored code never follows the enum's name or number");
+        kind.FindAnnotation("Relational:DefaultValue").Should().BeNull("every insert must state its kind: a code path that forgot it fails loudly (D1)");
+        kind.GetDefaultValueSql().Should().BeNull();
+        kind.ValueGenerated.Should().Be(ValueGenerated.Never);
+    }
+
+    /// <summary>Issue #394, G2 R-394-4 and D1: both checks carry the D1 text, built from the converter's constants.</summary>
+    [Fact]
+    public void The_two_kind_checks_carry_the_text_of_the_design_built_from_the_converters_constants()
+    {
+        using var db = NewContext();
+        var checks = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction").GetCheckConstraints().ToDictionary(c => c.Name!, c => c.Sql);
+
+        checks["ck_transactions_kind"].Should().Be(
+            $"kind IN ('{TransactionKindConverter.Ordinary}', '{TransactionKindConverter.BalanceAdjustment}')");
+        checks["ck_transactions_kind_fields"].Should().Be(
+            $"(kind = '{TransactionKindConverter.Ordinary}' AND payee_id IS NOT NULL) OR (kind = '{TransactionKindConverter.BalanceAdjustment}' AND payee_id IS NULL AND note IS NULL)");
+        TransactionKindConverter.Ordinary.Should().Be("ordinary");
+        TransactionKindConverter.BalanceAdjustment.Should().Be("balance_adjustment");
+    }
+
     [Fact]
     public void The_migration_snapshot_matches_the_model_with_no_pending_changes()
     {

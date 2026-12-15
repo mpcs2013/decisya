@@ -642,3 +642,203 @@ Note for G2 (does not block): A16 to A18 are my assumptions on what Q2 C leaves 
 
 <!-- gate: G1 | verdict: PASS-WITH-NOTES | issue: #394 -->
 
+## Traceability
+
+Gate G5, 2026-12-15, test-engineer. Every acceptance criterion of Stories 1 to 7, the intake criteria, the G2 rules R-394-1 to R-394-10 (R-W24, R-W34 to R-W40 mapped), and the G3 MUSTs M394-01 to M394-05 map to a test below or are marked manual with a reason. **Not run by me** (no dotnet, no npm in this lane): the orchestrator builds with `dotnet build -warnaserror` and runs the classes listed under "How to run". Test names of the Gherkin criteria follow the scenario titles, as for #413.
+
+Abbreviations (all under `tests/`; every .NET class carries its `[Trait("Category", …)]`, AwesomeAssertions only, real host or real Postgres, never a mocked DbContext):
+
+| Short | Class (file) | Trait |
+| --- | --- | --- |
+| SC | `LedgerBalanceAdjustmentScenarioTests` (`Modules/Decisya.Modules.Ledger.Tests`) | Integration |
+| ISO | `LedgerBalanceAdjustmentIsolationTests` (same project) | Integration |
+| AUD | `LedgerBalanceAdjustmentAuditTests` (same project) | Integration |
+| LIFE | `LedgerAdjustmentKindLifecycleTests` (same project) | Integration |
+| MIG | `LedgerTransactionKindMigrationTests` (same project) | Integration |
+| PAR | `LedgerBalanceAdjustmentParallelTests` (same project, heavy collection) | Integration |
+| API | `LedgerEndpointPostgresTests`, partial `Authentication/LedgerEndpointPostgresTests.BalanceAdjustments.cs` (`Decisya.Api.Tests`) | Integration |
+| DOM | `LedgerBalanceAdjustmentDomainTests`, `LedgerTransactionKindTests`, `LedgerBalanceAdjustmentInputTests` (Ledger.Tests, G4 step 3) | Unit |
+| AAC | `AuditBalanceAdjustmentActionTests` (`Modules/Decisya.Modules.Audit.Tests`, G4 step 3) | Unit |
+| KCR | `LedgerKindContractRuleTests` (Ledger.Tests) | Architecture |
+| MOD | `LedgerModelTests` (Ledger.Tests; two tests added at G5) | Unit |
+| HRR | `LedgerAdjustmentHandlerRuleTests` (`Decisya.ArchitectureTests`) | Architecture |
+| AAS | `AuditAdjustmentActionScanTests` with `AuditAdjustmentActionRule` (`Decisya.ArchitectureTests`) | Architecture |
+| EMT | `EntitlementMarkerTests` (`Decisya.Api.Tests`; positive list added at G5) | Unit |
+| BFF | `LedgerApiAntiforgeryTests` (`Decisya.Bff.Tests`, G4 step 3) | Integration |
+| CON | `LedgerOpenApiContractTests`, `SpaLedgerClientLockTests` (`Decisya.ContractTests`) | Contract |
+| E2E | `e2e/set-balance.spec.ts`, `e2e/axe.spec.ts` with `e2e/audited-pages.ts`, `e2e/transactions-journey.spec.ts` (frontend-dev) | E2E |
+| VIT | Vitest: `set-balance-model.test.ts`, `alert-view.test.ts`, `form-model.test.ts`, `register-model.test.ts`, `undo-model.test.ts`, `transactions-boundary.test.ts`, `accounts-boundary.test.ts`, `api/ledger-transactions.test.ts`, `api/ledger-contract.test.ts`, `audited-pages.test.ts`, `transactions-journey.test.ts`, `money/money-rules.test.ts` (frontend-dev) | SPA |
+
+### Intake and issue criteria
+
+| Criterion | Result | Test(s) |
+| --- | --- | --- |
+| Issue scope: one dialog per account, current balance read only, new balance in major units converted as on the account screen | mapped | E2E Story 1 and 2 tests (`names the account, shows the server balance as text…`, the five-row `… minor units in the request` outline); VIT `set-balance-model.test.ts` ("validateSetBalance: the conversion of Story 2") |
+| Issue scope, method 1 (adjustment transaction for the difference; creator and last editor) | mapped | SC `The_balance_rises_by_an_income_adjustment`, `The_balance_falls_by_a_spending_adjustment`, `Owner_and_member_both_can_adjust`; API `An_owner_or_a_member_sets_the_balance_by_an_adjustment`; E2E `raises the balance by an income…` |
+| Issue scope, method 2 (opening-balance adjustment; rule once transactions exist, Q1 A) | mapped | E2E Story 4 tests (owner sets the opening balance, has-transactions reason, member reason, 403, race, unchanged); API (existing #393) `The_owner_corrects_the_opening_balance_and_date`, `The_account_cannot_be_deleted_or_corrected_while_an_undo_is_pending`, owner-only 403; API `Setting_a_balance_locks_the_account_like_any_transaction`; PAR `The_correction_of_the_opening_balance_and_a_set_balance_on_an_account_without_transactions_never_both_win` |
+| Issue scope: how each method appears in the list and the audit record (Q2 C) | mapped | SC `The_balance_rises_by_an_income_adjustment` (list line kind and null payee); API same + `An_adjustment_keeps_its_kind_over_the_wire…`; AUD `One_audit_record_per_successful_write_with_the_transaction_id_only`; E2E Story 3 list-line assertions |
+| EP-04#1 add as used by the adjustment | mapped | SC, API (above) |
+| EP-04#2 field checks, exactness, limits | mapped | DOM `LedgerBalanceAdjustmentInputTests` (shape, order, ranges), API `Each_refusal_has_its_status_and_stable_code_and_stores_nothing`, `A_difference_beyond_one_transaction_…`, `A_set_balance_body_that_is_not_JSON…`, `The_set_balance_body_limit_is_4_KiB…`; SC out-of-range tests; VIT `set-balance-model.test.ts` (both bounds, beyond 2^53) |
+| EP-04#3 editable, deletable, undoable like any transaction | mapped | LIFE `An_adjustment_keeps_its_kind_through_an_edit_a_move_a_delete_ten_extensions_an_undo_and_a_second_delete`; API `An_adjustment_keeps_its_kind_over_the_wire_and_no_request_can_change_it`; E2E `an adjustment can be edited…`, `a move of an adjustment…`, `the delete dialog, the undo panel…` |
+| EP-04#4 own space only, two-tenant isolation, both methods | mapped | ISO (all tests); API `Another_spaces_account_and_adjustment_are_never_reachable_and_every_new_route_answers_the_one_generic_not_found` |
+| EP-04#5 creator and last editor, no person id on the wire | mapped | SC `Owner_and_member_both_can_adjust`; LIFE `An_adjustment_edit_changes_the_amount_direction_and_date_and_keeps_its_kind`; API canary (person-id scan) `The_new_balance_the_expected_balance_and_the_difference_never_reach_a_log_…`; `PersonIdExposureTests` (G4 added both routes) |
+| EP-02#4 the balance is the opening balance plus its transactions, after each method | mapped | SC `The_adjustment_counts_toward_the_balance_whatever_the_opening_date` (compares with `ExpectedBalanceAsync`); PAR (identity after 20 rounds); API `Parallel_set_balances_beside_adds_…` |
+| Concurrency (stale view refused; parallel writes never lose a balance, NFR-394-a) | mapped | PAR `Parallel_adjustments_with_adds_and_deletes_on_one_account_never_lose_a_balance` (20 rounds × 32 requests), API `Parallel_set_balances_beside_adds_through_the_real_host_…` (HTTP half) |
+| Refusals as plain messages | mapped | E2E Story 6 outline (nine refusals) + `409 balance changed`, `404`, kind-mismatch; VIT `alert-view.test.ts` |
+| Keyboard, screen reader, zero axe violations, reflow, target size | mapped, see notes N-3 and N-4 | E2E Story 7 tests; `axe.spec.ts` over the ten new `audited-pages.ts` states; VIT `audited-pages.test.ts` |
+| Contract: `ledger.json` equals the generated document; SPA lock re-locked | mapped | CON (G4 step 2 evidence: 9/9 after re-lock); VIT `api/ledger-contract.test.ts` |
+| Q2 C: stored, returned, fixed kind; migrated rows; no payee; database check; list shows "Balance adjustment" (NFR-394-d, -e) | mapped | MIG (all five tests); LIFE; SC; API; E2E; DOM `LedgerTransactionKindTests`, `LedgerBalanceAdjustmentDomainTests`; MOD (two new tests) |
+| Q2 C: dedicated audit action, closed set, existing actions for edit/delete/undo/extension | mapped | AUD; AAC (closed set, writer matrix, converter); AAS; API `An_adjustment_keeps_its_kind_over_the_wire…` (audit sequence) |
+| Done-when: E2E in Firefox and Chromium with zero axe violations | **mapped, run evidence in the manifest** | E2E run 1 and 2 (754 + 8 local; the two journey facts run in CI only, note N-2) |
+| Done-when: API rules covered by integration tests on the real host, two-tenant isolation included | mapped | API partial `BalanceAdjustments` (host) and ISO, SC, AUD, LIFE, MIG, PAR (real Postgres, real role) |
+
+### Story 1 (open the dialog, current balance)
+
+| Scenario | Test(s) |
+| --- | --- |
+| The dialog opens from the account's page | E2E `names the account, shows the server balance as text, offers no currency and no chosen method, and focuses the first control` |
+| Cancelling changes nothing | E2E `${how} sends nothing, changes nothing and returns focus to the control` (Escape, Cancel) |
+| The control is offered to every role | E2E `the control is offered to a ${role}, and the dialog opens` (owner, member) |
+| Each Set balance control names its account | E2E `each control names its own account` |
+| The entitlement is missing | E2E `the denial page has no control and no ledger request is sent`; server side: EMT `Every_ledger_endpoints_combined_policy_holds_the_live_fallback_policy_and_the_entitlement_requirement` and the new `The_ledger_operations_are_exactly_these_sixteen_…` (both routes hold `Entitlement:ledger.transactions`) |
+| The dialog opens only on a loaded page | E2E `a register that did not load (${status}) shows its fixed message and no control`, `an account that is not found has no control` |
+| The current balance is the server's | E2E `shows the server balance, which leaves out a deletion in its undo window, and warns that undoing it changes the balance`; SC `The_current_balance_is_the_registers_with_history_a_pending_deletion_and_a_future_dated_line` (the server's counting rule) |
+
+### Story 2 (typed balance, checked before sending)
+
+| Scenario | Test(s) |
+| --- | --- |
+| Converted with the currency's own exponent (EUR, JPY, KWD, negative) | E2E five rows `… minor units in the request`; VIT `validateSetBalance: the conversion of Story 2`; SC `The_adjustment_keeps_the_accounts_own_currency_and_exponent`; DOM `Minor_units_follow_the_currencys_own_exponent` |
+| A form error is shown next to its field and sends nothing (7 rows) | E2E `${entry.name}: the error is next to its field, the field is marked and linked, and nothing is sent`; VIT `validateSetBalance: every field error of Story 2`, "the date of method 2 (Q7)" |
+| The balance limits themselves are accepted | E2E `the balance limit ${typed} is accepted by the screen: the request is sent`; VIT `accepts the balance limits themselves…`; SC `A_difference_of_exactly_the_transaction_limit_or_less_is_accepted_…`; API `A_difference_beyond_one_transaction_is_refused_and_the_largest_one_is_accepted` |
+| The difference is shown exactly, as text; live region; both bounds | E2E `shows the difference exactly as text in a live region that is mounted first, and recomputes it`; VIT `previewOf (A10)`, `differenceOf … exact at the bounds … beyond 2 to the power 53` |
+| A difference too large for one transaction is refused before sending; a server refusal says the same | E2E `refuses a difference too large…`, `says the same words for a server refusal of the difference`; VIT `refuses a difference too large for one adjustment…`; SC/API server refusal |
+| The same text as the account screen | VIT `accounts-boundary.test.ts` (R-W24, one module `shared/balance-entry.ts`) |
+
+### Story 3 (method 1)
+
+| Scenario | Test(s) |
+| --- | --- |
+| The balance rises by an income adjustment (all assertions, kind on read and list, no payee, text in the payee's place, status, focus) | SC `The_balance_rises_by_an_income_adjustment`; API `An_owner_or_a_member_sets_the_balance_by_an_adjustment`; E2E `raises the balance by an income: the exact request, the new line as text, the status and the focus` (asserts the line's text order and `X-XSRF-TOKEN` on the stub) |
+| The balance falls by a spending adjustment | SC `The_balance_falls_by_a_spending_adjustment`; API `The_balance_falls_by_a_spending_adjustment_and_may_go_negative`; E2E `lowers the balance by a spending…` |
+| Keeps the account's own currency and exponent | SC `The_adjustment_keeps_the_accounts_own_currency_and_exponent` (JPY, KWD) |
+| A negative new balance is allowed | SC `A_negative_new_balance_is_allowed`; API (as above); E2E |
+| Counts toward the balance whatever the opening date; no opening date | SC `The_adjustment_counts_toward_the_balance_whatever_the_opening_date` (4 rows); API `The_server_dates_the_adjustment_by_its_date_or_the_opening_date_when_that_is_later` (3 rows, with `Date`, `X-Client-Date` and `X-Today` headers that must not matter, M394-02 (d)) |
+| Edited, deleted, undone, keeps its kind (edit form without payee and note; kind and payee/note members refused; wrong route 409; creator "you"/"member") | LIFE (all); API `An_adjustment_keeps_its_kind_over_the_wire_and_no_request_can_change_it`; E2E `an adjustment can be edited, with no payee and no note, and keeps its kind`, `a move of an adjustment to another currency…`, `${route} on the other kind says the transaction changed…`; SC `Owner_and_member_both_can_adjust` (creator text) |
+| The delete dialog and the undo panel name an adjustment | E2E `the delete dialog, the undo panel and the announcements name an adjustment in text, with no payee`, `two deleted adjustments are told apart by date and amount`; VIT `undo-model.test.ts`, `register-model.test.ts` |
+| The kind is told in text on every surface | E2E (above, plus the edit form heading) ; VIT `transactions-boundary.test.ts` (R-W35: one `BALANCE_ADJUSTMENT_LABEL`, payee rendered only in `TransactionSubject.tsx`) |
+| Owner and member both can adjust | SC `Owner_and_member_both_can_adjust`; API theory (owner, member); E2E `a member sets a balance as the owner does` |
+| Setting a balance locks the account like any transaction | SC and API `Setting_a_balance_locks_the_account_like_any_transaction` |
+| Submitting twice adds one adjustment | E2E `a second activation while the first request is pending sends no second request` |
+| The antiforgery header is sent | E2E (`xsrf: true` on the adjustment stub, and the journey fact `set-balance-adjustment`, CI only, note N-2); server refuses without it: BFF (both routes added at G4) |
+
+### Story 4 (method 2)
+
+| Scenario | Test(s) |
+| --- | --- |
+| The owner sets the opening balance; effect stated; no opening date asks for one; negative allowed | E2E `the owner sets the opening balance with the stored date, and focus returns to the control`, `a negative balance is allowed`, `an account with no opening date asks for one…`; the effect text: VIT `messages` in `transactions-boundary.test.ts` and the E2E |
+| The account holds a transaction, so the method is unavailable (reason linked, not selectable) | E2E `an account that holds a transaction offers the method as unavailable, with its reason linked, and method 1 stays`; VIT `methodTwoAvailability` truth table |
+| A transaction in its undo window blocks the method | API (existing) `The_account_cannot_be_deleted_or_corrected_while_an_undo_is_pending` (409 `account_has_transactions`, success after the deadline); E2E `an account that gets a transaction while the dialog is open…` (the reason text carries the undo-window sentence) |
+| The method is for the owner only (member, role unknown, server 403) | E2E `a member gets the owner-only reason, and method 1 stays`, `a role lookup that never answers…`, `a 403 on method 2 says only the owner can, and reads the role once, never in a loop`; server: API (existing #393 owner-only), EMT positive list (five account writes keep `Ledger.Owner`) |
+| The account gets a transaction while the dialog is open | E2E (as above); PAR `The_correction_of_the_opening_balance_and_a_set_balance_…never_both_win` |
+| Nothing to change | E2E `the "unchanged" refusal of the correction says nothing was changed, next to the balance field`; API (existing #393) 400 `ledger.opening_balance_unchanged` (G2 N-1) |
+
+### Story 5 (API rules)
+
+| Scenario | Test(s) |
+| --- | --- |
+| The server computes the difference | SC `The_balance_rises_by_an_income_adjustment`, `…falls…`; API `An_owner_or_a_member_sets_the_balance_by_an_adjustment`; KCR `The_set_balance_request_has_exactly_the_new_and_the_expected_balance_both_money` (no kind, direction, amount, date, payee or creator in the request) |
+| The kind is stored, returned and fixed (read and list, migrated rows, DB checks, kind member, wrong route, move keeps it) | MIG `Every_existing_row_reads_ordinary_after_the_migration_and_no_default_is_left`, `Both_checks_exist_validated_in_the_catalogue_…`, `The_database_refuses_an_adjustment_with_a_payee_or_a_note_an_ordinary_row_without_a_payee_and_an_unknown_kind`, `An_insert_that_forgets_the_kind_…`; LIFE; API `An_adjustment_keeps_its_kind_over_the_wire…`; MOD, KCR |
+| An adjustment creates no payee | SC `The_balance_rises_by_an_income_adjustment` (payee rows equal), LIFE `An_adjustment_edit_changes_…`, API (payee count 0), HRR `The_set_balance_handler_never_references_PayeeBook_…` |
+| A stale expected balance is refused (409, nothing stored, no audit, no detail) | SC `A_refused_set_balance_stores_nothing` ("a stale expected balance", checked before "unchanged"); API `Each_refusal_has_its_status_and_stable_code_and_stores_nothing` (409 `ledger.balance_changed`, body has only problem members, no balance echoed) |
+| The new balance equals the current one | SC (same theory) ; API (409 `ledger.balance_unchanged`) |
+| The adjustment would exceed the transaction limit | SC `A_difference_beyond_one_transaction_is_refused_and_nothing_is_stored`; API `A_difference_beyond_one_transaction_is_refused_and_the_largest_one_is_accepted` (409 `ledger.adjustment_out_of_range`) |
+| Invalid input is refused with a generic validation error (5 rows) | API `Each_refusal_has_its_status_and_stable_code_and_stores_nothing` (shape, currency, range, string/fraction/exponent, schema members, arrays), `A_set_balance_body_that_is_not_JSON_or_has_another_charset…`, `The_set_balance_body_limit_is_4_KiB_and_the_adjustment_edits_is_8_KiB` (G2 N-5); DOM `LedgerBalanceAdjustmentInputTests` |
+| The same entitlement, roles and tenancy as a transaction add | API owner/member theory; EMT (entitlement policy on both routes, no `Ledger.Owner`); the refusal of a space without the key is the group policy, proved structurally for all sixteen operations (the same policy refuses every ledger route; #341 covers the refusal over HTTP) |
+| Antiforgery | BFF (`POST …/balance-adjustments` and `PUT …/balance-adjustment` without `X-XSRF-TOKEN` refused, nothing forwarded) |
+| Another space's account is never reachable (adjustment; opening balance) | ISO `Another_spaces_account_and_adjustment_are_never_reachable` (7 rows), `A_foreign_account_is_not_found_whatever_the_body_would_otherwise_say` (5 rows); API isolation test (foreign vs missing, byte-identical shape, A and B unchanged) |
+| A caller without a resolved space gets nothing | SC `A_caller_without_a_resolved_space_is_refused_before_any_ledger_query`; API `A_caller_with_no_membership_or_no_tenant_is_refused_before_any_ledger_query_on_both_new_routes` |
+| One audit record per successful write, with no content | AUD `One_audit_record_per_successful_write_with_the_transaction_id_only`, `No_content_in_the_record`; API `An_adjustment_keeps_its_kind_over_the_wire…` (audit sequence), canary test; AAC; AAS |
+| A failed audit write or ledger write rolls the adjustment back | AUD `A_failure_leaves_the_write_undone_and_no_audit_record` (set balance and adjustment edit × audit, ledger write, commit); API canary (500 on audit fault and on a forced check violation, then the success path still works) |
+| Parallel adjustments and writes never lose a balance | PAR; API `Parallel_set_balances_beside_adds_…` |
+
+### Story 6 (refusals in plain words) and Story 7 (accessibility)
+
+Story 6: E2E `Story 6: the refusals of method 1` (nine rows), `409 balance changed…`, `404…`, `a refused amount does not close the dialog…`, plus the method 2 rows of Story 4 and the kind-mismatch row of Story 3; VIT `alert-view.test.ts` (R-W38, no status, code, title, detail or trace id).
+Story 7: E2E `keyboard only…`, `an unavailable method is skipped by the keyboard…`, `the controls are at least 24 by 24 CSS pixels and the dialog needs no horizontal scrolling at 320 CSS pixels`, `the account name with markup and bidi controls is text…`, `nothing about the balance is kept on the device…`; zero axe violations: `axe.spec.ts` over the ten audited states (`set-balance-open`, `set-balance-adjustment-preview`, `set-balance-opening-owner`, `set-balance-opening-has-transactions`, `set-balance-opening-member`, `set-balance-errors`, `set-balance-changed`, `transactions-after-adjustment`, `edit-adjustment`, `delete-adjustment-undo`) in Firefox and Chromium; "The new states are in the list": VIT `audited-pages.test.ts`; "Text is shown as text": VIT `transactions-boundary.test.ts` (R-W36 no raw HTML sink). Screen reader reading is manual, see N-3.
+
+### G3 MUSTs
+
+| MUST | Test(s) |
+| --- | --- |
+| M394-01 (a) one generic 404, whatever the body | ISO `A_foreign_account_is_not_found_whatever_the_body_would_otherwise_say`; API isolation test (stale, unchanged, USD, beyond-one-transaction bodies; pending and live ids; stale version) |
+| M394-01 (b) positive list of owner/no-owner routes | EMT `The_ledger_operations_are_exactly_these_sixteen_with_the_owner_policy_on_exactly_the_five_account_writes` (method and pattern, no prefix exemption, no lowered count) plus the existing count test |
+| M394-01 (c) two-tenant matrix | ISO; API isolation test (B sets A's balance, edits A's adjustment, moves it into B's account, ordinary edit on it, B's own adjustment into A's account, method 2 on A's empty account; A's rows, `lock_version`, opening balance, audit unchanged) |
+| M394-01 (d) non-member and None/Invalid tenant refused before any ledger query | SC (module level, command count 0), API (command log empty on both routes) |
+| M394-01 (e) BFF antiforgery | BFF |
+| M394-02 (a) order and the register's counting rule | SC `The_current_balance_is_the_registers_…`; HRR (`SummarizeAsync` and `BalanceGuard.AllowsAsync` referenced); the lock/purge order rule `LedgerLockRuleTests.Each_handler_takes_the_account_lock_before_…` (G4 list now ten handlers) |
+| M394-02 (b) exact arithmetic, never a 500 | SC out-of-range and range-edge tests; API `A_new_balance_that_pushes_a_later_dated_line_out_of_range_…` (409 `balance_out_of_range`) |
+| M394-02 (c) only `newBalance` and `expectedBalance` from the request | KCR; API body-schema rows |
+| M394-02 (d) the server's date, the `Date` header ignored | SC date theory, API date theory with hostile headers |
+| M394-02 (e) every refusal leaves nothing, fault matrix | SC `A_refused_set_balance_stores_nothing` (rows, payees, audit, balance, `lock_version`); AUD fault matrix |
+| M394-02 (f) concurrency and the method 2 against method 1 race | PAR (both tests) |
+| M394-03 (a) R-394-1, R-394-2, kind members refused | DOM `Kind_has_no_setter_and_no_method_writes_it`; `LedgerActorReaderRuleTests` (exact per-member readers of `Record`, `Edit`, `RecordAdjustment`, `EditAdjustment`); KCR; API |
+| M394-03 (b) kind check directly after the version check; moves keep the kind | LIFE `The_kind_check_comes_directly_after_the_version_check`, `The_ordinary_edit_route_on_an_adjustment_…`, `The_adjustment_edit_route_on_an_ordinary_transaction_…`, the life-cycle test |
+| M394-03 (c) the database is the second layer, from `pg_constraint`, validated | MIG `Both_checks_exist_validated_in_the_catalogue_…`, `The_database_refuses_…` |
+| M394-03 (d) no null-payee 500: delete, undo, ten extensions, second delete, list and get | LIFE life-cycle test, `An_expired_deleted_adjustment_is_purged_…`, `The_register_reads_an_adjustment_and_an_ordinary_line_side_by_side…`; API life-cycle test |
+| M394-03 (e) migration shape, no default | MIG `Every_existing_row_reads_ordinary_…`; MOD; the script text was hand-checked by the main session at G4 step 2 (no script-text test exists; see N-5) |
+| M394-04 (a) closed set, 14 and 11 codes, writer matrix | AAC; `AuditModelAndRegistrationTests`, `AuditWriterTests` (G4 fix-up); `LedgerAuditTests` (28 rows, action 14) |
+| M394-04 (b) one record per success, subject only, none for a refusal | AUD; API; PAR (action counts); AAS |
+| M394-04 (c) audit migration and script wording | main session hand-check at G4 step 2; no test (note N-5) |
+| M394-04 (d) the four new outcomes mapped in the report and the refusal map | SC and LIFE (each outcome reached); API (each status and code); the canary test's metric reasons `balance_changed`, `balance_unchanged`, `transaction_changed` |
+| M394-04 (e) canaries in logs, spans, metrics, audit columns, problem bodies | API `The_new_balance_the_expected_balance_and_the_difference_never_reach_a_log_a_span_a_metric_tag_or_a_problem_body` (success, six refusals, audit failure, forced check violation); AUD `No_content_in_the_record` |
+| M394-05 (a) to (e) the screen trusts the server, fails closed, text as text | VIT `api/ledger-transactions.test.ts` (R-W37), `transactions-boundary.test.ts` (R-W35, R-W36), `set-balance-model.test.ts`, `alert-view.test.ts`; E2E (role read once, request counts, in-flight guard, text nodes, no storage); journey facts `set-balance-opening` and `set-balance-adjustment` (CI only, N-2) |
+
+### G2 architecture-test rules
+
+| Rule | Test(s) | Red and green |
+| --- | --- | --- |
+| R-394-1 kind fixed | DOM `Kind_has_no_setter_and_no_method_writes_it`, `The_kind_of_an_…_survives_an_edit_a_delete_and_an_undo`, `Edit_refuses_a_balance_adjustment…`, `EditAdjustment_refuses_an_ordinary_transaction…`; `LedgerActorReaderRuleTests.LedgerTransaction_Record_Edit_and_the_two_adjustment_members_are_called_only_by_…` (exact per-member readers) | existing fixtures of the reader rule |
+| R-394-2 requests | KCR (`No_ledger_request_has_a_kind_type_payee_id_balance_or_difference_member`, `The_contracts_hold_exactly_the_eight_request_types…`, the two exact-members tests, `The_ordinary_transaction_requests_keep_a_required_non_nullable_payee`, the identity list over the two new requests) | **new rule, own fixtures**: `Red_each_forbidden_member_name_is_reported_in_any_letter_case` (5 records), `Green_the_two_balances_of_the_set_balance_request_are_not_forbidden_names`, `Red_a_nullable_payee_is_reported_and_green_a_required_payee_passes` |
+| R-394-3 public surface | `LedgerOpeningDateRulesTests` (G4 lists: types, 29 codes, three exported module types), KCR `The_wire_kinds_are_exactly_ordinary_and_balanceAdjustment`, `A_transaction_response_carries_kind_after_direction_…` | n/a (exact lists) |
+| R-394-4 model | MOD `The_kind_is_a_varchar_32_not_null_text_code_…`, `The_two_kind_checks_carry_the_text_of_the_design_…`, `Both_transaction_foreign_keys_…` (payee optional), `The_named_keys_indexes_and_checks_exist`, `The_migration_snapshot_matches_the_model_with_no_pending_changes`; DOM `LedgerTransactionKindTests` (converter round trip, undefined value throws) | n/a (model assertions) |
+| R-394-5 lock, purge, transaction discipline, no PayeeBook | `LedgerLockRuleTests` (ten handlers), `ExplicitTransactionRule`, `LedgerActorReaderRuleTests` (G4 lists); HRR (`PayeeBook_is_referenced_only_by_…`, `The_set_balance_handler_never_references_PayeeBook_…`, `…computes_the_balance_with_the_registers_counting_rule…`) | **new rule**: `Red_a_type_other_than_the_two_ordinary_writers_that_resolves_a_payee_is_reported` (3 rows), `Green_the_same_reference_from_an_ordinary_writer_passes`, `Red_a_same_named_handler_in_another_assembly_is_never_exempt`, `Red_a_handler_without_the_counting_rule…` |
+| R-394-6 endpoint metadata | EMT (counts at G4, positive list at G5) | the positive list is itself the red guard: a route that gained or lost the owner policy or its operation changes a tuple |
+| R-394-7 audit | AAC, `AuditModelAndRegistrationTests`, `AuditWriterTests`, `AuditActionFamilyScanTests` (Ledger family), AAS (single use) | **new rule**: five red rows, two handler-names-another-action rows, a handler-does-not-append row, green rows, a comment row, and a red/green on the real handler's own text |
+| R-394-8 contract | CON | n/a (deep equality with the committed document) |
+| R-394-9 DI | `LedgerRegistrationTests` (G4); the real host starts with scope validation: API `The_real_host_starts_with_scope_validation_and_every_transaction_operation_resolves_from_a_request_scope` | n/a |
+| R-394-10 personal data and amounts | KCR (`A_transaction_response_carries_kind_…`: `[Sensitive]` and nullable payee and note), `LedgerPersonalDataTests` (every payee/note member), `PersonalDataLogRuleTests` unchanged; API canary test | n/a |
+| R-W24, R-W34 to R-W40 (SPA) | VIT: `transactions-boundary.test.ts`, `accounts-boundary.test.ts`, `set-balance-model.test.ts`, `api/ledger-transactions.test.ts`, `alert-view.test.ts`, `api/ledger-contract.test.ts`, `audited-pages.test.ts`, `transactions-journey.test.ts`, `money/money-rules.test.ts` | frontend-dev's |
+
+### frontend-dev's six reported deviations from the G2 note
+
+| # | Deviation | Verdict |
+| --- | --- | --- |
+| 1 | An empty new balance shows `FIELD_BALANCE_EMPTY` ("Enter the new balance.") instead of `FIELD_AMOUNT_NEEDED`, whose text names the opening balance | **Accepted.** G1 Story 2 asks for an error text next to the field; the reused text would mislead on method 1. Covered by VIT and the E2E error rows |
+| 2 | No `lineLabel` in #417's tree; `TransactionSubject` and `subjectParts` instead | **Accepted.** G1 asks for the words as text in the list line, edit form, delete dialog, undo panel and announcements; the E2E asserts each |
+| 3 | R-W26 "never `disabled`" exempts `SetBalanceDialog.tsx`, pinned to exactly one native `disabled` (the opening-balance radio); the `bdi` threshold 6 to 3 (R-W35 replaces the per-file payee count) | **Accepted for the exemption** (G1 Story 4 and 7 require an unavailable method "exposed as disabled" with its reason linked). **For G6 to read**: the lowered `bdi` threshold weakens a rule on its face; it is replaced by R-W35 (payee rendered only in `TransactionSubject.tsx`), which is the stricter rule, but the diff of `transactions-boundary.test.ts` deserves the reviewer's eye |
+| 4 | `UndoLabel.payee` is `string | null`; the label key is the displayed text | **Accepted.** It is O-1 A (Marco): an adjustment and a payee typed "Balance adjustment" both get date and amount; E2E `an ordinary payee typed "Balance adjustment" stays an ordinary line…` |
+| 5 | The preview paragraph is keyed by its text so each sentence is announced | **Accepted.** G1 Story 2 asks for a polite live region message "when it appears or changes" |
+| 6 | The transactions boundary allows `../api/tenancy` (`fetchOwnRole`, `OwnRole`) and `calendar-date` from `set-balance-model.ts` | **Accepted.** R-W24 (changed) names the tenancy import; Q7 needs the calendar check; `money-rules.test.ts` (R-W2) lists the file |
+
+### Notes, gaps and what could not be mapped
+
+- **N-1 (verdict is conditional).** I wrote the .NET tests without running them. The verdict below holds only if the orchestrator's `dotnet build -warnaserror` is clean and the classes in "How to run" are green. Any red goes back to me; I do not hide it.
+- **N-2 (CI only).** The real-stack journey's two new facts (`set-balance-opening`, `set-balance-adjustment`, `own-accounts` path) ran in neither local E2E run (Marco's space had two accounts, so the path was `existing-account`). Their binding run is CI's `e2e` job. No gap for frontend-dev; an open fact for G7.
+- **N-3 (manual).** A real screen reader pass (reading order "date, Balance adjustment, direction and amount, balance after"; polite announcements) is manual, as for #417. What is automated: the accessible text order of the line (E2E), live-region mounting (E2E), zero axe violations.
+- **N-4 (gap for frontend-dev, optional).** G1 Story 7 names "200 % zoom and 320 CSS px". Only 320 CSS px (WCAG 1.4.10) has a test (`… no horizontal scrolling at 320 CSS pixels`). A 200 % zoom (WCAG 1.4.4) check, for example the same assertions at a 640 px viewport with a device scale factor of 2, would close it. Not blocking: 320 CSS px at the same layout is the stricter reflow case.
+- **N-5 (manual, no test).** The text of the two migration scripts' rollback headers and the idempotent `deploy/sql` scripts (M394-03 (e), M394-04 (c)) has no test: the main session hand-checked them at G4 step 2 and G6 reads the diff. The `Up` of `AddTransactionKind` is proved by behaviour (MIG), not by text.
+- **N-6 (not automated, by design).** NFR-394-c (timing of an adjustment on an account with 10,000 transactions, p95 at most 300 ms) is "informational until a CI baseline exists" in G1; I wrote no timing test. It is a candidate for the phase backlog (#243), not a failure.
+- **N-7 (G2 edge, not testable with the default configuration).** The 366-day edge (`Ledger:OpeningDateMaxDaysAhead = 366`, a later edit meeting `transaction_date_invalid`) needs a non-default setting; the 180-day edge at the default is covered (SC). Recorded as accepted by G2 D6.
+- **N-8 (kind rows in the DB "second layer" for method 2).** Method 2 reuses #393's route unchanged; its owner-only 403 is proved by the existing #393 tests and the EMT positive list, and is not repeated.
+- **Unmapped: none.** Every criterion above maps to at least one test, or is marked manual (N-3, N-5), CI-only (N-2) or informational (N-6).
+
+### How to run (orchestrator, PowerShell, from `C:\`, one project at a time as in the G4 evidence)
+
+- Build: `dotnet build -warnaserror -nodeReuse:false` (a nullable or analyzer finding in a new file comes back to me).
+- Fast: `dotnet test --no-build --filter-not-trait "Category=Integration" --filter-not-trait "Category=E2E" --filter-not-trait "Category=AppHost"` (covers KCR, MOD, HRR, AAS, EMT, DOM, AAC).
+- Ledger integration: `dotnet test --project tests/Modules/Decisya.Modules.Ledger.Tests --no-build --filter-trait "Category=Integration"` (SC, ISO, AUD, LIFE, MIG, PAR; PAR is heavy, 20 rounds each).
+- Api integration: `dotnet test --project tests/Decisya.Api.Tests --no-build --filter-class "*LedgerEndpointPostgresTests"`.
+
+<!-- gate: G5 | verdict: PASS-WITH-NOTES | issue: #394 -->
+

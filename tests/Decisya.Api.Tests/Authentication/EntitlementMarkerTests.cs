@@ -174,6 +174,54 @@ public class EntitlementMarkerTests : IDisposable
         transactionWrites.Should().Be(7, "five transaction writes plus the set-balance create and the balance-adjustment edit (#394, Q4 A)");
     }
 
+    /// <summary>
+    /// Issue #394, G2 R-394-6 and G3 M394-01 (b): a positive list, so no test exempts a path prefix and no count is lowered. The sixteen ledger operations
+    /// by method and pattern: exactly the five account writes carry the owner policy; exactly the seven transaction writes (the two new routes among them,
+    /// <c>POST /accounts/{id}/balance-adjustments</c> and <c>PUT /transactions/{id}/balance-adjustment</c>) carry an operation and no owner policy; the four
+    /// reads carry neither. None carries the membership skip or the no-entitlement marker, and every one holds the entitlement policy of the group.
+    /// </summary>
+    [Fact]
+    public async Task The_ledger_operations_are_exactly_these_sixteen_with_the_owner_policy_on_exactly_the_five_account_writes()
+    {
+        var (_, resolved) = await ServicesAsync("/api/ledger");
+
+        var actual = resolved
+            .Select(r => r.Endpoint)
+            .Select(endpoint => (
+                Route: Describe(endpoint),
+                Owner: endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
+                    .Any(data => string.Equals(data.Policy, Decisya.Modules.Ledger.LedgerModule.OwnerPolicy, StringComparison.Ordinal)),
+                Operation: endpoint.Metadata.Any(m => m.GetType().Name == "LedgerOperationMetadata"),
+                Entitled: endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
+                    .Any(data => string.Equals(data.Policy, "Entitlement:ledger.transactions", StringComparison.Ordinal)),
+                Skipped: endpoint.Metadata.Any(m => m.GetType().Name == "SkipTenantMembershipMetadata")
+                    || endpoint.Metadata.OfType<NoEntitlementRequiredAttribute>().Any()))
+            .ToList();
+
+        var expected = new (string Route, bool Owner, bool Operation)[]
+        {
+            ("GET /api/ledger/accounts", false, false),
+            ("GET /api/ledger/accounts/{accountId}", false, false),
+            ("GET /api/ledger/transactions/{transactionId}", false, false),
+            ("GET /api/ledger/accounts/{accountId}/transactions", false, false),
+            ("POST /api/ledger/accounts", true, true),
+            ("PUT /api/ledger/accounts/{accountId}/name", true, true),
+            ("PUT /api/ledger/accounts/{accountId}/currency", true, true),
+            ("PUT /api/ledger/accounts/{accountId}/opening-balance", true, true),
+            ("DELETE /api/ledger/accounts/{accountId}", true, true),
+            ("POST /api/ledger/transactions", false, true),
+            ("PUT /api/ledger/transactions/{transactionId}", false, true),
+            ("DELETE /api/ledger/transactions/{transactionId}", false, true),
+            ("POST /api/ledger/transactions/{transactionId}/undo", false, true),
+            ("POST /api/ledger/transactions/{transactionId}/undo-extension", false, true),
+            ("POST /api/ledger/accounts/{accountId}/balance-adjustments", false, true),
+            ("PUT /api/ledger/transactions/{transactionId}/balance-adjustment", false, true),
+        };
+
+        actual.Select(a => (a.Route, a.Owner, a.Operation)).Should().BeEquivalentTo(expected);
+        actual.Should().OnlyContain(a => a.Entitled && !a.Skipped, "every ledger operation holds the entitlement policy and is behind the membership gate");
+    }
+
     private static void AssertHoldsFallback(AuthorizationPolicy combined, AuthorizationPolicy fallback, bool requireSchemes, string because)
     {
         foreach (var requirement in fallback.Requirements)
