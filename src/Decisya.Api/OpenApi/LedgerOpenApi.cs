@@ -140,7 +140,7 @@ public static class LedgerOpenApi
                 // generator inlines a request's non-nullable Money member), so the contract states one shape for Money.
                 if (Schema(schemas, "CreateBalanceAdjustmentRequest") is { Properties: { } balanceProperties })
                 {
-                    foreach (var balanceMember in new[] { "newBalance", "expectedBalance" })
+                    foreach (var balanceMember in BalanceAdjustmentMoneyMembers)
                     {
                         if (balanceProperties.ContainsKey(balanceMember))
                         {
@@ -440,7 +440,10 @@ public static class LedgerOpenApi
         "EditBalanceAdjustmentRequest",
     ];
 
-    private static readonly string[] ResponseSchemasWithKind = ["TransactionDto", "TransactionListItemDto"];
+    // Money members of CreateBalanceAdjustmentRequest that are rewritten to the MoneyDto reference.
+    private static readonly string[] BalanceAdjustmentMoneyMembers = ["newBalance", "expectedBalance"];
+
+    private static readonly string[] ResponseSchemasWithKind =["TransactionDto", "TransactionListItemDto"];
 
     private static readonly (string Schema, string Member)[] DateMembers =
     [

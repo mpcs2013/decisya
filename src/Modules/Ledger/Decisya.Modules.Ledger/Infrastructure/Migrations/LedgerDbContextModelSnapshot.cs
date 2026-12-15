@@ -140,6 +140,12 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
                     b.Property<Guid>("LastEditedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("last_edited_by");
@@ -153,7 +159,7 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("occurred_on");
 
-                    b.Property<Guid>("PayeeId")
+                    b.Property<Guid?>("PayeeId")
                         .HasColumnType("uuid")
                         .HasColumnName("payee_id");
 
@@ -198,6 +204,10 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_transactions_currency", "currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_transactions_date", "occurred_on >= DATE '1990-01-01'");
+
+                            t.HasCheckConstraint("ck_transactions_kind", "kind IN ('ordinary', 'balance_adjustment')");
+
+                            t.HasCheckConstraint("ck_transactions_kind_fields", "(kind = 'ordinary' AND payee_id IS NOT NULL) OR (kind = 'balance_adjustment' AND payee_id IS NULL AND note IS NULL)");
 
                             t.HasCheckConstraint("ck_transactions_note", "note IS NULL OR char_length(note) BETWEEN 1 AND 500");
 
@@ -260,7 +270,6 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasForeignKey("TenantId", "PayeeId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired()
                         .HasConstraintName("fk_transactions_payee");
                 });
 #pragma warning restore 612, 618
