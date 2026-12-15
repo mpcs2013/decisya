@@ -326,7 +326,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
         }
 
-        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(26, "13 actions, once per connection");
+        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(28, "14 actions, once per connection");
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
                 .Should().Be(1, name);
         }
 
-        // The action check holds the thirteen codes (issue #413 added five).
+        // The action check holds the fourteen codes (issue #413 added five, issue #394 one).
         var definition = (await h.QueryAsOwnerAsync(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_audit_records_action' AND conrelid = 'audit.audit_records'::regclass", ct)).Single();
         foreach (var code in new[]

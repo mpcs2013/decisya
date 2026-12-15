@@ -484,7 +484,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         await using var connection = await OpenAsync(provisioned.AsLedger, cancellationToken);
 
         // INSERT works with no RETURNING and no SELECT (all the EF append needs), for each of the three account actions
-        // and the five transaction actions (#413, audit codes 9 to 13).
+        // and the six transaction actions (#413, audit codes 9 to 13, and #394, code 14).
         string[] insertedActions =
         [
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
