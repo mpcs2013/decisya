@@ -120,12 +120,17 @@ internal sealed class UndoTransactionDeleteHandler(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var payee = await db.Payees
-            .AsNoTracking()
-            .Where(p => p.Id == transaction.PayeeId)
-            .Select(p => p.Name)
-            .SingleAsync(cancellationToken)
-            .ConfigureAwait(false);
+        // A balance adjustment has no payee (issue #394, A16): read one only when the row names one.
+        string? payee = null;
+        if (transaction.PayeeId is { } payeeId)
+        {
+            payee = await db.Payees
+                .AsNoTracking()
+                .Where(p => p.Id == payeeId)
+                .Select(p => p.Name)
+                .SingleAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         await audit.AppendAsync(
             new AuditEntry(tenantId, AuditAction.LedgerTransactionUndo, null, transaction.Id),

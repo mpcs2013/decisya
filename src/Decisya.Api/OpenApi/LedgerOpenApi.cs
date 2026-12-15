@@ -136,6 +136,19 @@ public static class LedgerOpenApi
                     daysAhead.Pattern = null;
                 }
 
+                // Issue #394: the set-balance request's two balances are references to the MoneyDto component (the
+                // generator inlines a request's non-nullable Money member), so the contract states one shape for Money.
+                if (Schema(schemas, "CreateBalanceAdjustmentRequest") is { Properties: { } balanceProperties })
+                {
+                    foreach (var balanceMember in new[] { "newBalance", "expectedBalance" })
+                    {
+                        if (balanceProperties.ContainsKey(balanceMember))
+                        {
+                            balanceProperties[balanceMember] = new OpenApiSchemaReference("MoneyDto", document);
+                        }
+                    }
+                }
+
                 foreach (var request in RequestSchemas)
                 {
                     if (Schema(schemas, request) is { } requestSchema)
@@ -169,6 +182,38 @@ public static class LedgerOpenApi
                         number.Type = JsonSchemaType.Integer;
                         number.Format = format;
                         number.Pattern = null;
+                    }
+                }
+
+                // Issue #394, D3: the response conditional. payee and note are null exactly when kind is
+                // balanceAdjustment; payee is a string otherwise. Response schemas only: a request is never loosened.
+                foreach (var responseName in ResponseSchemasWithKind)
+                {
+                    if (Schema(schemas, responseName) is { } response)
+                    {
+                        response.If = new OpenApiSchema
+                        {
+                            Required = new HashSet<string>(StringComparer.Ordinal) { "kind" },
+                            Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+                            {
+                                ["kind"] = new OpenApiSchema { Const = TransactionKinds.BalanceAdjustment },
+                            },
+                        };
+                        response.Then = new OpenApiSchema
+                        {
+                            Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+                            {
+                                ["payee"] = new OpenApiSchema { Type = JsonSchemaType.Null },
+                                ["note"] = new OpenApiSchema { Type = JsonSchemaType.Null },
+                            },
+                        };
+                        response.Else = new OpenApiSchema
+                        {
+                            Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+                            {
+                                ["payee"] = new OpenApiSchema { Type = JsonSchemaType.String },
+                            },
+                        };
                     }
                 }
 
@@ -352,6 +397,10 @@ public static class LedgerOpenApi
         LedgerErrorCodes.UndoExtensionLimit,
         LedgerErrorCodes.CursorInvalid,
         LedgerErrorCodes.PageSizeInvalid,
+        LedgerErrorCodes.BalanceChanged,
+        LedgerErrorCodes.BalanceUnchanged,
+        LedgerErrorCodes.AdjustmentOutOfRange,
+        LedgerErrorCodes.TransactionKindMismatch,
     ];
 
     /// <summary>The longest register cursor (the pattern and length of the <c>cursor</c> query parameter).</summary>
@@ -361,6 +410,7 @@ public static class LedgerOpenApi
     {
         ["Ledger_CreateAccount"] = "/api/ledger/accounts/{id}",
         ["Ledger_CreateTransaction"] = "/api/ledger/transactions/{id}",
+        ["Ledger_CreateBalanceAdjustment"] = "/api/ledger/transactions/{id}",
     };
 
     private static readonly Dictionary<string, Type> RequestBodies = new(StringComparer.Ordinal)
@@ -371,6 +421,8 @@ public static class LedgerOpenApi
         ["Ledger_CorrectOpeningBalance"] = typeof(CorrectOpeningBalanceRequest),
         ["Ledger_CreateTransaction"] = typeof(CreateTransactionRequest),
         ["Ledger_EditTransaction"] = typeof(EditTransactionRequest),
+        ["Ledger_CreateBalanceAdjustment"] = typeof(CreateBalanceAdjustmentRequest),
+        ["Ledger_EditBalanceAdjustment"] = typeof(EditBalanceAdjustmentRequest),
     };
 
     private static readonly string[] RequestsWithOpeningBalance =
@@ -384,7 +436,11 @@ public static class LedgerOpenApi
         "CorrectOpeningBalanceRequest",
         "CreateTransactionRequest",
         "EditTransactionRequest",
+        "CreateBalanceAdjustmentRequest",
+        "EditBalanceAdjustmentRequest",
     ];
+
+    private static readonly string[] ResponseSchemasWithKind = ["TransactionDto", "TransactionListItemDto"];
 
     private static readonly (string Schema, string Member)[] DateMembers =
     [
@@ -394,6 +450,7 @@ public static class LedgerOpenApi
         ("CorrectOpeningBalanceRequest", "openingDate"),
         ("CreateTransactionRequest", "date"),
         ("EditTransactionRequest", "date"),
+        ("EditBalanceAdjustmentRequest", "date"),
         ("TransactionDto", "date"),
         ("TransactionListItemDto", "date"),
     ];
@@ -402,10 +459,15 @@ public static class LedgerOpenApi
 
     private static readonly string[] ActorValues = [TransactionActors.You, TransactionActors.Member, TransactionActors.FormerMember];
 
+    private static readonly string[] KindValues = [TransactionKinds.Ordinary, TransactionKinds.BalanceAdjustment];
+
     private static readonly (string Schema, string Member, string[] Values)[] StringEnumMembers =
     [
         ("CreateTransactionRequest", "direction", DirectionValues),
         ("EditTransactionRequest", "direction", DirectionValues),
+        ("EditBalanceAdjustmentRequest", "direction", DirectionValues),
+        ("TransactionDto", "kind", KindValues),
+        ("TransactionListItemDto", "kind", KindValues),
         ("TransactionDto", "direction", DirectionValues),
         ("TransactionListItemDto", "direction", DirectionValues),
         ("TransactionDto", "createdBy", ActorValues),

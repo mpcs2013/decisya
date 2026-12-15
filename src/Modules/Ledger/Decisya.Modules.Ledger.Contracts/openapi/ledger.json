@@ -216,6 +216,83 @@
         "x-decisya-feature": "ledger.transactions"
       }
     },
+    "/api/ledger/accounts/{accountId}/balance-adjustments": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_CreateBalanceAdjustment",
+        "parameters": [
+          { "name": "accountId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateBalanceAdjustmentRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": { "Location": { "description": "/api/ledger/transactions/{id}", "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BalanceAdjustmentDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/transactions/{transactionId}/balance-adjustment": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_EditBalanceAdjustment",
+        "parameters": [
+          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EditBalanceAdjustmentRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
     "/api/ledger/transactions": {
       "post": {
         "tags": [ "LedgerEndpoints" ],
@@ -561,7 +638,11 @@
               "ledger.undo_expired",
               "ledger.undo_extension_limit",
               "ledger.cursor_invalid",
-              "ledger.page_size_invalid"
+              "ledger.page_size_invalid",
+              "ledger.balance_changed",
+              "ledger.balance_unchanged",
+              "ledger.adjustment_out_of_range",
+              "ledger.transaction_kind_mismatch"
             ]
           },
           "limit": { "type": "integer", "format": "int32" },
@@ -603,21 +684,54 @@
         },
         "additionalProperties": false
       },
+      "CreateBalanceAdjustmentRequest": {
+        "required": [ "newBalance", "expectedBalance" ],
+        "type": "object",
+        "properties": {
+          "newBalance": { "$ref": "#/components/schemas/MoneyDto" },
+          "expectedBalance": { "$ref": "#/components/schemas/MoneyDto" }
+        },
+        "additionalProperties": false
+      },
+      "EditBalanceAdjustmentRequest": {
+        "required": [ "version", "accountId", "date", "direction", "amount" ],
+        "type": "object",
+        "properties": {
+          "version": { "type": "string" },
+          "accountId": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "amount": { "required": [ "amountMinor", "currency" ], "type": "object", "properties": { "amountMinor": { "pattern": "^-?(?:0|[1-9]\\d*)$", "type": [ "integer", "string" ], "format": "int64" }, "currency": { "type": "string" } } }
+        },
+        "additionalProperties": false
+      },
+      "BalanceAdjustmentDto": {
+        "required": [ "transaction", "balance" ],
+        "type": "object",
+        "properties": {
+          "transaction": { "$ref": "#/components/schemas/TransactionDto" },
+          "balance": { "$ref": "#/components/schemas/MoneyDto" }
+        }
+      },
       "TransactionDto": {
-        "required": [ "id", "accountId", "date", "direction", "amount", "payee", "note", "createdBy", "lastEditedBy", "version" ],
+        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "accountId": { "type": "string", "format": "uuid" },
           "date": { "type": "string", "format": "date" },
           "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "kind": { "type": "string", "enum": [ "ordinary", "balanceAdjustment" ] },
           "amount": { "$ref": "#/components/schemas/MoneyDto" },
-          "payee": { "type": "string" },
+          "payee": { "type": [ "null", "string" ] },
           "note": { "type": [ "null", "string" ] },
           "createdBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "lastEditedBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "version": { "type": "string" }
-        }
+        },
+        "if": { "required": [ "kind" ], "properties": { "kind": { "const": "balanceAdjustment" } } },
+        "then": { "properties": { "payee": { "type": "null" }, "note": { "type": "null" } } },
+        "else": { "properties": { "payee": { "type": "string" } } }
       },
       "TransactionDeletionDto": {
         "required": [ "transactionId", "undoUntil", "undoRemainingMilliseconds", "extensionsLeft" ],
@@ -630,21 +744,25 @@
         }
       },
       "TransactionListItemDto": {
-        "required": [ "id", "accountId", "date", "direction", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter" ],
+        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "accountId": { "type": "string", "format": "uuid" },
           "date": { "type": "string", "format": "date" },
           "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "kind": { "type": "string", "enum": [ "ordinary", "balanceAdjustment" ] },
           "amount": { "$ref": "#/components/schemas/MoneyDto" },
-          "payee": { "type": "string" },
+          "payee": { "type": [ "null", "string" ] },
           "note": { "type": [ "null", "string" ] },
           "createdBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "lastEditedBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "version": { "type": "string" },
           "balanceAfter": { "$ref": "#/components/schemas/MoneyDto" }
-        }
+        },
+        "if": { "required": [ "kind" ], "properties": { "kind": { "const": "balanceAdjustment" } } },
+        "then": { "properties": { "payee": { "type": "null" }, "note": { "type": "null" } } },
+        "else": { "properties": { "payee": { "type": "string" } } }
       },
       "TransactionPageDto": {
         "required": [ "items", "balance", "pageSize", "nextCursor" ],

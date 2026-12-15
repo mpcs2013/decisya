@@ -14,7 +14,7 @@ using Microsoft.Net.Http.Headers;
 namespace Decisya.Modules.Ledger.Endpoints;
 
 /// <summary>
-/// The fourteen <c>/api/ledger</c> operations (issues #341, #393 and #413, G2 "API surface"). The group requires the
+/// The sixteen <c>/api/ledger</c> operations (issues #341, #393, #413 and #394, G2 "API surface"). The group requires the
 /// entitlement policy of <c>ledger.transactions</c>, which both plans hold; each account write also requires
 /// <see cref="LedgerModule.OwnerPolicy"/>, the five transaction writes do not (owners and members write), and every
 /// write carries a <see cref="LedgerOperationMetadata"/>. There is no
@@ -105,6 +105,25 @@ internal static class LedgerEndpoints
             .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionCreate))
             .WithName("Ledger_CreateTransaction")
             .Produces<TransactionDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // Issue #394: set a balance (owners and members, Q4 A; no Ledger.Owner) and edit a balance adjustment.
+        group.MapPost("/accounts/{accountId}/balance-adjustments", CreateBalanceAdjustmentAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationBalanceAdjustmentCreate))
+            .WithName("Ledger_CreateBalanceAdjustment")
+            .Produces<BalanceAdjustmentDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPut("/transactions/{transactionId}/balance-adjustment", EditBalanceAdjustmentAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionUpdate))
+            .WithName("Ledger_EditBalanceAdjustment")
+            .Produces<TransactionDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -238,7 +257,86 @@ internal static class LedgerEndpoints
 
         var result = await handler
             .HandleAsync(
-                new EditTransaction(id, version, fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note),
+                new EditTransaction(
+                    id, version, TransactionKind.Ordinary, fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Ok(result.Transaction!)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> CreateBalanceAdjustmentAsync(
+        string accountId,
+        HttpContext http,
+        CreateBalanceAdjustmentHandler handler,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationBalanceAdjustmentCreate;
+
+        if (!TryReadId(accountId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var body = await ReadBodyAsync<CreateBalanceAdjustmentRequest>(http, cancellationToken).ConfigureAwait(false);
+        if (body is null)
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var error = BalanceAdjustmentInput.Read(body.NewBalance, body.ExpectedBalance, out var newBalance, out var expectedBalance);
+        if (error is not null)
+        {
+            return Reject(http, logger, operation, error);
+        }
+
+        var result = await handler
+            .HandleAsync(new CreateBalanceAdjustment(id, newBalance, expectedBalance), cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Created($"/api/ledger/transactions/{result.Adjustment!.Transaction.Id:D}", result.Adjustment)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> EditBalanceAdjustmentAsync(
+        string transactionId,
+        HttpContext http,
+        EditTransactionHandler handler,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationTransactionUpdate;
+
+        if (!TryReadId(transactionId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var body = await ReadBodyAsync<EditBalanceAdjustmentRequest>(http, cancellationToken, MaxTransactionBodyBytes).ConfigureAwait(false);
+        if (body is null)
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var error = TransactionInput.ReadAdjustment(body.AccountId, body.Date, body.Direction, body.Amount, out var fields);
+        if (error is not null)
+        {
+            return Reject(http, logger, operation, error);
+        }
+
+        if (!TransactionInput.TryReadVersion(body.Version, out var version))
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var result = await handler
+            .HandleAsync(
+                new EditTransaction(
+                    id, version, TransactionKind.BalanceAdjustment, fields.AccountId, fields.Date, fields.Direction, fields.Amount, null, TransactionNote.None),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -636,6 +734,10 @@ internal static class LedgerEndpoints
         TransactionOutcome.BalanceOutOfRange => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.BalanceOutOfRange),
         TransactionOutcome.UndoExpired => Problem(http, StatusCodes.Status410Gone, LedgerErrorCodes.UndoExpired),
         TransactionOutcome.UndoExtensionLimit => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.UndoExtensionLimit),
+        TransactionOutcome.BalanceChanged => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.BalanceChanged),
+        TransactionOutcome.BalanceUnchanged => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.BalanceUnchanged),
+        TransactionOutcome.AdjustmentOutOfRange => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.AdjustmentOutOfRange),
+        TransactionOutcome.TransactionKindMismatch => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.TransactionKindMismatch),
         _ => throw new InvalidOperationException("The ledger handler returned an undefined outcome."),
     };
 

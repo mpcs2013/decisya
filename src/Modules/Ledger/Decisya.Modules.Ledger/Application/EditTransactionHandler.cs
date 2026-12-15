@@ -111,6 +111,12 @@ internal sealed class EditTransactionHandler(
             return new TransactionCommandResult(TransactionOutcome.TransactionChanged);
         }
 
+        // Issue #394, D4: one edit route per kind. The stored kind decides, after the version check, under the lock.
+        if (transaction.Kind != command.ExpectedKind)
+        {
+            return new TransactionCommandResult(TransactionOutcome.TransactionKindMismatch);
+        }
+
         var source = await db.Accounts
             .AsNoTracking()
             .SingleOrDefaultAsync(a => a.Id == currentId, cancellationToken)
@@ -129,16 +135,28 @@ internal sealed class EditTransactionHandler(
             return new TransactionCommandResult(TransactionOutcome.CurrencyMismatch);
         }
 
-        var storedPayee = await db.Payees
-            .AsNoTracking()
-            .Where(p => p.Id == transaction.PayeeId)
-            .Select(p => p.Name)
-            .SingleAsync(cancellationToken)
-            .ConfigureAwait(false);
+        // An adjustment has no payee (issue #394, A16): the stored payee is read for an ordinary row only.
+        var isAdjustment = transaction.Kind == TransactionKind.BalanceAdjustment;
+        string? storedPayee = null;
+        if (!isAdjustment && transaction.PayeeId is { } storedPayeeId)
+        {
+            storedPayee = await db.Payees
+                .AsNoTracking()
+                .Where(p => p.Id == storedPayeeId)
+                .Select(p => p.Name)
+                .SingleAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var payee = command.Payee;
+        if (!isAdjustment && payee is null)
+        {
+            throw new InvalidOperationException("An ordinary edit needs a payee.");
+        }
 
         var amountMinor = command.Amount.ToMinorUnits();
         var signed = TransactionDirectionText.Signed(command.Direction, amountMinor);
-        if (transaction.SameAs(destinationId, command.Date, signed, command.Payee.Value, storedPayee, command.Note))
+        if (transaction.SameAs(destinationId, command.Date, signed, isAdjustment ? null : payee?.Value, storedPayee, command.Note))
         {
             return new TransactionCommandResult(TransactionOutcome.TransactionUnchanged);
         }
@@ -162,10 +180,18 @@ internal sealed class EditTransactionHandler(
             return new TransactionCommandResult(TransactionOutcome.BalanceOutOfRange);
         }
 
-        var payeeId = await PayeeBook.ResolveAsync(db, tenantId, command.Payee, now, cancellationToken).ConfigureAwait(false);
-
         var actor = caller.PersonId;
-        transaction.Edit(destinationId, destination.Currency, command.Date, command.Direction, amountMinor, payeeId, command.Note, actor);
+        if (isAdjustment)
+        {
+            // No PayeeBook call: an adjustment creates no payee record (A16).
+            transaction.EditAdjustment(destinationId, destination.Currency, command.Date, command.Direction, amountMinor, actor);
+        }
+        else
+        {
+            var payeeId = await PayeeBook.ResolveAsync(db, tenantId, payee!.Value, now, cancellationToken).ConfigureAwait(false);
+            transaction.Edit(destinationId, destination.Currency, command.Date, command.Direction, amountMinor, payeeId, command.Note, actor);
+        }
+
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         await audit.AppendAsync(
@@ -177,7 +203,7 @@ internal sealed class EditTransactionHandler(
         LedgerTelemetry.RecordPurged(purged);
         return new TransactionCommandResult(
             TransactionOutcome.Succeeded,
-            TransactionMapper.ToDto(transaction, command.Payee.Value, actor, members),
+            TransactionMapper.ToDto(transaction, isAdjustment ? null : payee!.Value.Value, actor, members),
             null,
             transaction.Id);
     }
