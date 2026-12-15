@@ -15,7 +15,7 @@ import {
   SUBMIT_CREATE,
   openingDateTooFarText,
 } from './messages';
-import { ProblemAlert } from './ProblemAlert';
+import { ProblemAlert } from '../shared/ProblemAlert';
 
 interface Values {
   readonly name: string;

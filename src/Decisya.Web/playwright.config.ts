@@ -20,6 +20,8 @@ if (!localHosts.has(hostname)) {
   );
 }
 
+const transactionsJourney = '**/transactions-journey.spec.ts';
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
@@ -38,8 +40,22 @@ export default defineConfig({
     video: 'off',
     screenshot: 'only-on-failure',
   },
+  // #417 D10: the real-stack transactions journey runs after the accounts journey of the same user,
+  // through project dependencies, never by file name. The base projects skip its file.
   projects: [
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', testIgnore: transactionsJourney, use: { ...devices['Desktop Firefox'] } },
+    { name: 'chromium', testIgnore: transactionsJourney, use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'firefox-ledger',
+      testMatch: transactionsJourney,
+      dependencies: ['firefox'],
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'chromium-ledger',
+      testMatch: transactionsJourney,
+      dependencies: ['chromium'],
+      use: { ...devices['Desktop Chrome'] },
+    },
   ],
 });

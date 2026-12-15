@@ -21,6 +21,7 @@ namespace Decisya.Modules.Ledger.Tests;
 /// audit count matches the 2xx count. The HTTP half (one round, no 5xx) is in <c>Decisya.Api.Tests</c>.
 /// </summary>
 [Trait("Category", "Integration")]
+[Collection(LedgerConnectionHeavyCollectionDefinition.Name)]
 public sealed class LedgerDeleteRaceTests(PostgresFixture pg)
 {
     private const int ParallelCreates = 16;

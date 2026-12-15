@@ -17,6 +17,11 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
     internal const string LedgerAccountCurrencyChange = "ledger.account.currency_change";
     internal const string LedgerAccountOpeningBalanceCorrect = "ledger.account.opening_balance_correct";
     internal const string LedgerAccountDelete = "ledger.account.delete";
+    internal const string LedgerTransactionCreate = "ledger.transaction.create";
+    internal const string LedgerTransactionUpdate = "ledger.transaction.update";
+    internal const string LedgerTransactionDelete = "ledger.transaction.delete";
+    internal const string LedgerTransactionUndo = "ledger.transaction.undo";
+    internal const string LedgerTransactionUndoExtend = "ledger.transaction.undo_extend";
 
     public AuditActionConverter()
         : base(action => ToCode(action), code => FromCode(code))
@@ -33,6 +38,11 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         AuditAction.LedgerAccountCurrencyChange => LedgerAccountCurrencyChange,
         AuditAction.LedgerAccountOpeningBalanceCorrect => LedgerAccountOpeningBalanceCorrect,
         AuditAction.LedgerAccountDelete => LedgerAccountDelete,
+        AuditAction.LedgerTransactionCreate => LedgerTransactionCreate,
+        AuditAction.LedgerTransactionUpdate => LedgerTransactionUpdate,
+        AuditAction.LedgerTransactionDelete => LedgerTransactionDelete,
+        AuditAction.LedgerTransactionUndo => LedgerTransactionUndo,
+        AuditAction.LedgerTransactionUndoExtend => LedgerTransactionUndoExtend,
         _ => throw new ArgumentOutOfRangeException(nameof(action), "The audit action is not defined."),
     };
 
@@ -46,6 +56,11 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         LedgerAccountCurrencyChange => AuditAction.LedgerAccountCurrencyChange,
         LedgerAccountOpeningBalanceCorrect => AuditAction.LedgerAccountOpeningBalanceCorrect,
         LedgerAccountDelete => AuditAction.LedgerAccountDelete,
+        LedgerTransactionCreate => AuditAction.LedgerTransactionCreate,
+        LedgerTransactionUpdate => AuditAction.LedgerTransactionUpdate,
+        LedgerTransactionDelete => AuditAction.LedgerTransactionDelete,
+        LedgerTransactionUndo => AuditAction.LedgerTransactionUndo,
+        LedgerTransactionUndoExtend => AuditAction.LedgerTransactionUndoExtend,
         _ => throw new InvalidOperationException("The stored audit action code is not recognised."),
     };
 }

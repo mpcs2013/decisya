@@ -55,9 +55,19 @@ internal sealed class CorrectOpeningBalanceHandler(
     private async Task<AccountCommandResult> ExecuteAsync(CorrectOpeningBalance command, CancellationToken cancellationToken)
     {
         var tenantId = tenant.Resolution.TenantId;
-        var today = LedgerToday.From(clock.GetCurrentInstant());
+        var now = clock.GetCurrentInstant();
+        var today = LedgerToday.From(now);
 
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        // Issue #413 (G2): the account's row lock serializes this with every transaction write (the race #393 left
+        // for EP-04), and the purge removes the account's expired deletions before the "holds a transaction" check.
+        if (await AccountLock.TakeAsync(db, command.AccountId, cancellationToken).ConfigureAwait(false) != 1)
+        {
+            return new AccountCommandResult(LedgerOutcome.NotFound, null);
+        }
+
+        var purged = await ExpiredTransactionPurge.RunAsync(db, command.AccountId, now, cancellationToken).ConfigureAwait(false);
 
         var account = await db.Accounts
             .SingleOrDefaultAsync(a => a.Id == command.AccountId, cancellationToken)
@@ -78,7 +88,7 @@ internal sealed class CorrectOpeningBalanceHandler(
             return new AccountCommandResult(LedgerOutcome.OpeningDateTooFarAhead, null);
         }
 
-        var summaries = await activity.SummarizeAsync([account.Id], cancellationToken).ConfigureAwait(false);
+        var summaries = await activity.SummarizeAsync([account.Id], now, cancellationToken).ConfigureAwait(false);
         var holdsTransaction = summaries.GetValueOrDefault(account.Id).HoldsTransaction;
         if (holdsTransaction)
         {
@@ -99,6 +109,8 @@ internal sealed class CorrectOpeningBalanceHandler(
             tx.GetDbTransaction(),
             cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        LedgerTelemetry.RecordPurged(purged);
 
         // The correction only happens while the account holds no transaction, so its net is zero.
         return new AccountCommandResult(

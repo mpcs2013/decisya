@@ -152,6 +152,26 @@ public static class LedgerOpenApi
                     }
                 }
 
+                // Issue #413: the closed string sets (direction, the two actor members) and the numbers the generator
+                // shows as "integer or string".
+                foreach (var (schemaName, member, values) in StringEnumMembers)
+                {
+                    if (Schema(schemas, schemaName) is { } owner && Property(owner, member) is { } enumerated)
+                    {
+                        enumerated.Enum = [.. values.Select(value => (JsonNode)JsonValue.Create(value)!)];
+                    }
+                }
+
+                foreach (var (schemaName, member, format) in IntegerMembers)
+                {
+                    if (Schema(schemas, schemaName) is { } owner && Property(owner, member) is { } number)
+                    {
+                        number.Type = JsonSchemaType.Integer;
+                        number.Format = format;
+                        number.Pattern = null;
+                    }
+                }
+
                 schemas["ProblemDetails"] = new OpenApiSchema
                 {
                     Type = JsonSchemaType.Object,
@@ -202,8 +222,10 @@ public static class LedgerOpenApi
                     };
                 }
 
-                // G2: a created account answers 201 with Location: /api/ledger/accounts/{id}.
-                if (string.Equals(operation.OperationId, "Ledger_CreateAccount", StringComparison.Ordinal)
+                // G2: a created account answers 201 with Location: /api/ledger/accounts/{id}, a created transaction
+                // with Location: /api/ledger/transactions/{id}.
+                if (operation.OperationId is { } createdOperation
+                    && CreatedLocations.TryGetValue(createdOperation, out var location)
                     && operation.Responses is { } responses
                     && responses.TryGetValue("201", out var created)
                     && created is OpenApiResponse createdResponse)
@@ -212,7 +234,7 @@ public static class LedgerOpenApi
                     {
                         ["Location"] = new OpenApiHeader
                         {
-                            Description = "/api/ledger/accounts/{id}",
+                            Description = location,
                             Schema = new OpenApiSchema { Type = JsonSchemaType.String },
                         },
                     };
@@ -245,6 +267,56 @@ public static class LedgerOpenApi
                     });
                 }
 
+                // Issue #413: the delete's required confirmation header, and the register's two query parameters. The
+                // endpoints read them from the request, so the generator cannot see them.
+                if (string.Equals(operation.OperationId, "Ledger_DeleteTransaction", StringComparison.Ordinal))
+                {
+                    operation.Parameters ??= [];
+                    operation.Parameters.Add(new OpenApiParameter
+                    {
+                        Name = LedgerHeaders.Confirm,
+                        In = ParameterLocation.Header,
+                        Required = true,
+                        Schema = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.String,
+                            Enum = [JsonValue.Create(LedgerHeaders.ConfirmDelete)!],
+                        },
+                    });
+                }
+
+                if (string.Equals(operation.OperationId, "Ledger_ListAccountTransactions", StringComparison.Ordinal))
+                {
+                    operation.Parameters ??= [];
+                    operation.Parameters.Add(new OpenApiParameter
+                    {
+                        Name = "pageSize",
+                        In = ParameterLocation.Query,
+                        Schema = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.Integer,
+                            Enum =
+                            [
+                                JsonValue.Create(TransactionPageSizes.Small)!,
+                                JsonValue.Create(TransactionPageSizes.Default)!,
+                                JsonValue.Create(TransactionPageSizes.Large)!,
+                            ],
+                            Default = JsonValue.Create(TransactionPageSizes.Default),
+                        },
+                    });
+                    operation.Parameters.Add(new OpenApiParameter
+                    {
+                        Name = "cursor",
+                        In = ParameterLocation.Query,
+                        Schema = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.String,
+                            MaxLength = CursorMaxLength,
+                            Pattern = "^[A-Za-z0-9_-]+$",
+                        },
+                    });
+                }
+
                 return Task.CompletedTask;
             });
         });
@@ -268,7 +340,28 @@ public static class LedgerOpenApi
         LedgerErrorCodes.OpeningDateTooFarAhead,
         LedgerErrorCodes.OpeningBalanceUnchanged,
         LedgerErrorCodes.AccountHasTransactions,
+        LedgerErrorCodes.DirectionInvalid,
+        LedgerErrorCodes.TransactionDateInvalid,
+        LedgerErrorCodes.PayeeInvalid,
+        LedgerErrorCodes.NoteInvalid,
+        LedgerErrorCodes.ConfirmationRequired,
+        LedgerErrorCodes.TransactionChanged,
+        LedgerErrorCodes.TransactionUnchanged,
+        LedgerErrorCodes.BalanceOutOfRange,
+        LedgerErrorCodes.UndoExpired,
+        LedgerErrorCodes.UndoExtensionLimit,
+        LedgerErrorCodes.CursorInvalid,
+        LedgerErrorCodes.PageSizeInvalid,
     ];
+
+    /// <summary>The longest register cursor (the pattern and length of the <c>cursor</c> query parameter).</summary>
+    private const int CursorMaxLength = 96;
+
+    private static readonly Dictionary<string, string> CreatedLocations = new(StringComparer.Ordinal)
+    {
+        ["Ledger_CreateAccount"] = "/api/ledger/accounts/{id}",
+        ["Ledger_CreateTransaction"] = "/api/ledger/transactions/{id}",
+    };
 
     private static readonly Dictionary<string, Type> RequestBodies = new(StringComparer.Ordinal)
     {
@@ -276,13 +369,22 @@ public static class LedgerOpenApi
         ["Ledger_RenameAccount"] = typeof(RenameAccountRequest),
         ["Ledger_ChangeAccountCurrency"] = typeof(ChangeAccountCurrencyRequest),
         ["Ledger_CorrectOpeningBalance"] = typeof(CorrectOpeningBalanceRequest),
+        ["Ledger_CreateTransaction"] = typeof(CreateTransactionRequest),
+        ["Ledger_EditTransaction"] = typeof(EditTransactionRequest),
     };
 
     private static readonly string[] RequestsWithOpeningBalance =
         ["CreateAccountRequest", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest"];
 
     private static readonly string[] RequestSchemas =
-        ["CreateAccountRequest", "RenameAccountRequest", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest"];
+    [
+        "CreateAccountRequest",
+        "RenameAccountRequest",
+        "ChangeAccountCurrencyRequest",
+        "CorrectOpeningBalanceRequest",
+        "CreateTransactionRequest",
+        "EditTransactionRequest",
+    ];
 
     private static readonly (string Schema, string Member)[] DateMembers =
     [
@@ -290,6 +392,33 @@ public static class LedgerOpenApi
         ("CreateAccountRequest", "openingDate"),
         ("ChangeAccountCurrencyRequest", "openingDate"),
         ("CorrectOpeningBalanceRequest", "openingDate"),
+        ("CreateTransactionRequest", "date"),
+        ("EditTransactionRequest", "date"),
+        ("TransactionDto", "date"),
+        ("TransactionListItemDto", "date"),
+    ];
+
+    private static readonly string[] DirectionValues = [TransactionDirections.Income, TransactionDirections.Spending];
+
+    private static readonly string[] ActorValues = [TransactionActors.You, TransactionActors.Member, TransactionActors.FormerMember];
+
+    private static readonly (string Schema, string Member, string[] Values)[] StringEnumMembers =
+    [
+        ("CreateTransactionRequest", "direction", DirectionValues),
+        ("EditTransactionRequest", "direction", DirectionValues),
+        ("TransactionDto", "direction", DirectionValues),
+        ("TransactionListItemDto", "direction", DirectionValues),
+        ("TransactionDto", "createdBy", ActorValues),
+        ("TransactionDto", "lastEditedBy", ActorValues),
+        ("TransactionListItemDto", "createdBy", ActorValues),
+        ("TransactionListItemDto", "lastEditedBy", ActorValues),
+    ];
+
+    private static readonly (string Schema, string Member, string Format)[] IntegerMembers =
+    [
+        ("TransactionDeletionDto", "undoRemainingMilliseconds", "int64"),
+        ("TransactionDeletionDto", "extensionsLeft", "int32"),
+        ("TransactionPageDto", "pageSize", "int32"),
     ];
 
     private static void StripDescriptions(IOpenApiSchema schema)

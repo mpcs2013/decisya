@@ -17,7 +17,7 @@ namespace Decisya.Modules.Ledger.Tests;
 /// Issue #393, G1 Story 3 and the deletion half of Story 7 (NFR-91, NFR-92, NFR-83; G3 M393-01 (c), M393-03, M393-04) at
 /// the handler level, as the real <c>decisya_ledger</c> role on a migrated Postgres 18 database: the success path with one
 /// audit record and no name, the freed place, the repeat, the "holds a transaction" refusal for the space's last account
-/// (through the <c>IAccountActivity</c> seam, A6), the order "delete first, then ask under the row lock", the
+/// (through the <c>IAccountActivity</c> seam, A6), the order "ask under the row lock, then delete", the
 /// <c>DELETE</c> predicate, the other space's lock row untouched, and the fault matrix. Test names follow the Gherkin
 /// scenario titles. The races are in <c>LedgerDeleteRaceTests</c>.
 /// </summary>
@@ -136,8 +136,11 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
     public async Task An_account_that_holds_a_transaction_cannot_be_deleted_here_even_when_it_is_the_last_one()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await StartAsync(ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await StartAsync(ct);
         var only = await SeedAsync(h, Space, "Active", ct);
+
+        // A real transaction (issue #413) replaces the EP-04 seam: the account now holds one.
+        await h.AddOkAsync(Space, new TxInput(only, new LocalDate(2026, 11, 20), 100), ct);
         var auditBefore = (await h.AuditRowsOfAsync(Space, ct)).Count;
         var bookBefore = (await h.BooksOfAsync(Space, ct)).Single();
 
@@ -150,11 +153,11 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task The_has_transactions_check_runs_after_the_row_is_deleted_and_while_its_row_lock_is_held()
+    public async Task The_has_transactions_check_runs_before_the_delete_and_while_the_accounts_row_lock_is_held()
     {
         var ct = TestContext.Current.CancellationToken;
 
-        // A positive answer: the delete is rolled back.
+        // A positive answer: the delete is never issued (issue #413 moved the check ahead of the DELETE).
         var positive = new LockProbeActivity(holdsTransaction: true);
         await using (var h = await StartAsync(ct, services => services.AddSingleton<IAccountActivity>(positive)))
         {
@@ -166,12 +169,12 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
             positive.Probing = false;
 
             refused.Outcome.Should().Be(LedgerOutcome.AccountHasTransactions);
-            positive.RowWasLocked.Should().BeTrue("the activity is asked after the DELETE took the account row's lock");
-            (await h.AccountsOfAsync(Space, ct)).Should().ContainSingle("the delete was rolled back");
+            positive.RowWasLocked.Should().BeTrue("the activity is asked while the account lock already holds the account row");
+            (await h.AccountsOfAsync(Space, ct)).Should().ContainSingle("the delete was refused before it ran");
             (await h.AuditRowsOfAsync(Space, ct)).Should().ContainSingle("only the create is audited");
         }
 
-        // A negative answer: the same order, and the delete commits.
+        // A negative answer: the same lock, and the delete then commits.
         var negative = new LockProbeActivity(holdsTransaction: false);
         await using (var h = await StartAsync(ct, services => services.AddSingleton<IAccountActivity>(negative)))
         {
@@ -224,9 +227,11 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
 
         (await h.DeleteAsync(Space, id, ct)).Outcome.Should().Be(LedgerOutcome.Succeeded);
 
-        var deletes = capture.Texts.Where(t => t.Contains("DELETE", StringComparison.OrdinalIgnoreCase)).ToList();
-        deletes.Should().ContainSingle("one tracked delete and no bulk delete");
-        deletes[0].Should().Contain("accounts");
+        // Issue #413: the account lock is followed by the purge of expired deletions, itself a DELETE on the transactions table.
+        var deletes = capture.Texts
+            .Where(t => Regex.IsMatch(t, @"DELETE\s+FROM\s+""?ledger""?\.""?accounts""?\b", RegexOptions.IgnoreCase))
+            .ToList();
+        deletes.Should().ContainSingle("one tracked delete on the accounts table and no bulk delete");
         Regex.IsMatch(deletes[0], @"WHERE.*\bid\b", RegexOptions.Singleline | RegexOptions.IgnoreCase).Should().BeTrue(deletes[0]);
         Regex.IsMatch(deletes[0], @"WHERE.*\btenant_id\b", RegexOptions.Singleline | RegexOptions.IgnoreCase).Should().BeTrue(deletes[0]);
         capture.Texts.Should().NotContain(t => t.Contains("TRUNCATE", StringComparison.OrdinalIgnoreCase));
@@ -340,7 +345,7 @@ public sealed class LedgerDeleteScenarioTests(PostgresFixture pg)
         public bool? RowWasLocked { get; private set; }
 
         public async Task<IReadOnlyDictionary<Guid, AccountActivitySummary>> SummarizeAsync(
-            IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken)
+            IReadOnlyCollection<Guid> accountIds, Instant now, CancellationToken cancellationToken)
         {
             if (Probing && accountIds.Count == 1)
             {

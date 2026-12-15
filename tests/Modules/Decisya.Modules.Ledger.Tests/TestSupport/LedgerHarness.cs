@@ -5,6 +5,7 @@ using Decisya.Modules.Ledger.Application;
 using Decisya.Modules.Ledger.Contracts;
 using Decisya.Modules.Ledger.Domain;
 using Decisya.Modules.Ledger.Infrastructure;
+using Decisya.Modules.Tenancy.Contracts;
 using Decisya.SharedKernel;
 using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
@@ -42,10 +43,18 @@ internal sealed class LedgerHarness : IAsyncDisposable
     private static readonly string LedgerRolePassword = NewPassword();
     private static readonly string IdentityOpsRolePassword = NewPassword();
 
-    private readonly ServiceProvider _provider;
+    /// <summary>The pool size of the handlers' role: parallel test classes share one container, so a harness never takes more than this.</summary>
+    internal const int DefaultServicePoolSize = 20;
 
-    private LedgerHarness(string ownerConnectionString, string serviceConnectionString, Action<IServiceCollection>? configure)
+    /// <summary>The pool size of the owner connection (direct reads, seeding and fault injection).</summary>
+    internal const int OwnerPoolSize = 6;
+
+    private readonly ServiceProvider _provider;
+    private readonly int _servicePoolSize;
+
+    private LedgerHarness(string ownerConnectionString, string serviceConnectionString, Action<IServiceCollection>? configure, int servicePoolSize)
     {
+        _servicePoolSize = servicePoolSize;
         OwnerConnectionString = ownerConnectionString;
         ServiceConnectionString = serviceConnectionString;
         Clock = new FakeClock(Start);
@@ -57,8 +66,12 @@ internal sealed class LedgerHarness : IAsyncDisposable
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<TestCurrentTenant>());
         services.AddScoped(_ => new TestCurrentCaller { Person = CallerPerson });
         services.AddScoped<ICurrentCaller>(sp => sp.GetRequiredService<TestCurrentCaller>());
+
+        // Issue #413: the transaction handlers and queries read the space's members (R-P22 "you/member/formerMember").
+        // Tenancy's own ITenantMemberSet is not part of these module tests, so a settable set stands in for it.
+        services.AddScoped<ITenantMemberSet>(_ => new FixedMemberSet(this));
         services.AddAuditModule();
-        services.AddLedgerModule(serviceConnectionString, _ => LedgerModule.OpeningDateMaxDaysAheadDefault);
+        services.AddLedgerModule(serviceConnectionString, _ => LedgerModule.OpeningDateMaxDaysAheadDefault, _ => LedgerModule.UndoMaxExtensionsDefault);
         configure?.Invoke(services);
 
         // ValidateOnBuild stays off: the Ledger.Owner handler needs Tenancy's ICallerTenantRole, which the
@@ -77,6 +90,9 @@ internal sealed class LedgerHarness : IAsyncDisposable
     /// <summary>The person id every scope created from now on carries as <see cref="ICurrentCaller.PersonId"/>.</summary>
     public PersonId? CallerPerson { get; set; } = TestCurrentCaller.DefaultPerson;
 
+    /// <summary>The person ids <see cref="ITenantMemberSet"/> returns for every space (issue #413): a stored person outside it reads <c>formerMember</c>.</summary>
+    public HashSet<PersonId> Members { get; } = [];
+
     private static string NewPassword() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(20));
 
     /// <summary>
@@ -84,29 +100,36 @@ internal sealed class LedgerHarness : IAsyncDisposable
     /// <c>decisya_ledger</c> (SELECT, INSERT, UPDATE on <c>ledger</c>; INSERT on <c>audit.audit_records</c>).
     /// </summary>
     public static async Task<LedgerHarness> CreateAsync(
-        PostgresFixture pg, CancellationToken cancellationToken, Action<IServiceCollection>? configure = null)
+        PostgresFixture pg, CancellationToken cancellationToken, Action<IServiceCollection>? configure = null,
+        int servicePoolSize = DefaultServicePoolSize)
     {
         ArgumentNullException.ThrowIfNull(pg);
 
-        var owner = await pg.CreateEmptyDatabaseAsync(cancellationToken);
+        var created = await pg.CreateEmptyDatabaseAsync(cancellationToken);
 
+        // The migration runs on an unpooled connection string, so it leaves no idle connection behind.
+        var migration = new NpgsqlConnectionStringBuilder(created) { Pooling = false }.ConnectionString;
         await MigratorGate.WaitAsync(cancellationToken);
         try
         {
-            await MigrationRunner.RunAsync(owner, TenancyRolePassword, EntitlementsRolePassword, LedgerRolePassword, IdentityOpsRolePassword, cancellationToken);
+            await MigrationRunner.RunAsync(migration, TenancyRolePassword, EntitlementsRolePassword, LedgerRolePassword, IdentityOpsRolePassword, cancellationToken);
         }
         finally
         {
             MigratorGate.Release();
         }
 
-        var service = new NpgsqlConnectionStringBuilder(owner)
+        // Bounded pools (the shared container serves test classes in parallel; max_connections is 300): the owner's reads
+        // and the handlers' role each get a pool of their own size, cleared on dispose.
+        var owner = new NpgsqlConnectionStringBuilder(created) { MaxPoolSize = OwnerPoolSize }.ConnectionString;
+        var service = new NpgsqlConnectionStringBuilder(created)
         {
             Username = LedgerModule.DatabaseRole,
             Password = LedgerRolePassword,
+            MaxPoolSize = servicePoolSize,
         }.ConnectionString;
 
-        return new LedgerHarness(owner, service, configure);
+        return new LedgerHarness(owner, service, configure, servicePoolSize);
     }
 
     /// <summary>A scope that is one request: a fresh tenant resolution, caller and DbContext.</summary>
@@ -269,7 +292,10 @@ internal sealed class LedgerHarness : IAsyncDisposable
 
     /// <summary>Every ledger row of the whole database, any tenant, as the owner (raw), for "nothing was written anywhere" checks.</summary>
     public async Task<long> TotalLedgerRowsAsync(CancellationToken cancellationToken) =>
-        await CountAsOwnerAsync("SELECT (SELECT count(*) FROM ledger.accounts) + (SELECT count(*) FROM ledger.account_books)", cancellationToken);
+        await CountAsOwnerAsync(
+            "SELECT (SELECT count(*) FROM ledger.accounts) + (SELECT count(*) FROM ledger.account_books) " +
+            "+ (SELECT count(*) FROM ledger.payees) + (SELECT count(*) FROM ledger.transactions)",
+            cancellationToken);
 
     /// <summary>Every audit record of one tenant, read as the owner (the application role cannot SELECT the table).</summary>
     public async Task<List<AuditRow>> AuditRowsOfAsync(TenantId tenant, CancellationToken cancellationToken)
@@ -384,7 +410,8 @@ internal sealed class LedgerHarness : IAsyncDisposable
         var connections = new List<NpgsqlConnection>();
         try
         {
-            for (var i = 0; i < count; i++)
+            // A pool never holds more than its maximum, so a larger request is warmed up to the pool's size.
+            for (var i = 0; i < Math.Min(count, _servicePoolSize); i++)
             {
                 var connection = new NpgsqlConnection(ServiceConnectionString);
                 connections.Add(connection);
@@ -408,12 +435,24 @@ internal sealed class LedgerHarness : IAsyncDisposable
     {
         await _provider.DisposeAsync();
 
-        foreach (var connectionString in new[] { OwnerConnectionString, ServiceConnectionString })
+        // The module's EF options rewrite the string (LedgerDbContextOptions.WithoutErrorDetail sets Include Error Detail=false), and
+        // Npgsql keys a pool by the exact text, so the contexts' pools are different pools from the raw strings': clear both forms.
+        var strings = new[] { OwnerConnectionString, ServiceConnectionString }
+            .SelectMany(s => new[] { s, new NpgsqlConnectionStringBuilder(s) { IncludeErrorDetail = false }.ConnectionString })
+            .Distinct();
+        foreach (var connectionString in strings)
         {
             await using var connection = new NpgsqlConnection(connectionString);
             NpgsqlConnection.ClearPool(connection);
         }
     }
+}
+
+/// <summary>The harness's stand-in for Tenancy's <see cref="ITenantMemberSet"/>: whatever <see cref="LedgerHarness.Members"/> holds.</summary>
+internal sealed class FixedMemberSet(LedgerHarness harness) : ITenantMemberSet
+{
+    public Task<IReadOnlySet<PersonId>> GetCurrentAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<PersonId>>(harness.Members);
 }
 
 /// <summary>One row of <c>audit.audit_records</c>, as the owner reads it.</summary>

@@ -22,6 +22,19 @@ internal static class LedgerWriteReport
         Refused(logger, span, operation, ReasonFor(result.Outcome));
     }
 
+    public static void Completed(ILogger logger, Activity? span, string operation, TransactionCommandResult result)
+    {
+        if (result.Outcome == TransactionOutcome.Succeeded)
+        {
+            LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
+            LedgerTelemetry.Record(operation, LedgerTelemetry.ResultOk, LedgerTelemetry.ReasonNone);
+            LedgerLog.TransactionSucceeded(logger, operation, LedgerTelemetry.ResultOk, result.TransactionId);
+            return;
+        }
+
+        Refused(logger, span, operation, ReasonFor(result.Outcome));
+    }
+
     public static void Refused(ILogger logger, Activity? span, string operation, string reason)
     {
         LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultRefused);
@@ -34,6 +47,20 @@ internal static class LedgerWriteReport
         LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultError);
         LedgerTelemetry.Record(operation, LedgerTelemetry.ResultError, LedgerTelemetry.ReasonNone);
     }
+
+    private static string ReasonFor(TransactionOutcome outcome) => outcome switch
+    {
+        TransactionOutcome.Forbidden => LedgerTelemetry.ReasonForbidden,
+        TransactionOutcome.NotFound => LedgerTelemetry.ReasonNotFound,
+        TransactionOutcome.CurrencyMismatch => LedgerTelemetry.ReasonInvalid,
+        TransactionOutcome.DateInvalid => LedgerTelemetry.ReasonInvalid,
+        TransactionOutcome.TransactionChanged => LedgerTelemetry.ReasonTransactionChanged,
+        TransactionOutcome.TransactionUnchanged => LedgerTelemetry.ReasonTransactionUnchanged,
+        TransactionOutcome.BalanceOutOfRange => LedgerTelemetry.ReasonBalanceOutOfRange,
+        TransactionOutcome.UndoExpired => LedgerTelemetry.ReasonUndoExpired,
+        TransactionOutcome.UndoExtensionLimit => LedgerTelemetry.ReasonUndoExtensionLimit,
+        _ => throw new InvalidOperationException("The transaction outcome has no refusal reason."),
+    };
 
     private static string ReasonFor(LedgerOutcome outcome) => outcome switch
     {

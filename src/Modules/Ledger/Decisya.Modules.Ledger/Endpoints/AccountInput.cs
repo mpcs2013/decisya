@@ -137,7 +137,7 @@ internal static class AccountInput
     }
 
     /// <summary>A strict ISO calendar date <c>yyyy-MM-dd</c> with a year from 1 to 9999 (the <see cref="DateOnly"/> range).</summary>
-    private static bool TryReadDate(string text, out LocalDate date)
+    internal static bool TryReadDate(string text, out LocalDate date)
     {
         date = default;
         if (text.Length != 10)

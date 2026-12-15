@@ -61,6 +61,7 @@ flowchart LR
 - **Sign-in (end user).** The BFF asks for the base level. Keycloak runs a passkey ceremony, with user verification required, and issues `acr` = `passkey`. There is no password and no device-bound prompt.
 - **Sensitive operation (end user).** The Api refuses the call without a fresh `device-bound` proof, using its generic step-up refusal. The BFF then runs a step-up authorize request for `device-bound` with a maximum age. Keycloak asks for a credential of the device-bound type only and never offers registration. The new token carries `device-bound` and the time of the proof. A user with no device-bound credential gets the support route.
 - **Admin.** An admin session reaches `/api/admin` only at `device-bound`, with a proof at most 1800 s old. Whether admins reach that level at sign-in (role-conditioned, as today) or by a step-up on entering the admin area is the realm and BFF issues' choice. The invariants below hold either way. The master-realm operator account holds two device-bound keys too.
+- *Note (2026-12-12, #414, ADR-0025 amendment 2, Accepted 2026-12-12):* while Ostium's X-6 is open, the admin edge's "attested key" in the diagram above is a key "enrolled under witness at the workstation". Keycloak verifies the chain (COND-01), but every certificate in its truststore can anchor it, so no manufacturer assurance is claimed. The diagram is kept as drawn for #266. The master-realm operator's two keys are enrolled in one sitting, with Keycloak's stock WebAuthn registration action switched on for that sitting only (Marco, 2026-12-12, D-024). This is the decided procedure; it has not taken place.
 - **Recovery and support cases.** There is no automated path. The steps are:
   1. a contact check through the mailbox;
   2. a hold of 7 days, or 14 days for an account that ever held a device-bound key;
@@ -82,6 +83,7 @@ flowchart LR
 - The token carries exactly one `acr` string claim, from this list. Anything else is "no level". This is the same rule `CallerIdentity` applies to `"2"` today.
 - The level never exceeds the class used (NFR-66).
 - If U-1 is negative and admins are enrolled under witness, level 3 for admins means "device-bound, enrolled under witness". The end-user use of level 3 is then suspended (ADR-0025 decision 7).
+- *Note (2026-12-12, #414):* the admin half of the rule above applies now. While Ostium's X-6 is open, level 3 for admins means "device-bound, enrolled under witness at the workstation", not "verified attestation" as the table's class column says (ADR-0025 amendment 2, Accepted 2026-12-12; decision Marco 2026-12-12, D-024). The level's name, the `/api/admin` policy and its 1800 s proof age do not change. The end-user half (suspension) is not applied by that amendment; Marco decides it when X-6 has an outcome. Greenlight is told in exchange thread D-024, not G-008.
 
 **Flow invariants** the realm and BFF issues must prove, whatever flow layout they choose:
 - **I-1.** An end user is never asked for a device-bound credential at a plain sign-in. They are asked only on a step-up request.

@@ -13,6 +13,7 @@ namespace Decisya.Bff.Tests;
 public class LedgerApiAntiforgeryTests
 {
     private const string AccountId = "0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c";
+    private const string TransactionId = "0194a1c2-7d3e-7b4f-8a5c-2e3f4a5b6c7d";
 
     private readonly KeycloakBffFixture _keycloakFixture;
     private readonly RedisFixture _redisFixture;
@@ -32,6 +33,19 @@ public class LedgerApiAntiforgeryTests
         // Issue #393 (G3 M393-01 (e)): the correction and the first DELETE verb on /api.
         { "PUT", $"/api/ledger/accounts/{AccountId}/opening-balance", "{\"openingBalance\":null,\"openingDate\":null}" },
         { "DELETE", $"/api/ledger/accounts/{AccountId}", string.Empty },
+
+        // Issue #413 (G3 M413-01): all five transaction writes, the undo extension included.
+        {
+            "POST", "/api/ledger/transactions",
+            $"{{\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}},\"payee\":\"ACME\",\"note\":null}}"
+        },
+        {
+            "PUT", $"/api/ledger/transactions/{TransactionId}",
+            $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}},\"payee\":\"ACME\",\"note\":null}}"
+        },
+        { "DELETE", $"/api/ledger/transactions/{TransactionId}", string.Empty },
+        { "POST", $"/api/ledger/transactions/{TransactionId}/undo", string.Empty },
+        { "POST", $"/api/ledger/transactions/{TransactionId}/undo-extension", string.Empty },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>
@@ -89,5 +103,56 @@ public class LedgerApiAntiforgeryTests
         forwarded.Headers["Authorization"].Single().Should().StartWith("Bearer ");
         forwarded.Headers.Should().NotContainKey("Cookie");
         forwarded.Headers.Should().NotContainKey("X-XSRF-TOKEN");
+    }
+
+    /// <summary>Issue #413 (G3 M413-01): the delete's confirmation header passes through the BFF to the Api unchanged.</summary>
+    [Fact]
+    public async Task The_Decisya_Confirm_header_of_a_transaction_delete_reaches_the_api_through_the_BFF()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _keycloakFixture.EnsureStartedAsync(ct);
+        await _redisFixture.EnsureStartedAsync(ct);
+        await using var apiDouble = await ApiDouble.StartAsync(ct);
+        using var factory = BffFactoryFactory.Create(_keycloakFixture, _redisFixture, apiAddress: apiDouble.Address);
+        var result = await LoginFlowHarness.LogInAsync(
+            factory, _keycloakFixture, "dev-alice", _keycloakFixture.DevUserPassword, "/dashboard", ct);
+        using (var me = await result.BffClient.GetAsync("/bff/me", ct))
+        {
+            me.EnsureSuccessStatusCode();
+        }
+
+        result.BffJar.Cookies.TryGetValue("__Host-decisya-xsrf", out var xsrf).Should().BeTrue();
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/ledger/transactions/{TransactionId}");
+        request.Headers.Add("X-XSRF-TOKEN", xsrf);
+        request.Headers.Add("Decisya-Confirm", "delete");
+        using var response = await result.BffClient.SendAsync(request, ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "the API double answers 200 to everything");
+        var forwarded = apiDouble.Requests.Should().ContainSingle().Which;
+        forwarded.Method.Should().Be("DELETE");
+        forwarded.Path.Should().Be($"/api/ledger/transactions/{TransactionId}");
+        forwarded.Headers["Decisya-Confirm"].Should().Equal("delete");
+        forwarded.Headers["Authorization"].Single().Should().StartWith("Bearer ");
+        forwarded.Headers.Should().NotContainKey("X-XSRF-TOKEN");
+    }
+
+    /// <summary>Issue #413 (G3 M413-01): a transaction delete with the confirmation but no antiforgery header is still refused.</summary>
+    [Fact]
+    public async Task A_transaction_delete_with_the_confirmation_header_but_no_antiforgery_header_is_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _keycloakFixture.EnsureStartedAsync(ct);
+        await _redisFixture.EnsureStartedAsync(ct);
+        await using var apiDouble = await ApiDouble.StartAsync(ct);
+        using var factory = BffFactoryFactory.Create(_keycloakFixture, _redisFixture, apiAddress: apiDouble.Address);
+        var result = await LoginFlowHarness.LogInAsync(
+            factory, _keycloakFixture, "dev-alice", _keycloakFixture.DevUserPassword, "/dashboard", ct);
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/ledger/transactions/{TransactionId}");
+        request.Headers.Add("Decisya-Confirm", "delete");
+        using var response = await result.BffClient.SendAsync(request, ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        apiDouble.Requests.Should().BeEmpty();
     }
 }

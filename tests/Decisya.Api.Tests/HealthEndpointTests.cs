@@ -85,6 +85,11 @@ public class HealthEndpointTests
                 "/api/ledger/accounts", "/api/ledger/accounts", "/api/ledger/accounts/{accountId}",
                 "/api/ledger/accounts/{accountId}/name", "/api/ledger/accounts/{accountId}/currency",
                 "/api/ledger/accounts/{accountId}/opening-balance", "/api/ledger/accounts/{accountId}",
+                // #413: the seven transaction operations (create, read, edit, delete, undo, undo extension, register).
+                "/api/ledger/transactions", "/api/ledger/transactions/{transactionId}",
+                "/api/ledger/transactions/{transactionId}", "/api/ledger/transactions/{transactionId}",
+                "/api/ledger/transactions/{transactionId}/undo", "/api/ledger/transactions/{transactionId}/undo-extension",
+                "/api/ledger/accounts/{accountId}/transactions",
             ]);
     }
 
@@ -106,6 +111,11 @@ public class HealthEndpointTests
                 "/api/ledger/accounts", "/api/ledger/accounts", "/api/ledger/accounts/{accountId}",
                 "/api/ledger/accounts/{accountId}/name", "/api/ledger/accounts/{accountId}/currency",
                 "/api/ledger/accounts/{accountId}/opening-balance", "/api/ledger/accounts/{accountId}",
+                // #413: the seven transaction operations (create, read, edit, delete, undo, undo extension, register).
+                "/api/ledger/transactions", "/api/ledger/transactions/{transactionId}",
+                "/api/ledger/transactions/{transactionId}", "/api/ledger/transactions/{transactionId}",
+                "/api/ledger/transactions/{transactionId}/undo", "/api/ledger/transactions/{transactionId}/undo-extension",
+                "/api/ledger/accounts/{accountId}/transactions",
             ]);
 
         foreach (var endpoint in routeEndpoints)

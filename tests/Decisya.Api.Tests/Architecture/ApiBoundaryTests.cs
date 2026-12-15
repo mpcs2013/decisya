@@ -317,6 +317,17 @@ public class ApiBoundaryTests
     private const string IdentityOpsConnectionRelativePath =
         "src/Modules/IdentityOps/Decisya.Modules.IdentityOps/Infrastructure/IdentityOpsConnection.cs";
 
+    // #413 (G3 M413-04 (d), G2 "G4 clarification 2026-12-12"): the second exempt file, LedgerDbContextOptions.cs,
+    // forces the switch off the same way. The exemption is an exact set of two paths (ordinal match).
+    private const string LedgerDbContextOptionsRelativePath =
+        "src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerDbContextOptions.cs";
+
+    private static readonly HashSet<string> ErrorDetailExemptPaths = new(StringComparer.Ordinal)
+    {
+        IdentityOpsConnectionRelativePath,
+        LedgerDbContextOptionsRelativePath,
+    };
+
     private const string AllowedErrorDetailAssignment = @"\bIncludeErrorDetail\s*=(?!=)\s*false\s*[,;]";
 
     [Theory]
@@ -340,7 +351,7 @@ public class ApiBoundaryTests
 
     private static bool IsOnlyTheAllowedErrorDetailAssignment(string relative, string content, string banned)
     {
-        if (!string.Equals(relative, IdentityOpsConnectionRelativePath, StringComparison.Ordinal))
+        if (!ErrorDetailExemptPaths.Contains(relative))
         {
             return false;
         }
@@ -369,10 +380,18 @@ public class ApiBoundaryTests
             IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, True, banned).Should().BeFalse("true is never exempt, even in that file");
             IsOnlyTheAllowedErrorDetailAssignment(Other, False, banned).Should().BeFalse("false is exempt in that file only");
             IsOnlyTheAllowedErrorDetailAssignment(Other, True, banned).Should().BeFalse();
+
+            // #413: the second exempt file takes false and nothing else; false in another Ledger file is still refused.
+            const string OtherLedger = "src/Modules/Ledger/Decisya.Modules.Ledger/Infrastructure/LedgerDbContext.cs";
+            IsOnlyTheAllowedErrorDetailAssignment(LedgerDbContextOptionsRelativePath, False, banned).Should().BeTrue();
+            IsOnlyTheAllowedErrorDetailAssignment(LedgerDbContextOptionsRelativePath, True, banned).Should().BeFalse("true is never exempt, even in that file");
+            IsOnlyTheAllowedErrorDetailAssignment(OtherLedger, False, banned).Should().BeFalse("false is exempt in the two named files only");
+            IsOnlyTheAllowedErrorDetailAssignment(OtherLedger, True, banned).Should().BeFalse();
         }
         else
         {
             IsOnlyTheAllowedErrorDetailAssignment(IdentityOpsConnectionRelativePath, Keyword, banned).Should().BeFalse("the connection-string keyword is never exempt");
+            IsOnlyTheAllowedErrorDetailAssignment(LedgerDbContextOptionsRelativePath, Keyword, banned).Should().BeFalse("the connection-string keyword is never exempt");
             IsOnlyTheAllowedErrorDetailAssignment(Other, Keyword, banned).Should().BeFalse();
         }
     }

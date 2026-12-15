@@ -4,7 +4,7 @@ namespace Decisya.Infrastructure.Migrator.Tests;
 
 /// <summary>
 /// Issue #393, G2 R-393-9 and G3 M393-02 (a): the per-table <c>DELETE</c> grant of the ledger role is validated before any
-/// connection opens, and the one grant the migrator holds is exactly <c>DELETE</c> on the ledger accounts table. The
+/// connection opens, and the grants the migrator holds are exactly <c>DELETE</c> on the ledger accounts and transactions tables (#413, R-413-9). The
 /// privilege must be a member of the allow-list; the table a plain lower-case identifier that is not the migrations history
 /// table. A failure throws <see cref="ArgumentException"/> naming the parameter and never the value. These never touch Docker.
 /// </summary>
@@ -14,11 +14,25 @@ public sealed class MigrationRunnerTableGrantTests
     private const string History = "__EFMigrationsHistory";
 
     [Fact]
-    public void The_ledger_role_holds_exactly_one_per_table_grant_DELETE_on_the_accounts_table()
+    public void The_ledger_role_holds_exactly_two_per_table_grants_DELETE_on_the_accounts_and_transactions_tables()
     {
-        MigrationRunner.LedgerTableGrants.Should().ContainSingle()
-            .Which.Should().Be(new MigrationRunner.TableGrant(LedgerModule.AccountsTable, "DELETE"));
+        // #413 G2 R-413-9: DELETE on accounts (#393) and on transactions (the purge of expired deletions); never on
+        // payees (G2 Q-5 A) or account_books.
+        MigrationRunner.LedgerTableGrants.Should().BeEquivalentTo(
+        [
+            new MigrationRunner.TableGrant(LedgerModule.AccountsTable, "DELETE"),
+            new MigrationRunner.TableGrant(LedgerModule.TransactionsTable, "DELETE"),
+        ]);
         LedgerModule.AccountsTable.Should().Be("accounts");
+        LedgerModule.TransactionsTable.Should().Be("transactions");
+    }
+
+    [Fact]
+    public void The_ledger_role_holds_no_DELETE_on_the_payees_or_account_books_tables()
+    {
+        MigrationRunner.LedgerTableGrants.Select(g => g.Table).Should()
+            .NotContain([LedgerModule.PayeesTable, "account_books"]);
+        MigrationRunner.LedgerTableGrants.Should().OnlyContain(g => g.Privilege == "DELETE");
     }
 
     [Fact]
