@@ -85,6 +85,10 @@ describe('the scan itself', () => {
       'form-model.ts',
       'alert-view.ts',
       'messages.ts',
+      // #394 (R-W35, R-W36): the set-balance dialog, its model and the one place a subject is shown.
+      'SetBalanceDialog.tsx',
+      'set-balance-model.ts',
+      'TransactionSubject.tsx',
     ]) {
       expect(names, expected).toContain(`src/transactions/${expected}`);
     }
@@ -94,6 +98,7 @@ describe('the scan itself', () => {
         'src/shared/isolated-text.ts',
         'src/shared/ProblemAlert.tsx',
         'src/shared/messages.ts',
+        'src/shared/balance-entry.ts',
       ]),
     );
   });
@@ -167,7 +172,7 @@ describe('R-W23: no floating point and no browser clock in the screen', () => {
     expect(importers).toEqual(['src/transactions/TransactionsPage.tsx']);
   });
 
-  it('imports calendar-date.ts from the two form models and the register model only', () => {
+  it('imports calendar-date.ts from the form models, the register model and the set-balance model only', () => {
     const importers = sources
       .filter((candidate) => specifiersOf(candidate.text).some((spec) => /(^|\/)calendar-date$/.test(spec)))
       .map((candidate) => candidate.name)
@@ -176,6 +181,7 @@ describe('R-W23: no floating point and no browser clock in the screen', () => {
       'src/accounts/form-model.ts',
       'src/transactions/form-model.ts',
       'src/transactions/register-model.ts',
+      'src/transactions/set-balance-model.ts',
     ]);
   });
 
@@ -201,11 +207,13 @@ describe('R-W24: import boundaries of src/transactions', () => {
     'react-router',
     '../api/ledger',
     '../api/bff',
+    // #394 (R-W24 changed): the caller's own role, for method 2 of the set-balance dialog.
+    '../api/tenancy',
     '../PageHeading',
     '../routes',
   ]);
 
-  it('imports only react, the router, the client, the heading, the routes, money, shared and itself', () => {
+  it('imports only react, the router, the client, the role, the heading, the routes, money, shared and itself', () => {
     const offenders = transactions.flatMap((candidate) =>
       specifiersOf(candidate.text)
         .filter(
@@ -230,10 +238,40 @@ describe('R-W24: import boundaries of src/transactions', () => {
   it('never imports the accounts screen, the session, the legal pages or the capability module', () => {
     const offenders = transactions.flatMap((candidate) =>
       specifiersOf(candidate.text)
-        .filter((spec) => /accounts|session|legal|capabilities|tenancy/.test(spec))
+        .filter((spec) => /accounts|session|legal|capabilities/.test(spec))
         .map((spec) => `${candidate.name} -> ${spec}`),
     );
     expect(offenders).toEqual([]);
+  });
+
+  it('takes from the tenancy client the role lookup and its type only (R-W24, M394-05 c)', () => {
+    const importers = transactions.filter((candidate) =>
+      specifiersOf(candidate.text).some((spec) => /tenancy/.test(spec)),
+    );
+    expect(importers.map((candidate) => candidate.name).sort()).toEqual([
+      'src/transactions/SetBalanceDialog.tsx',
+      'src/transactions/TransactionsPage.tsx',
+      'src/transactions/set-balance-model.ts',
+    ]);
+    for (const candidate of importers) {
+      for (const match of candidate.text.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'\.\.\/api\/tenancy'/g)) {
+        const names = (match[1] ?? '')
+          .split(',')
+          .map((name) => name.replace(/^\s*type\s+/, '').trim())
+          .filter((name) => name !== '');
+        for (const name of names) {
+          expect(['fetchOwnRole', 'OwnRole'], `${candidate.name} imports ${name}`).toContain(name);
+        }
+      }
+    }
+  });
+
+  it('keeps the shared balance entry to the account form model and the set-balance model (R-W24)', () => {
+    const importers = sources
+      .filter((candidate) => specifiersOf(candidate.text).some((spec) => /(^|\/)balance-entry$/.test(spec)))
+      .map((candidate) => candidate.name)
+      .sort();
+    expect(importers).toEqual(['src/accounts/form-model.ts', 'src/transactions/set-balance-model.ts']);
   });
 
   it('is imported only by App.tsx', () => {
@@ -344,7 +382,8 @@ describe('R-W26: text stays text and nothing stays on the device', () => {
         }
       }
     }
-    expect(count).toBeGreaterThan(6);
+    // R-W35 (#394): a payee is rendered only by TransactionSubject, so fewer places remain here.
+    expect(count).toBeGreaterThan(3);
     expect(offenders).toEqual([]);
   });
 
@@ -409,7 +448,7 @@ describe('M417-03: every write is confirmed, protected and honest', () => {
   });
 
   it('opens the dialogs as native modals, with focus on Cancel in the delete dialog and no autofocus', () => {
-    for (const name of ['DeleteTransactionDialog.tsx', 'EditTransactionDialog.tsx']) {
+    for (const name of ['DeleteTransactionDialog.tsx', 'EditTransactionDialog.tsx', 'SetBalanceDialog.tsx']) {
       const text = source(`src/transactions/${name}`).text;
       expect(text, name).toContain('<dialog');
       expect(text, name).toContain('showModal()');
@@ -436,9 +475,129 @@ describe('M417-03: every write is confirmed, protected and honest', () => {
   });
 
   it('keeps Add time in the tab order at the limit: aria-disabled, never disabled', () => {
-    for (const candidate of components) {
+    // The one native disabled control is method 2 of the set-balance dialog (#394 D10): a radio
+    // that the person must be able to see as unavailable, with its reason linked as its description.
+    for (const candidate of components.filter((item) => item.name !== 'src/transactions/SetBalanceDialog.tsx')) {
       expect(candidate.text, candidate.name).not.toMatch(/\sdisabled(?:=|\s|>)/);
     }
     expect(source('src/transactions/UndoPanel.tsx').text).toContain('aria-describedby={atLimit ? limitId : undefined}');
+  });
+
+  it('allows a native disabled attribute in the set-balance dialog on the opening-balance radio alone', () => {
+    const dialog = source('src/transactions/SetBalanceDialog.tsx').text;
+    const uses = [...dialog.matchAll(/\sdisabled(?:=|\s|>)/g)];
+    expect(uses).toHaveLength(1);
+    const before = dialog.slice(0, uses[0]?.index ?? 0);
+    expect(before.slice(before.lastIndexOf('<input'))).toContain('value="opening"');
+    // Every button of the dialog stays focusable: aria-disabled while a write is pending, never disabled.
+    expect(dialog).toContain("aria-disabled={busy ? 'true' : undefined}");
+  });
+});
+
+describe('R-W35 (#394): the kind decides, and the subject is text', () => {
+  it('defines the words "Balance adjustment" once, in messages.ts', () => {
+    const holders = sources
+      .filter((candidate) => /['"`]Balance adjustment['"`]/.test(candidate.text))
+      .map((candidate) => candidate.name);
+    expect(holders).toEqual(['src/transactions/messages.ts']);
+    expect(source('src/transactions/messages.ts').text.match(/BALANCE_ADJUSTMENT_LABEL\s*=/g)).toHaveLength(1);
+  });
+
+  it('renders a payee as JSX in TransactionSubject.tsx alone, inside bdi', () => {
+    const payee = /\{[A-Za-z_.?]*payee\}/g;
+    const holders: string[] = [];
+    for (const candidate of components) {
+      for (const match of candidate.text.matchAll(payee)) {
+        const before = candidate.text.slice(0, match.index);
+        if (before.endsWith('=')) {
+          continue; // an attribute value (value={values.payee}) is set by React, not shown as text
+        }
+        holders.push(candidate.name);
+        expect(before, candidate.name).toMatch(/<bdi[^>]*>$/);
+      }
+    }
+    expect(holders).toEqual(['src/transactions/TransactionSubject.tsx']);
+  });
+
+  it('shows the fixed label as a text node in TransactionSubject.tsx, chosen by the kind', () => {
+    const subject = source('src/transactions/TransactionSubject.tsx').text;
+    expect(subject).toContain("subject.kind === 'balanceAdjustment'");
+    expect(subject).toContain('{BALANCE_ADJUSTMENT_LABEL}');
+    expect(subject).toContain('<bdi>{subject.payee}</bdi>');
+  });
+
+  it('never decides anything from the words of a payee', () => {
+    // A branch on the payee text would let a member type "Balance adjustment" and be counted as one.
+    const offenders = transactions
+      .filter((candidate) => /payee\s*[!=]==\s*(?:['"`]|BALANCE_ADJUSTMENT_LABEL)|BALANCE_ADJUSTMENT_LABEL\s*[!=]==/.test(candidate.code))
+      .map((candidate) => candidate.name);
+    expect(offenders).toEqual([]);
+  });
+
+  it('compares the kind only with the two values of TRANSACTION_KINDS', () => {
+    const allowed = new Set(['ordinary', 'balanceAdjustment']);
+    const offenders: string[] = [];
+    for (const candidate of transactions) {
+      for (const match of candidate.text.matchAll(/\.kind\s*[!=]==\s*'([^']+)'/g)) {
+        const value = match[1] ?? '';
+        // Other discriminants of this screen (a result, a label, a focus target) are not transaction kinds.
+        const isTransactionKindName = /^(?:ordinary|balanceAdjustment|balance_adjustment|adjustment|Ordinary|BalanceAdjustment)$/.test(value);
+        if (isTransactionKindName && !allowed.has(value)) {
+          offenders.push(`${candidate.name}: ${value}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('R-W36 (#394): the set-balance dialog source', () => {
+  const dialog = source('src/transactions/SetBalanceDialog.tsx').text;
+
+  it('has no number input, no date input and no inline style', () => {
+    expect(dialog).not.toMatch(/type\s*=\s*["'](?:number|date)["']/);
+    expect(dialog).not.toMatch(/\bstyle\s*=\s*\{/);
+  });
+
+  it('gives every input autoComplete off', () => {
+    const inputs = [...dialog.matchAll(/<input\b[\s\S]*?\/>/g)].map((match) => match[0]);
+    expect(inputs).toHaveLength(4);
+    for (const input of inputs) {
+      expect(input).toContain('autoComplete="off"');
+    }
+  });
+
+  it('has no raw HTML sink and no title or aria-label with an expression', () => {
+    expect(dialog).not.toMatch(/dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+    expect(dialog).not.toMatch(/\b(?:title|aria-label)\s*=\s*\{/);
+  });
+
+  it('shows the account name in bdi, in the heading, and nowhere else as text', () => {
+    expect(dialog.match(/<bdi>\{account\.name\}<\/bdi>/g)).toHaveLength(1);
+    expect(dialog.match(/\{account\.name\}/g)).toHaveLength(1);
+    expect(source('src/transactions/TransactionsPage.tsx').text).toContain('<bdi>{ready.account.name}</bdi>');
+  });
+
+  it('offers no choice before the person makes it and links the reason to the unavailable method', () => {
+    expect(dialog).toContain("checked={values.method === 'adjustment'}");
+    expect(dialog).toContain("checked={values.method === 'opening'}");
+    expect(dialog).toContain('aria-describedby={ids.adjustmentEffect}');
+    expect(dialog).toContain('ids.openingReason');
+    expect(dialog).toMatch(/useState<SetBalanceValues>\(\(\) => \(\{ balance: '', method: null, date: localDate \}\)\)/);
+  });
+
+  it('sends only through the two client functions, and only from the submit handler', () => {
+    expect(dialog.match(/\bcreateBalanceAdjustment\(/g)).toHaveLength(1);
+    expect(dialog.match(/\bcorrectOpeningBalance\(/g)).toHaveLength(1);
+    const callers = sources
+      .filter((candidate) => candidate.name !== 'src/api/ledger.ts')
+      .filter((candidate) => /\b(?:createBalanceAdjustment|correctOpeningBalance|editBalanceAdjustment)\s*\(/.test(candidate.code))
+      .map((candidate) => candidate.name)
+      .sort();
+    expect(callers).toEqual([
+      'src/accounts/CorrectOpeningBalanceForm.tsx',
+      'src/transactions/EditTransactionDialog.tsx',
+      'src/transactions/SetBalanceDialog.tsx',
+    ]);
   });
 });

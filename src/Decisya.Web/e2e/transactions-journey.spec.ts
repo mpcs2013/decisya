@@ -2,14 +2,20 @@ import { randomBytes } from 'node:crypto';
 import type { BrowserContext, Page, Request as PwRequest } from '@playwright/test';
 import { SUBMIT_CREATE } from '../src/accounts/messages';
 import {
+  BALANCE_ADJUSTMENT_LABEL,
   DELETE_ACTION,
   EDIT_ACTION,
   EMPTY_LIST,
   HEADING_PENDING,
+  LABEL_OPENING_DATE,
+  METHOD_ADJUSTMENT_LABEL,
+  METHOD_OPENING_LABEL,
   MOVED_BEFORE,
   NOT_FOUND_HEADING,
+  SET_BALANCE_ACTION,
   SUBMIT_ADD,
   SUBMIT_SAVE,
+  SUBMIT_SET_BALANCE,
   extensionsLeftText,
   moveSentence,
 } from '../src/transactions/messages';
@@ -41,6 +47,8 @@ const CREATE_PATH = '/api/ledger/transactions';
 const ITEM_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}$/;
 const UNDO_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}\/undo$/;
 const EXTEND_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}\/undo-extension$/;
+const CORRECT_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}\/opening-balance$/;
+const ADJUST_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}\/balance-adjustments$/;
 const TRANSACTIONS_TITLE = 'Transactions – Decisya';
 
 /** The typed amount and its minor units, by the currency's decimal places. Test data only. */
@@ -84,6 +92,12 @@ function isUndo(request: PwRequest): boolean {
 }
 function isExtend(request: PwRequest): boolean {
   return EXTEND_PATH.test(new URL(request.url()).pathname) && request.method() === 'POST';
+}
+function isCorrect(request: PwRequest): boolean {
+  return CORRECT_PATH.test(new URL(request.url()).pathname) && request.method() === 'PUT';
+}
+function isAdjust(request: PwRequest): boolean {
+  return ADJUST_PATH.test(new URL(request.url()).pathname) && request.method() === 'POST';
 }
 
 async function hasXsrfHeader(request: PwRequest): Promise<boolean> {
@@ -262,6 +276,42 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
   let currentPayee = payeeText;
   let leftAfterDelete = 0;
 
+  // #394 method 2, on the EUR account this run created, while it holds no transaction: the owner
+  // restates the opening balance, with the antiforgery header, and the page says so.
+  await test.step('set the opening balance of the new account (method 2)', async () => {
+    if (path !== 'own-accounts') {
+      return;
+    }
+    expect(currency, 'the journey created the EUR account first').toBe('EUR');
+    const opener = page.getByRole('button', { name: `${SET_BALANCE_ACTION} of ${holderName}`, exact: true });
+    await opener.click();
+    const dialog = page.getByRole('dialog', { name: `Set the balance of ${holderName}`, exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel(`New balance in ${currency}`, { exact: true }).fill('250.00');
+    await dialog.getByLabel(METHOD_OPENING_LABEL, { exact: true }).check();
+    // The new account has no opening date, so the dialog asks for one, prefilled with the local date.
+    const openingDate = await dialog.getByLabel(LABEL_OPENING_DATE, { exact: true }).inputValue();
+    expect(openingDate, 'the opening date is prefilled with a calendar date').toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const requested = page.waitForRequest(isCorrect);
+    const responded = page.waitForResponse((response) => isCorrect(response.request()));
+    await dialog.getByRole('button', { name: SUBMIT_SET_BALANCE, exact: true }).click();
+    const request = await requested;
+    const response = await responded;
+    expect(new URL(request.url()).pathname).toBe(`${ACCOUNTS_PATH}/${holderId}/opening-balance`);
+    expect(request.postDataJSON() as unknown).toEqual({
+      openingBalance: { amountMinor: 25000, currency },
+      openingDate,
+    });
+    expect(await hasXsrfHeader(request), 'the opening-balance correction carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(200);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.current-balance')).toHaveText('Current balance: 250.00 EUR');
+    await expect(page.locator('.status-message').filter({ hasText: 'Balance set to 250.00 EUR.' })).toBeVisible();
+    await expect(opener).toBeFocused();
+    await expect(page.getByText(EMPTY_LIST)).toBeVisible();
+    prove('set-balance-opening');
+  });
+
   await test.step('add a transaction', async () => {
     const date = await page.getByLabel('Date', { exact: true }).inputValue();
     expect(date, 'the date field is prefilled with a calendar date').toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -418,6 +468,65 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
     await expect(lineOf(page, editedPayee)).toBeVisible();
     await expect(lineOf(page, editedPayee)).toBeFocused();
     prove('undo-restored');
+  });
+
+  // #394 method 1, on the JPY account this run created (the page after the move): one adjustment for
+  // the difference, observed with the antiforgery header, then deleted, so the journey leaves no
+  // adjustment behind that it did not delete (the residue rule). The write is on a canary account only.
+  await test.step('set the balance by an adjustment (method 1), then delete it', async () => {
+    if (path !== 'own-accounts') {
+      return;
+    }
+    expect(accountIdOfUrl(page), 'the journey is on the JPY account it created').toBe(jpyId);
+    const yen = amountFor('JPY');
+    const opener = page.getByRole('button', { name: `${SET_BALANCE_ACTION} of ${jpyName}`, exact: true });
+    await opener.click();
+    const dialog = page.getByRole('dialog', { name: `Set the balance of ${jpyName}`, exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('New balance in JPY', { exact: true }).fill('100');
+    await dialog.getByLabel(METHOD_ADJUSTMENT_LABEL, { exact: true }).check();
+    const requested = page.waitForRequest(isAdjust);
+    const responded = page.waitForResponse((response) => isAdjust(response.request()));
+    await dialog.getByRole('button', { name: SUBMIT_SET_BALANCE, exact: true }).click();
+    const request = await requested;
+    const response = await responded;
+    expect(new URL(request.url()).pathname).toBe(`${ACCOUNTS_PATH}/${jpyId}/balance-adjustments`);
+    // Exactly the two members: the balance wanted and the balance seen (the line of the move: minus its amount).
+    expect(request.postDataJSON() as unknown).toEqual({
+      newBalance: { amountMinor: 100, currency: 'JPY' },
+      expectedBalance: { amountMinor: -yen.minor, currency: 'JPY' },
+    });
+    expect(await hasXsrfHeader(request), 'the set-balance write carries X-XSRF-TOKEN').toBe(true);
+    expect(response.status()).toBe(201);
+    const answer = (await response.json()) as {
+      transaction: { id: string; kind: string; payee: unknown; note: unknown };
+      balance: { amountMinor: number; currency: string };
+    };
+    expect(answer.transaction.kind).toBe('balanceAdjustment');
+    expect(answer.transaction.payee).toBeNull();
+    expect(answer.transaction.note).toBeNull();
+    expect(answer.balance).toEqual({ amountMinor: 100, currency: 'JPY' });
+    const adjustmentId = answer.transaction.id;
+    everCreatedIds.push(adjustmentId);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.current-balance')).toHaveText('Current balance: 100 JPY');
+    await expect(page.locator('.status-message').filter({ hasText: 'Balance set to 100 JPY.' })).toBeVisible();
+    const adjustmentLine = lineOf(page, BALANCE_ADJUSTMENT_LABEL);
+    await expect(adjustmentLine).toBeVisible();
+    await expect(adjustmentLine).toBeFocused();
+    prove('set-balance-adjustment');
+
+    // The adjustment is deleted again: a deletion pending ends on the server by itself.
+    await lineButton(page, DELETE_ACTION, BALANCE_ADJUSTMENT_LABEL).click();
+    const deleteDialog = page.getByRole('dialog', { name: 'Delete this transaction?', exact: true });
+    await expect(deleteDialog).toBeVisible();
+    const deleteResponded = page.waitForResponse((reply) => isDelete(reply.request()));
+    await deleteDialog.getByRole('button', { name: 'Delete transaction', exact: true }).click();
+    const deleteResponse = await deleteResponded;
+    expect(new URL(deleteResponse.url()).pathname).toBe(`${CREATE_PATH}/${adjustmentId}`);
+    expect(deleteResponse.status()).toBe(200);
+    await expect(entryOf(page, adjustmentId)).toBeVisible();
+    await expect(page.locator('.current-balance')).toHaveText(/^Current balance: -?\d+ JPY$/);
   });
 
   await test.step('delete again, add one minute for real, and leave the deletion pending', async () => {

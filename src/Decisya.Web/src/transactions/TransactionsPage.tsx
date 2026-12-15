@@ -15,6 +15,7 @@ import {
   type TransactionLine,
   type TransactionPageSize,
 } from '../api/ledger';
+import { fetchOwnRole, type OwnRole } from '../api/tenancy';
 import { PageHeading } from '../PageHeading';
 import { transactionsPathOf } from '../routes';
 import { ProblemAlert } from '../shared/ProblemAlert';
@@ -41,7 +42,10 @@ import {
   MOVED_BEFORE,
   NOT_FOUND_HEADING,
   NOT_FOUND_TEXT,
+  SET_BALANCE_ACTION,
+  SET_BALANCE_HIDDEN_BEFORE,
   addedMessage,
+  balanceSetMessage,
   moreShown,
   type Message,
 } from './messages';
@@ -51,9 +55,11 @@ import {
   appendPage,
   combineLoad,
   signedAmountText,
+  subjectOf,
   type LoadOutcome,
   type RegisterView,
 } from './register-model';
+import { SetBalanceDialog, type SetBalanceOutcome } from './SetBalanceDialog';
 import { TransactionList } from './TransactionList';
 import { INITIAL_UNDO_STATE, undoReducer, type UndoAction } from './undo-model';
 import { MessageView, UndoPanel } from './UndoPanel';
@@ -109,11 +115,15 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
   const [pageAlert, setPageAlert] = useState<AlertView | null>(null);
   const [editing, setEditing] = useState<TransactionLine | null>(null);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
+  const [setBalanceOpen, setSetBalanceOpen] = useState(false);
+  const [role, setRole] = useState<'unknown' | OwnRole>('unknown');
   const [loadingMore, setLoadingMore] = useState(false);
   const [entryAlerts, setEntryAlerts] = useState<Readonly<Record<string, AlertView>>>({});
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [undo, dispatchRaw] = useReducer(undoReducer, INITIAL_UNDO_STATE);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const setBalanceRef = useRef<HTMLButtonElement>(null);
+  const roleReread = useRef(false);
   const alive = useRef(false);
   const loadSequence = useRef(0);
   const pageSizeRef = useRef<TransactionPageSize>(DEFAULT_TRANSACTION_PAGE_SIZE);
@@ -217,6 +227,44 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
     };
   }, [load]);
 
+  // The caller's own role, read in parallel with the two reads: a display hint for method 2 of the
+  // set-balance dialog. Unknown (not yet answered) offers no owner-only method.
+  useEffect(() => {
+    void fetchOwnRole().then((own) => {
+      if (alive.current) {
+        setRole(own);
+      }
+    });
+  }, []);
+
+  /** After a 403 on method 2 the role is read once more, and never in a loop (M394-05 c). */
+  const rereadRole = useCallback((): void => {
+    if (roleReread.current) {
+      return;
+    }
+    roleReread.current = true;
+    void fetchOwnRole().then((own) => {
+      if (alive.current) {
+        setRole(own);
+      }
+    });
+  }, []);
+
+  // The dialog needs a loaded page: when the page can no longer be shown, it is gone with it.
+  useEffect(() => {
+    if (view.kind === 'failed' || view.kind === 'not-found') {
+      setSetBalanceOpen(false);
+    }
+  }, [view.kind]);
+
+  // The "Set balance" control belongs to the page itself: focus returns to it here.
+  useEffect(() => {
+    if (focusRequest !== null && focusRequest.target.kind === 'set-balance') {
+      setBalanceRef.current?.focus();
+      onFocused(focusRequest.seq);
+    }
+  }, [focusRequest, onFocused]);
+
   /** A write starts: what the status region said before is no longer true. */
   const onSubmitStart = useCallback((): void => {
     setStatus(null);
@@ -257,12 +305,53 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
       } else {
         void load({ kind: 'edit-button', id: line.id });
       }
-    } else if (result.kind === 'not-found') {
+    } else if (result.kind === 'not-found' || result.kind === 'kind-mismatch') {
+      // A kind that does not match the route (A17): the line changed, so the list is read again.
       setEditing(null);
       setPageAlert(editFailureView(result));
       void load({ kind: 'list-heading' });
     } else if (result.kind === 'failed' || result.kind === 'currency-mismatch') {
       void load();
+    }
+  }
+
+  // ---- set balance -------------------------------------------------------------------------
+
+  /**
+   * Both methods end the same way on success: the dialog closes, the page reads the account and the
+   * register again from the first page, and the status says what the server answered (A11). Method 1
+   * puts focus on the new line, method 2 on the control that opened the dialog. A refusal that means
+   * the page is out of date reads again and keeps the dialog open with what was typed.
+   */
+  function handleSetBalance(outcome: SetBalanceOutcome): void {
+    if (outcome.method === 'adjustment') {
+      const { result } = outcome;
+      if (result.kind === 'adjusted') {
+        setSetBalanceOpen(false);
+        setPageAlert(null);
+        dispatchUndo({ type: 'clear-ended' });
+        setStatus({ kind: 'message', message: [balanceSetMessage(amountText(result.balance))] });
+        void load({ kind: 'line', id: result.transaction.id });
+      } else if (
+        result.kind === 'balance-changed' ||
+        result.kind === 'currency-mismatch' ||
+        result.kind === 'not-found' ||
+        result.kind === 'failed'
+      ) {
+        void load();
+      }
+      return;
+    }
+    const { result } = outcome;
+    if (result.kind === 'corrected') {
+      setSetBalanceOpen(false);
+      setPageAlert(null);
+      setStatus({ kind: 'message', message: [balanceSetMessage(amountText(result.account.balance))] });
+      void load({ kind: 'set-balance' });
+    } else if (result.kind === 'has-transactions' || result.kind === 'not-found' || result.kind === 'failed') {
+      void load();
+    } else if (result.kind === 'forbidden') {
+      rereadRole();
     }
   }
 
@@ -447,10 +536,28 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
         <Link to="/accounts">{BACK_TO_ACCOUNTS}</Link>
       </p>
       {ready !== null ? (
-        <p className="current-balance">
-          {HEADING_BALANCE}
-          {amountText(ready.register.balance)}
-        </p>
+        <>
+          <p className="current-balance">
+            {HEADING_BALANCE}
+            {amountText(ready.register.balance)}
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              ref={setBalanceRef}
+              onClick={() => {
+                setPageAlert(null);
+                setSetBalanceOpen(true);
+              }}
+            >
+              {SET_BALANCE_ACTION}
+              <span className="visually-hidden">
+                {SET_BALANCE_HIDDEN_BEFORE}
+                <bdi>{ready.account.name}</bdi>
+              </span>
+            </button>
+          </div>
+        </>
       ) : null}
 
       {/* The page status region: always in the DOM, so a change is announced. */}
@@ -518,7 +625,7 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
               setDeleting({
                 id: line.id,
                 subject: {
-                  payee: line.payee,
+                  ...subjectOf(line),
                   date: line.date,
                   amountText: signedAmountText(line.direction, line.amount),
                 },
@@ -545,6 +652,24 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
           onOutcome={(result, destination) => {
             handleEdited(editing, result, destination);
           }}
+        />
+      ) : null}
+
+      {ready !== null && setBalanceOpen ? (
+        <SetBalanceDialog
+          key={ready.account.id}
+          account={ready.account}
+          current={ready.register.balance}
+          role={role}
+          hasPendingUndo={undo.entries.some((entry) => entry.phase === 'pending' || entry.phase === 'busy')}
+          localDate={localDate()}
+          deps={deps}
+          onSubmitStart={onSubmitStart}
+          onCancel={() => {
+            setSetBalanceOpen(false);
+            requestFocus({ kind: 'set-balance' });
+          }}
+          onOutcome={handleSetBalance}
         />
       ) : null}
 

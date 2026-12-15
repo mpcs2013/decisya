@@ -79,6 +79,8 @@ describe('the proof sets', () => {
     'move-sentence',
     'move-put-200',
     'move-listed',
+    'set-balance-opening',
+    'set-balance-adjustment',
     'delete-request-exact',
     'undo-offer-shown',
     'undo-restored',
@@ -88,12 +90,28 @@ describe('the proof sets', () => {
     'isolation',
     'writes-only-own',
   ];
+  // The facts only the own-accounts path proves: it creates, moves and sets a balance on accounts of its own.
+  const ownOnly: TransactionsJourneyFact[] = [
+    'accounts-created',
+    'move-sentence',
+    'move-put-200',
+    'move-listed',
+    'set-balance-opening',
+    'set-balance-adjustment',
+  ];
 
-  it('pins both sets exactly (R-W33)', () => {
+  it('pins both sets exactly (R-W33, R-W40)', () => {
     expect([...REQUIRED_TRANSACTIONS_FACTS['own-accounts']].sort()).toEqual([...all].sort());
     expect([...REQUIRED_TRANSACTIONS_FACTS['existing-account']].sort()).toEqual(
-      all.filter((fact) => !['accounts-created', 'move-sentence', 'move-put-200', 'move-listed'].includes(fact)).sort(),
+      all.filter((fact) => !ownOnly.includes(fact)).sort(),
     );
+  });
+
+  it('sets a balance on the own-accounts path only: method 2 first, the adjustment later (R-W40)', () => {
+    expect(REQUIRED_TRANSACTIONS_FACTS['own-accounts']).toContain('set-balance-opening');
+    expect(REQUIRED_TRANSACTIONS_FACTS['own-accounts']).toContain('set-balance-adjustment');
+    expect(REQUIRED_TRANSACTIONS_FACTS['existing-account']).not.toContain('set-balance-opening');
+    expect(REQUIRED_TRANSACTIONS_FACTS['existing-account']).not.toContain('set-balance-adjustment');
   });
 
   it('proves the real round trip on both paths: the delete with its confirm header, one undo, one extension', () => {

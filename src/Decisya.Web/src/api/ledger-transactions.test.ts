@@ -4,12 +4,16 @@ import { describe, expect, it } from 'vitest';
 import type { ApiFetchLike } from './bff';
 import {
   CONFIRM_HEADER,
+  TRANSACTION_KINDS,
+  createBalanceAdjustment,
   createTransaction,
   deleteTransaction,
+  editBalanceAdjustment,
   editTransaction,
   extendTransactionUndo,
   getTransaction,
   listTransactions,
+  parseBalanceAdjustment,
   parseDeletion,
   parseTransaction,
   parseTransactionPage,
@@ -29,6 +33,7 @@ const ACCOUNT = '3f2b8c1e-9a4d-4e6f-8b1a-0c5d7e9f1a2b';
 const OTHER_ACCOUNT = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const TX = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d0e';
 const OTHER_TX = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d0f';
+const ADJUSTMENT_TX = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d11';
 
 function wireTransaction(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const base: WireTransaction = {
@@ -36,6 +41,7 @@ function wireTransaction(overrides: Record<string, unknown> = {}): Record<string
     accountId: ACCOUNT,
     date: '2026-12-10',
     direction: 'spending',
+    kind: 'ordinary',
     amount: { amountMinor: 4550, currency: 'EUR' },
     payee: 'Albert Heijn',
     note: 'weekly shop',
@@ -44,6 +50,23 @@ function wireTransaction(overrides: Record<string, unknown> = {}): Record<string
     version: '3',
   };
   return { ...base, ...overrides };
+}
+
+/** A balance adjustment as the server returns it: no payee and no note, both present as null (A16). */
+function wireAdjustment(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return wireTransaction({
+    id: ADJUSTMENT_TX,
+    kind: 'balanceAdjustment',
+    direction: 'income',
+    amount: { amountMinor: 24550, currency: 'EUR' },
+    payee: null,
+    note: null,
+    ...overrides,
+  });
+}
+
+function wireBalanceAdjustment(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { transaction: wireAdjustment(), balance: { amountMinor: 120000, currency: 'EUR' }, ...overrides };
 }
 
 function wireItem(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -137,6 +160,7 @@ describe('parseTransaction', () => {
       accountId: ACCOUNT,
       date: '2026-12-10',
       direction: 'spending',
+      kind: 'ordinary',
       amount: { minor: 4550n, currency: 'EUR' },
       payee: 'Albert Heijn',
       note: 'weekly shop',
@@ -175,7 +199,46 @@ describe('parseTransaction', () => {
     expect(parseTransaction(wireTransaction(overrides))).toBeNull();
   });
 
-  it.each(['createdBy', 'lastEditedBy', 'version', 'note', 'amount', 'payee'])(
+  it('reads a balance adjustment: kind balanceAdjustment, payee and note null', () => {
+    expect(parseTransaction(wireAdjustment())).toEqual({
+      id: ADJUSTMENT_TX,
+      accountId: ACCOUNT,
+      date: '2026-12-10',
+      direction: 'income',
+      kind: 'balanceAdjustment',
+      amount: { minor: 24550n, currency: 'EUR' },
+      payee: null,
+      note: null,
+      version: '3',
+    });
+  });
+
+  it('names exactly the two kinds of the contract (R-W37)', () => {
+    expect([...TRANSACTION_KINDS]).toEqual(['ordinary', 'balanceAdjustment']);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an unknown kind', { kind: 'transfer' }],
+    ['a numeric kind', { kind: 1 }],
+    ['an upper-case kind', { kind: 'Ordinary' }],
+    ['an ordinary line with a null payee', { payee: null }],
+    ['an ordinary line with a numeric payee', { payee: 5 }],
+  ])('refuses %s', (_name, overrides) => {
+    expect(parseTransaction(wireTransaction(overrides))).toBeNull();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a string payee', { payee: 'Someone' }],
+    ['an empty payee', { payee: '' }],
+    ['a string note', { note: 'x' }],
+    ['an empty note', { note: '' }],
+    ['an undefined payee', { payee: undefined }],
+    ['an undefined note', { note: undefined }],
+  ])('refuses an adjustment with %s', (_name, overrides) => {
+    expect(parseTransaction(wireAdjustment(overrides))).toBeNull();
+  });
+
+  it.each(['createdBy', 'lastEditedBy', 'version', 'note', 'amount', 'payee', 'kind'])(
     'refuses a body without the member %s',
     (member) => {
       const body = wireTransaction();
@@ -680,6 +743,239 @@ describe('extendTransactionUndo', () => {
 
   it('maps a thrown fetch to a failure', async () => {
     expect(await extendTransactionUndo(TX, throwingDeps().deps)).toEqual({ kind: 'failed' });
+  });
+});
+
+describe('a register page that holds an adjustment (R-W37)', () => {
+  it('reads an ordinary line and an adjustment in one page', () => {
+    const items = [
+      wireItem(),
+      { ...wireAdjustment({ id: OTHER_TX }), balanceAfter: { amountMinor: 120000, currency: 'EUR' } },
+    ];
+    const page = parseTransactionPage(wirePage({ items }), ACCOUNT, 50);
+    expect(page?.items.map((line) => line.kind)).toEqual(['ordinary', 'balanceAdjustment']);
+    expect(page?.items[1]?.payee).toBeNull();
+  });
+
+  it('fails the whole page when one line is an adjustment with a payee, or an ordinary line without one', () => {
+    const bad = { ...wireAdjustment({ id: OTHER_TX, payee: 'Sneaky' }), balanceAfter: { amountMinor: 1, currency: 'EUR' } };
+    expect(parseTransactionPage(wirePage({ items: [wireItem(), bad] }), ACCOUNT, 50)).toBeNull();
+    const worse = wireItem({ id: OTHER_TX, payee: null });
+    expect(parseTransactionPage(wirePage({ items: [wireItem(), worse] }), ACCOUNT, 50)).toBeNull();
+  });
+});
+
+describe('parseBalanceAdjustment (T417-10, R-W37)', () => {
+  const asked = { minor: 120000n, currency: 'EUR' };
+
+  it('reads the adjustment and the balance when both are about what was asked', () => {
+    const parsed = parseBalanceAdjustment(wireBalanceAdjustment(), ACCOUNT, asked);
+    expect(parsed?.transaction.kind).toBe('balanceAdjustment');
+    expect(parsed?.balance).toEqual({ minor: 120000n, currency: 'EUR' });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an ordinary transaction', { transaction: wireTransaction() }],
+    ['a transaction of another account', { transaction: wireAdjustment({ accountId: OTHER_ACCOUNT }) }],
+    ['a balance that is not the one asked for', { balance: { amountMinor: 120001, currency: 'EUR' } }],
+    ['a balance in another currency', { balance: { amountMinor: 120000, currency: 'JPY' } }],
+    ['a transaction in another currency than the balance', { transaction: wireAdjustment({ amount: { amountMinor: 5, currency: 'JPY' } }) }],
+    ['a malformed transaction', { transaction: wireAdjustment({ version: 'x' }) }],
+    ['a malformed balance', { balance: { amountMinor: 1.5, currency: 'EUR' } }],
+    ['a body without the balance', { balance: undefined }],
+  ])('refuses %s', (_name, overrides) => {
+    expect(parseBalanceAdjustment(wireBalanceAdjustment(overrides), ACCOUNT, asked)).toBeNull();
+  });
+
+  it('refuses an answer that was asked for another account', () => {
+    expect(parseBalanceAdjustment(wireBalanceAdjustment(), OTHER_ACCOUNT, asked)).toBeNull();
+  });
+
+  it.each([null, undefined, 'x', 5, []])('refuses a non-object body %#', (body) => {
+    expect(parseBalanceAdjustment(body, ACCOUNT, asked)).toBeNull();
+  });
+});
+
+describe('createBalanceAdjustment (R-W37)', () => {
+  const balances = {
+    newBalance: { minor: 120000n, currency: 'EUR' },
+    expectedBalance: { minor: 95450n, currency: 'EUR' },
+  };
+
+  it('posts exactly the new and the expected balance, with the explicit content type', async () => {
+    const { deps, calls } = fakeDeps(() => json(201, wireBalanceAdjustment()));
+    const result = await createBalanceAdjustment(ACCOUNT, balances, deps);
+    expect(result.kind).toBe('adjusted');
+    const call = calls[0];
+    expect(call?.path).toBe(`/api/ledger/accounts/${ACCOUNT}/balance-adjustments`);
+    expect(call?.init.method).toBe('POST');
+    expect(call?.init.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(bodyOf(call)).toEqual({
+      newBalance: { amountMinor: 120000, currency: 'EUR' },
+      expectedBalance: { amountMinor: 95450, currency: 'EUR' },
+    });
+    expect(Object.keys(bodyOf(call) as object).sort()).toEqual(['expectedBalance', 'newBalance']);
+    expect(call?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('sends a negative balance as a negative number and each currency in its own exponent', async () => {
+    const { deps, calls } = fakeDeps(() => json(201, wireBalanceAdjustment({ balance: { amountMinor: -4550, currency: 'EUR' } })));
+    await createBalanceAdjustment(
+      ACCOUNT,
+      { newBalance: { minor: -4550n, currency: 'EUR' }, expectedBalance: { minor: 95450n, currency: 'EUR' } },
+      deps,
+    );
+    expect((bodyOf(calls[0]) as { newBalance: unknown }).newBalance).toEqual({ amountMinor: -4550, currency: 'EUR' });
+  });
+
+  it('returns the server balance and the adjustment as parsed', async () => {
+    const { deps } = fakeDeps(() => json(201, wireBalanceAdjustment()));
+    const result = await createBalanceAdjustment(ACCOUNT, balances, deps);
+    expect(result).toMatchObject({
+      kind: 'adjusted',
+      balance: { minor: 120000n, currency: 'EUR' },
+      transaction: { id: ADJUSTMENT_TX, kind: 'balanceAdjustment', payee: null, note: null },
+    });
+  });
+
+  it('fails without a request when an amount is outside the wire range', async () => {
+    const { deps, calls } = fakeDeps(() => json(201, wireBalanceAdjustment()));
+    const result = await createBalanceAdjustment(
+      ACCOUNT,
+      { newBalance: { minor: 9_007_199_254_740_992n, currency: 'EUR' }, expectedBalance: balances.expectedBalance },
+      deps,
+    );
+    expect(result).toEqual({ kind: 'failed' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(['..', '%2e%2e', 'a/b', ACCOUNT.toUpperCase(), '', `${ACCOUNT}?x=1`])('sends nothing for the id "%s"', async (id) => {
+    const { deps, calls } = fakeDeps(() => json(201, wireBalanceAdjustment()));
+    expect(await createBalanceAdjustment(id, balances, deps)).toEqual({ kind: 'failed' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('fails a created answer whose balance is not the new balance that was sent', async () => {
+    const { deps } = fakeDeps(() => json(201, wireBalanceAdjustment({ balance: { amountMinor: 99, currency: 'EUR' } })));
+    expect(await createBalanceAdjustment(ACCOUNT, balances, deps)).toEqual({ kind: 'failed' });
+  });
+
+  it.each([
+    [400, { code: 'ledger.currency_mismatch' }, { kind: 'currency-mismatch' }],
+    [400, { code: 'ledger.amount_invalid' }, { kind: 'invalid' }],
+    [400, { code: 'ledger.body_invalid' }, { kind: 'invalid' }],
+    [400, 'not json', { kind: 'invalid' }],
+    [404, {}, { kind: 'not-found' }],
+    [409, { code: 'ledger.balance_changed' }, { kind: 'balance-changed' }],
+    [409, { code: 'ledger.balance_unchanged' }, { kind: 'balance-unchanged' }],
+    [409, { code: 'ledger.adjustment_out_of_range' }, { kind: 'adjustment-out-of-range' }],
+    [409, { code: 'ledger.balance_out_of_range' }, { kind: 'balance-out-of-range' }],
+    [409, { code: 'ledger.something_new' }, { kind: 'failed' }],
+    [409, {}, { kind: 'failed' }],
+    [409, 'not json', { kind: 'failed' }],
+    [403, {}, { kind: 'forbidden' }],
+    [401, {}, { kind: 'session-ended' }],
+    [429, {}, { kind: 'rate-limited' }],
+    [500, { title: 'boom' }, { kind: 'failed' }],
+    [200, wireBalanceAdjustment(), { kind: 'failed' }],
+    [201, { transaction: 'nope' }, { kind: 'failed' }],
+  ])('maps %i %j to %j', async (status, body, expected) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await createBalanceAdjustment(ACCOUNT, balances, deps)).toEqual(expected);
+  });
+
+  it('maps a thrown fetch to a failure', async () => {
+    expect(await createBalanceAdjustment(ACCOUNT, balances, throwingDeps().deps)).toEqual({ kind: 'failed' });
+  });
+});
+
+describe('editBalanceAdjustment (R-W37)', () => {
+  const edit = {
+    accountId: ACCOUNT,
+    date: '2026-12-10',
+    direction: 'income' as const,
+    amount: { minor: 24550n, currency: 'EUR' },
+  };
+
+  it('puts exactly the five members to the adjustment route, never a payee, a note or a kind', async () => {
+    const { deps, calls } = fakeDeps(() => json(200, wireAdjustment({ version: '4' })));
+    const result = await editBalanceAdjustment(ADJUSTMENT_TX, '3', edit, deps);
+    expect(result.kind).toBe('saved');
+    const call = calls[0];
+    expect(call?.path).toBe(`/api/ledger/transactions/${ADJUSTMENT_TX}/balance-adjustment`);
+    expect(call?.init.method).toBe('PUT');
+    expect(call?.init.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(bodyOf(call)).toEqual({
+      version: '3',
+      accountId: ACCOUNT,
+      date: '2026-12-10',
+      direction: 'income',
+      amount: { amountMinor: 24550, currency: 'EUR' },
+    });
+    expect(Object.keys(bodyOf(call) as object).sort()).toEqual(['accountId', 'amount', 'date', 'direction', 'version']);
+  });
+
+  it('carries the destination account and its currency on a move', async () => {
+    const { deps, calls } = fakeDeps(() =>
+      json(200, wireAdjustment({ accountId: OTHER_ACCOUNT, amount: { amountMinor: 24550, currency: 'JPY' } })),
+    );
+    const result = await editBalanceAdjustment(
+      ADJUSTMENT_TX,
+      '3',
+      { ...edit, accountId: OTHER_ACCOUNT, amount: { minor: 24550n, currency: 'JPY' } },
+      deps,
+    );
+    expect(result.kind).toBe('saved');
+    expect(bodyOf(calls[0])).toMatchObject({ accountId: OTHER_ACCOUNT, amount: { amountMinor: 24550, currency: 'JPY' } });
+  });
+
+  it.each(['..', '%2e%2e', 'a/b', ADJUSTMENT_TX.toUpperCase(), '', `${ADJUSTMENT_TX}?x=1`])(
+    'sends nothing for the id "%s"',
+    async (id) => {
+      const { deps, calls } = fakeDeps(() => json(200, wireAdjustment()));
+      expect(await editBalanceAdjustment(id, '3', edit, deps)).toEqual({ kind: 'failed' });
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it('fails an answer about another transaction, another account or an ordinary transaction', async () => {
+    const answer = (overrides: Record<string, unknown>) => fakeDeps(() => json(200, wireAdjustment(overrides))).deps;
+    expect(await editBalanceAdjustment(ADJUSTMENT_TX, '3', edit, answer({ id: OTHER_TX }))).toEqual({ kind: 'failed' });
+    expect(await editBalanceAdjustment(ADJUSTMENT_TX, '3', edit, answer({ accountId: OTHER_ACCOUNT }))).toEqual({ kind: 'failed' });
+    const ordinary = fakeDeps(() => json(200, wireTransaction({ id: ADJUSTMENT_TX }))).deps;
+    expect(await editBalanceAdjustment(ADJUSTMENT_TX, '3', edit, ordinary)).toEqual({ kind: 'failed' });
+  });
+
+  it.each([
+    [400, { code: 'ledger.currency_mismatch' }, { kind: 'currency-mismatch' }],
+    [400, { code: 'ledger.body_invalid' }, { kind: 'invalid' }],
+    [404, {}, { kind: 'not-found' }],
+    [409, { code: 'ledger.transaction_changed' }, { kind: 'changed' }],
+    [409, { code: 'ledger.transaction_unchanged' }, { kind: 'unchanged' }],
+    [409, { code: 'ledger.transaction_kind_mismatch' }, { kind: 'kind-mismatch' }],
+    [409, { code: 'ledger.balance_out_of_range' }, { kind: 'balance-out-of-range' }],
+    [409, { code: 'ledger.something_new' }, { kind: 'failed' }],
+    [403, {}, { kind: 'forbidden' }],
+    [401, {}, { kind: 'session-ended' }],
+    [429, {}, { kind: 'rate-limited' }],
+    [500, {}, { kind: 'failed' }],
+  ])('maps %i %j to %j', async (status, body, expected) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await editBalanceAdjustment(ADJUSTMENT_TX, '3', edit, deps)).toEqual(expected);
+  });
+
+  it('maps a thrown fetch to a failure', async () => {
+    expect(await editBalanceAdjustment(ADJUSTMENT_TX, '3', edit, throwingDeps().deps)).toEqual({ kind: 'failed' });
+  });
+
+  it('is told by the ordinary edit too when the route does not match the kind', async () => {
+    const { deps } = fakeDeps(() => json(409, { code: 'ledger.transaction_kind_mismatch' }));
+    expect(await editTransaction(TX, '3', input(), deps)).toEqual({ kind: 'kind-mismatch' });
+  });
+
+  it('refuses an ordinary edit answer that is an adjustment', async () => {
+    const { deps } = fakeDeps(() => json(200, wireAdjustment({ id: TX })));
+    expect(await editTransaction(TX, '3', input(), deps)).toEqual({ kind: 'failed' });
   });
 });
 

@@ -439,6 +439,7 @@ export const WIRE_TRANSACTION_KEYS = [
   'accountId',
   'date',
   'direction',
+  'kind',
   'amount',
   'payee',
   'note',
@@ -478,6 +479,12 @@ export const WIRE_EDIT_TRANSACTION_KEYS = [
   'payee',
   'note',
 ] as const;
+// The closed set of a transaction's kind (#394 Q2 C): the wire enum of ledger.json, nothing else.
+export const TRANSACTION_KINDS = ['ordinary', 'balanceAdjustment'] as const;
+export type TransactionKind = (typeof TRANSACTION_KINDS)[number];
+export const WIRE_CREATE_BALANCE_ADJUSTMENT_KEYS = ['newBalance', 'expectedBalance'] as const;
+export const WIRE_EDIT_BALANCE_ADJUSTMENT_KEYS = ['version', 'accountId', 'date', 'direction', 'amount'] as const;
+export const WIRE_BALANCE_ADJUSTMENT_KEYS = ['transaction', 'balance'] as const;
 /** The register's query enum; the page offers exactly these sizes. */
 export const TRANSACTION_PAGE_SIZES = [10, 50, 100] as const;
 export type TransactionPageSize = (typeof TRANSACTION_PAGE_SIZES)[number];
@@ -496,6 +503,10 @@ export const TRANSACTION_CODES = {
   undoExpired: 'ledger.undo_expired',
   undoExtensionLimit: 'ledger.undo_extension_limit',
   cursorInvalid: 'ledger.cursor_invalid',
+  balanceChanged: 'ledger.balance_changed',
+  balanceUnchanged: 'ledger.balance_unchanged',
+  adjustmentOutOfRange: 'ledger.adjustment_out_of_range',
+  transactionKindMismatch: 'ledger.transaction_kind_mismatch',
 } as const;
 
 export type Direction = 'income' | 'spending';
@@ -512,17 +523,34 @@ export interface WireCreateTransactionRequest {
 export interface WireEditTransactionRequest extends WireCreateTransactionRequest {
   readonly version: string;
 }
+export interface WireCreateBalanceAdjustmentRequest {
+  readonly newBalance: WireMoney;
+  readonly expectedBalance: WireMoney;
+}
+export interface WireEditBalanceAdjustmentRequest {
+  readonly version: string;
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: WireMoney;
+}
+/** payee and note are null exactly when kind is balanceAdjustment (ledger.json, the response conditional). */
 export interface WireTransaction {
   readonly id: string;
   readonly accountId: string;
   readonly date: string;
   readonly direction: Direction;
+  readonly kind: TransactionKind;
   readonly amount: WireMoney;
-  readonly payee: string;
+  readonly payee: string | null;
   readonly note: string | null;
   readonly createdBy: WireActor;
   readonly lastEditedBy: WireActor;
   readonly version: string;
+}
+export interface WireBalanceAdjustment {
+  readonly transaction: WireTransaction;
+  readonly balance: WireMoney;
 }
 export interface WireTransactionListItem extends WireTransaction {
   readonly balanceAfter: WireMoney;
@@ -540,20 +568,23 @@ export interface WireTransactionDeletion {
   readonly extensionsLeft: number;
 }
 
-/** Client model: the amount is positive and the direction gives the sign; no actor members (Q2 B). */
-export interface Transaction {
+/**
+ * Client model: the amount is positive and the direction gives the sign; no actor members (Q2 B).
+ * The kind decides the rest: an ordinary transaction has a payee, a balance adjustment has neither
+ * a payee nor a note (A16). Code branches on kind, never on the payee text.
+ */
+interface TransactionCommon {
   readonly id: string;
   readonly accountId: string;
   readonly date: string;
   readonly direction: Direction;
   readonly amount: Money;
-  readonly payee: string;
-  readonly note: string | null;
   readonly version: string;
 }
-export interface TransactionLine extends Transaction {
-  readonly balanceAfter: Money;
-}
+export type Transaction =
+  | (TransactionCommon & { readonly kind: 'ordinary'; readonly payee: string; readonly note: string | null })
+  | (TransactionCommon & { readonly kind: 'balanceAdjustment'; readonly payee: null; readonly note: null });
+export type TransactionLine = Transaction & { readonly balanceAfter: Money };
 export interface TransactionPage {
   readonly items: readonly TransactionLine[];
   readonly balance: Money;
@@ -574,6 +605,14 @@ export interface TransactionInput {
   readonly amount: Money;
   readonly payee: string;
   readonly note: string | null;
+}
+
+/** The edit of a balance adjustment: no payee and no note exist for it. */
+export interface AdjustmentEditInput {
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: Money;
 }
 
 export type ListTransactionsResult =
@@ -599,6 +638,14 @@ export type EditTransactionResult =
   | WriteRefusal
   | { readonly kind: 'changed' }
   | { readonly kind: 'unchanged' }
+  | { readonly kind: 'kind-mismatch' }
+  | LedgerFailure;
+export type CreateBalanceAdjustmentResult =
+  | { readonly kind: 'adjusted'; readonly transaction: Transaction; readonly balance: Money }
+  | WriteRefusal
+  | { readonly kind: 'balance-changed' }
+  | { readonly kind: 'balance-unchanged' }
+  | { readonly kind: 'adjustment-out-of-range' }
   | LedgerFailure;
 export type DeleteTransactionResult =
   | { readonly kind: 'deleted'; readonly deletion: Deletion }
@@ -646,16 +693,28 @@ function stringOrNull(value: unknown): string | null | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+function isTransactionKind(value: unknown): value is TransactionKind {
+  return typeof value === 'string' && (TRANSACTION_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * The kind decides what payee and note must be (R-W37): an ordinary line has a string payee, a
+ * balance adjustment has neither. Anything else fails the whole answer, so a page with one bad line
+ * fails closed.
+ */
 function parseTransactionMembers(body: Record<string, unknown>): Transaction | null {
-  const { id, accountId, date, direction, payee, version } = body;
+  const { id, accountId, date, direction, kind, payee, version } = body;
   if (!isCanonicalId(id) || !isCanonicalId(accountId)) {
     return null;
   }
   if (typeof date !== 'string' || !CALENDAR_DATE.test(date) || !isDirection(direction)) {
     return null;
   }
+  if (!isTransactionKind(kind)) {
+    return null;
+  }
   const note = stringOrNull(body.note);
-  if (typeof payee !== 'string' || note === undefined) {
+  if (note === undefined) {
     return null;
   }
   if (typeof version !== 'string' || !VERSION_PATTERN.test(version)) {
@@ -666,7 +725,11 @@ function parseTransactionMembers(body: Record<string, unknown>): Transaction | n
   if (amount === null || amount.minor < 1n) {
     return null;
   }
-  return { id, accountId, date, direction, amount, payee, note, version };
+  const common = { id, accountId, date, direction, amount, version };
+  if (kind === 'ordinary') {
+    return typeof payee === 'string' ? { ...common, kind, payee, note } : null;
+  }
+  return payee === null && note === null ? { ...common, kind, payee: null, note: null } : null;
 }
 
 /**
@@ -878,6 +941,46 @@ export async function createTransaction(
   }
 }
 
+/**
+ * The one edit call of both kinds: the path and the payload differ, the answer rules do not. The
+ * answer must be the transaction asked for, on the account it was sent to, and of the kind of the
+ * route that was used (the answer is about what was asked, T417-10).
+ */
+async function sendEdit(
+  path: string,
+  makePayload: () => WireEditTransactionRequest | WireEditBalanceAdjustmentRequest,
+  transactionId: string,
+  accountId: string,
+  expectedKind: TransactionKind,
+  deps: LedgerDeps,
+): Promise<EditTransactionResult> {
+  try {
+    const response = await deps.fetch(path, jsonRequest('PUT', makePayload()), deps.onForbidden);
+    if (response.status === 200) {
+      const transaction = parseTransaction(await readJson(response));
+      return transaction === null ||
+        transaction.id !== transactionId ||
+        transaction.accountId !== accountId ||
+        transaction.kind !== expectedKind
+        ? FAILED
+        : { kind: 'saved', transaction };
+    }
+    const code = needsCode(response.status) ? codeOf(await readJson(response)) : null;
+    if (response.status === 409 && code === TRANSACTION_CODES.transactionChanged) {
+      return { kind: 'changed' };
+    }
+    if (response.status === 409 && code === TRANSACTION_CODES.transactionUnchanged) {
+      return { kind: 'unchanged' };
+    }
+    if (response.status === 409 && code === TRANSACTION_CODES.transactionKindMismatch) {
+      return { kind: 'kind-mismatch' };
+    }
+    return writeRefusal(response.status, code);
+  } catch {
+    return FAILED;
+  }
+}
+
 /** Sends the version exactly as received; the destination account id in the input moves the line. */
 export async function editTransaction(
   transactionId: string,
@@ -888,25 +991,112 @@ export async function editTransaction(
   if (!CANONICAL_UUID.test(transactionId) || !CANONICAL_UUID.test(input.accountId)) {
     return FAILED;
   }
+  return sendEdit(
+    `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}`,
+    () => ({ ...transactionPayload(input), version }),
+    transactionId,
+    input.accountId,
+    'ordinary',
+    deps,
+  );
+}
+
+/**
+ * The edit of a balance adjustment (A17): its own route, and exactly five members. No payee, no
+ * note and no kind are ever sent; the kind is fixed for life.
+ */
+export async function editBalanceAdjustment(
+  transactionId: string,
+  version: string,
+  input: AdjustmentEditInput,
+  deps: LedgerDeps = defaultDeps,
+): Promise<EditTransactionResult> {
+  if (!CANONICAL_UUID.test(transactionId) || !CANONICAL_UUID.test(input.accountId)) {
+    return FAILED;
+  }
+  return sendEdit(
+    `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}/balance-adjustment`,
+    () => ({
+      version,
+      accountId: input.accountId,
+      date: input.date,
+      direction: input.direction,
+      amount: { amountMinor: toWireAmount(input.amount.minor), currency: input.amount.currency },
+    }),
+    transactionId,
+    input.accountId,
+    'balanceAdjustment',
+    deps,
+  );
+}
+
+/**
+ * The answer of a set-balance write must be about what was asked (T417-10): a balance adjustment
+ * on the requested account, in one currency, and a balance equal to the new balance that was sent.
+ */
+export function parseBalanceAdjustment(
+  body: unknown,
+  accountId: string,
+  newBalance: Money,
+): { readonly transaction: Transaction; readonly balance: Money } | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_BALANCE_ADJUSTMENT_KEYS)) {
+    return null;
+  }
+  const transaction = parseTransaction(body.transaction);
+  const balance = parseMoney(body.balance);
+  if (transaction === null || balance === null) {
+    return null;
+  }
+  if (transaction.kind !== 'balanceAdjustment' || transaction.accountId !== accountId) {
+    return null;
+  }
+  if (balance.minor !== newBalance.minor || balance.currency !== newBalance.currency) {
+    return null;
+  }
+  return transaction.amount.currency === balance.currency ? { transaction, balance } : null;
+}
+
+/**
+ * Sets an account's balance by one adjustment. Exactly two members are sent: the balance the person
+ * wants and the balance they saw. The server computes the difference; nothing here does.
+ */
+export async function createBalanceAdjustment(
+  accountId: string,
+  input: { readonly newBalance: Money; readonly expectedBalance: Money },
+  deps: LedgerDeps = defaultDeps,
+): Promise<CreateBalanceAdjustmentResult> {
+  if (!CANONICAL_UUID.test(accountId)) {
+    return FAILED;
+  }
   try {
-    const payload: WireEditTransactionRequest = { ...transactionPayload(input), version };
+    const payload: WireCreateBalanceAdjustmentRequest = {
+      newBalance: { amountMinor: toWireAmount(input.newBalance.minor), currency: input.newBalance.currency },
+      expectedBalance: {
+        amountMinor: toWireAmount(input.expectedBalance.minor),
+        currency: input.expectedBalance.currency,
+      },
+    };
     const response = await deps.fetch(
-      `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}`,
-      jsonRequest('PUT', payload),
+      `${ACCOUNTS_PATH}/${encodeURIComponent(accountId)}/balance-adjustments`,
+      jsonRequest('POST', payload),
       deps.onForbidden,
     );
-    if (response.status === 200) {
-      const transaction = parseTransaction(await readJson(response));
-      return transaction === null || transaction.id !== transactionId || transaction.accountId !== input.accountId
-        ? FAILED
-        : { kind: 'saved', transaction };
+    if (response.status === 201) {
+      const adjusted = parseBalanceAdjustment(await readJson(response), accountId, input.newBalance);
+      return adjusted === null ? FAILED : { kind: 'adjusted', ...adjusted };
     }
     const code = needsCode(response.status) ? codeOf(await readJson(response)) : null;
-    if (response.status === 409 && code === TRANSACTION_CODES.transactionChanged) {
-      return { kind: 'changed' };
-    }
-    if (response.status === 409 && code === TRANSACTION_CODES.transactionUnchanged) {
-      return { kind: 'unchanged' };
+    if (response.status === 409) {
+      switch (code) {
+        case TRANSACTION_CODES.balanceChanged:
+          return { kind: 'balance-changed' };
+        case TRANSACTION_CODES.balanceUnchanged:
+          return { kind: 'balance-unchanged' };
+        case TRANSACTION_CODES.adjustmentOutOfRange:
+          return { kind: 'adjustment-out-of-range' };
+        default:
+          break;
+      }
     }
     return writeRefusal(response.status, code);
   } catch {

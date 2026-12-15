@@ -119,6 +119,8 @@ describe('R-W2: no floating-point construct in the amount code', () => {
       'src/accounts/form-model.ts',
       'src/transactions/form-model.ts',
       'src/transactions/register-model.ts',
+      // #394 D10: the set-balance model checks the opening date method 2 asks for (Q7 A).
+      'src/transactions/set-balance-model.ts',
     ]);
     const calendar = sources.find((file) => file.name === 'src/shared/calendar-date.ts');
     expect(calendar?.text).not.toMatch(/^\s*import\b/m);

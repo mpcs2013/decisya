@@ -424,6 +424,13 @@ h3:focus,
   font-weight: 700;
 }
 
+/* The current balance inside the set-balance dialog (#394): the same look, a class of its own. */
+.dialog-balance {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-large);
+  font-weight: 700;
+}
+
 .list-size {
   max-width: 12rem;
   margin: 0 0 var(--space-4);
@@ -462,6 +469,36 @@ h3:focus,
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
+}
+
+/* The method choice of the set-balance dialog (#394): each option states its effect as text. */
+.method-options {
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.method-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.method-option input {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+}
+
+.method-option label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 700;
+}
+
+.method-option .hint {
+  grid-column: 2;
 }
 
 .transaction-list,

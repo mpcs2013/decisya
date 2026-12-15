@@ -39,10 +39,22 @@ export type AuditedState =
   | 'transactions-undo-limit'
   | 'transactions-undo-ended'
   | 'transactions-not-found'
+  // #394: the set-balance dialog and the balance adjustment on the same page, each reached through
+  // stubbed answers (transaction-stubs.ts).
+  | 'set-balance-open'
+  | 'set-balance-adjustment-preview'
+  | 'set-balance-opening-owner'
+  | 'set-balance-opening-has-transactions'
+  | 'set-balance-opening-member'
+  | 'set-balance-errors'
+  | 'set-balance-changed'
+  | 'transactions-after-adjustment'
+  | 'edit-adjustment'
+  | 'delete-adjustment-undo'
   /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
   | 'alice-transactions-denied';
 
-/** The eleven states of the transactions page that axe audits (#417 D10, R-W29). */
+/** The eleven states of the transactions page that axe audits (#417 D10, R-W29), and the ten of #394 (D10, R-W40). */
 export const TRANSACTIONS_STATES = [
   'transactions-empty',
   'transactions-lines-with-history',
@@ -55,6 +67,16 @@ export const TRANSACTIONS_STATES = [
   'transactions-undo-limit',
   'transactions-undo-ended',
   'transactions-not-found',
+  'set-balance-open',
+  'set-balance-adjustment-preview',
+  'set-balance-opening-owner',
+  'set-balance-opening-has-transactions',
+  'set-balance-opening-member',
+  'set-balance-errors',
+  'set-balance-changed',
+  'transactions-after-adjustment',
+  'edit-adjustment',
+  'delete-adjustment-undo',
 ] as const satisfies readonly AuditedState[];
 
 /** The account the stubbed transaction states open, and one the stubs answer 404 for. Synthetic ids. */
@@ -152,6 +174,52 @@ const TRANSACTIONS_ROWS: readonly AuditedPage[] = [
     name: 'transactions page, account not found',
     path: `/accounts/${TRANSACTIONS_MISSING_ACCOUNT_ID}/transactions`,
     state: 'transactions-not-found',
+    kind: 'route',
+  },
+  // #394 (R-W40): the set-balance dialog in its states, and the page after an adjustment.
+  { name: 'transactions page, set-balance dialog open', path: transactionsPath, state: 'set-balance-open', kind: 'route' },
+  {
+    name: 'transactions page, set-balance dialog with the adjustment and its preview',
+    path: transactionsPath,
+    state: 'set-balance-adjustment-preview',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, set-balance dialog with the opening balance chosen, owner',
+    path: transactionsPath,
+    state: 'set-balance-opening-owner',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, set-balance dialog with the opening balance unavailable, account has transactions',
+    path: transactionsPath,
+    state: 'set-balance-opening-has-transactions',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, set-balance dialog with the opening balance unavailable, member',
+    path: transactionsPath,
+    state: 'set-balance-opening-member',
+    kind: 'route',
+  },
+  { name: 'transactions page, set-balance dialog with field errors', path: transactionsPath, state: 'set-balance-errors', kind: 'route' },
+  {
+    name: 'transactions page, set-balance dialog after a balance-changed refusal',
+    path: transactionsPath,
+    state: 'set-balance-changed',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, after a successful adjustment',
+    path: transactionsPath,
+    state: 'transactions-after-adjustment',
+    kind: 'route',
+  },
+  { name: 'transactions page, edit dialog of an adjustment', path: transactionsPath, state: 'edit-adjustment', kind: 'route' },
+  {
+    name: 'transactions page, delete dialog and undo panel of an adjustment',
+    path: transactionsPath,
+    state: 'delete-adjustment-undo',
     kind: 'route',
   },
   // The denial page of the same address, with its own stub: ledger.transactions is false (R-W29).

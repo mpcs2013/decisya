@@ -14,10 +14,14 @@ import {
   OPENING_BALANCE_UNCHANGED_CODE,
   OPENING_DATE_TOO_FAR_CODE,
   TRANSACTION_CODES,
+  TRANSACTION_KINDS,
   TRANSACTION_PAGE_SIZES,
   WIRE_ACCOUNT_KEYS,
   WIRE_ACCOUNT_LIST_KEYS,
+  WIRE_BALANCE_ADJUSTMENT_KEYS,
   WIRE_CORRECT_KEYS,
+  WIRE_CREATE_BALANCE_ADJUSTMENT_KEYS,
+  WIRE_EDIT_BALANCE_ADJUSTMENT_KEYS,
   WIRE_CREATE_KEYS,
   WIRE_CREATE_REQUIRED_KEYS,
   WIRE_CREATE_TRANSACTION_KEYS,
@@ -36,8 +40,21 @@ import {
 // document's hash. The dotnet lane has its own check of the hash (SpaLedgerClientLockTests).
 
 interface Schema {
-  readonly properties?: Record<string, { readonly minimum?: number; readonly maximum?: number; readonly enum?: string[] }>;
+  readonly properties?: Record<
+    string,
+    {
+      readonly minimum?: number;
+      readonly maximum?: number;
+      readonly enum?: string[];
+      readonly type?: string | readonly string[];
+      readonly $ref?: string;
+    }
+  >;
   readonly required?: readonly string[];
+  readonly additionalProperties?: boolean;
+  readonly if?: unknown;
+  readonly then?: unknown;
+  readonly else?: unknown;
 }
 interface Parameter {
   readonly name: string;
@@ -143,10 +160,59 @@ describe('ledger.json and the transaction key lists (R-W28)', () => {
     ['TransactionDeletionDto', WIRE_DELETION_KEYS, WIRE_DELETION_KEYS],
     ['CreateTransactionRequest', WIRE_CREATE_TRANSACTION_KEYS, WIRE_CREATE_TRANSACTION_REQUIRED_KEYS],
     ['EditTransactionRequest', WIRE_EDIT_TRANSACTION_KEYS, WIRE_EDIT_TRANSACTION_KEYS],
+    // #394 (R-W39): the set-balance write, the adjustment edit and the answer of the write.
+    ['CreateBalanceAdjustmentRequest', WIRE_CREATE_BALANCE_ADJUSTMENT_KEYS, WIRE_CREATE_BALANCE_ADJUSTMENT_KEYS],
+    ['EditBalanceAdjustmentRequest', WIRE_EDIT_BALANCE_ADJUSTMENT_KEYS, WIRE_EDIT_BALANCE_ADJUSTMENT_KEYS],
+    ['BalanceAdjustmentDto', WIRE_BALANCE_ADJUSTMENT_KEYS, WIRE_BALANCE_ADJUSTMENT_KEYS],
   ] as const)('%s has the members and required members the client uses', (name, members, required) => {
     const found = schema(name);
     expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(members));
     expect(sorted(found.required ?? [])).toEqual(sorted(required));
+  });
+
+  it.each(['TransactionDto', 'TransactionListItemDto'])('%s: kind is the closed enum of the client, payee is nullable (R-W39)', (name) => {
+    const found = schema(name);
+    expect(found.properties?.kind?.enum).toEqual([...TRANSACTION_KINDS]);
+    expect(found.required).toContain('kind');
+    expect(found.properties?.payee?.type).toEqual(['null', 'string']);
+    expect(found.required).toContain('payee');
+    expect(found.properties?.note?.type).toEqual(['null', 'string']);
+    // payee and note are null exactly for a balance adjustment; the conditional states it.
+    expect(found.if).toBeDefined();
+    expect(found.then).toBeDefined();
+    expect(found.else).toBeDefined();
+  });
+
+  it.each(['CreateTransactionRequest', 'EditTransactionRequest'])(
+    '%s keeps a required, non-nullable payee and has no kind (R-W39)',
+    (name) => {
+      const found = schema(name);
+      expect(found.properties?.payee?.type).toBe('string');
+      expect(found.required).toContain('payee');
+      expect(found.properties).not.toHaveProperty('kind');
+    },
+  );
+
+  it.each(['CreateBalanceAdjustmentRequest', 'EditBalanceAdjustmentRequest'])(
+    '%s takes no payee, note or kind and no member beyond its schema (R-W39)',
+    (name) => {
+      const found = schema(name);
+      for (const member of ['payee', 'note', 'kind']) {
+        expect(found.properties, member).not.toHaveProperty(member);
+      }
+      expect(found.additionalProperties).toBe(false);
+    },
+  );
+
+  it.each([
+    ['/api/ledger/accounts/{accountId}/balance-adjustments', 'post', ['201', '400', '403', '404', '409']],
+    ['/api/ledger/transactions/{transactionId}/balance-adjustment', 'put', ['200', '400', '403', '404', '409']],
+  ] as const)('%s %s answers the statuses the client handles (R-W39)', (path, verb, statuses) => {
+    const operation = document.paths[path]?.[verb];
+    expect(operation, `${verb} ${path} exists`).toBeDefined();
+    for (const status of statuses) {
+      expect(Object.keys(operation?.responses ?? {}), `${verb} ${path}`).toContain(status);
+    }
   });
 
   it('names every code the client branches on', () => {

@@ -2,7 +2,7 @@
 // amount to minor units. Amounts go through ../money only; the amount is unsigned and the direction
 // gives the sign (Q8). The server's answer is final: nothing here knows a date range or a balance.
 
-import type { Direction, TransactionInput } from '../api/ledger';
+import type { AdjustmentEditInput, Direction, TransactionInput } from '../api/ledger';
 import { exponentOf } from '../money/currencies';
 import { parseMajorToMinor } from '../money/minor-units';
 import { isValidCalendarDate } from '../shared/calendar-date';
@@ -98,6 +98,49 @@ export function validateDate(date: string): string | null {
     return FIELD_DATE_EMPTY;
   }
   return isValidCalendarDate(trimmed) ? null : FIELD_DATE_FORMAT;
+}
+
+export type AdjustmentEditValidation =
+  | { readonly ok: true; readonly input: AdjustmentEditInput }
+  | { readonly ok: false; readonly errors: FieldErrors; readonly first: FieldName };
+
+/**
+ * The edit of a balance adjustment (#394 A17): the rules of validateTransaction for the date, the
+ * direction and the amount, and nothing for a payee or a note, which an adjustment does not have.
+ */
+export function validateAdjustmentEdit(values: TransactionValues, target: ValidationTarget): AdjustmentEditValidation {
+  const errors: { -readonly [K in FieldName]?: string } = {};
+
+  const dateError = validateDate(values.date);
+  if (dateError !== null) {
+    errors.date = dateError;
+  }
+  if (values.direction === '') {
+    errors.direction = FIELD_DIRECTION_MISSING;
+  }
+  const amountError = validateAmount(values.amount, target.currency);
+  if (amountError !== null) {
+    errors.amount = amountError;
+  }
+
+  const first = FIELD_ORDER.find((field) => errors[field] !== undefined);
+  const exponent = exponentOf(target.currency);
+  if (first !== undefined || values.direction === '' || exponent === null) {
+    return { ok: false, errors, first: first ?? 'amount' };
+  }
+  const parsed = parseMajorToMinor(values.amount.trim(), exponent);
+  if (!parsed.ok) {
+    return { ok: false, errors: { ...errors, amount: FIELD_AMOUNT_NOT_A_NUMBER }, first: 'amount' };
+  }
+  return {
+    ok: true,
+    input: {
+      accountId: target.accountId,
+      date: values.date.trim(),
+      direction: values.direction,
+      amount: { minor: parsed.minor, currency: target.currency },
+    },
+  };
 }
 
 /**

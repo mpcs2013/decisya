@@ -7,10 +7,15 @@ import {
   extendFailureView,
   listFailureView,
   loadFailureView,
+  setBalanceFailureView,
   undoFailureView,
+  type SetBalancePlace,
 } from './alert-view';
 import * as messages from './messages';
 import {
+  ACCOUNT_GONE,
+  BALANCE_ADJUSTMENT_LABEL,
+  BALANCE_CHANGED,
   BALANCE_OUT_OF_RANGE,
   CHANGED,
   CURRENCY_MISMATCH,
@@ -18,15 +23,28 @@ import {
   DELETION_GONE,
   GONE,
   INVALID,
+  KIND_CHANGED,
+  LEGEND_METHOD,
   LIMIT_SENTENCE,
   LOAD_FAILED,
   LOAD_FORBIDDEN,
+  METHOD_ADJUSTMENT_LABEL,
+  METHOD_OPENING_LABEL,
   NOT_CONFIRMED,
+  OPENING_HAS_TRANSACTIONS_REASON,
+  OPENING_HAS_TRANSACTIONS_REFUSED,
+  OPENING_OWNER_ONLY_REASON,
+  SAME_BALANCE,
   TOO_LATE,
   UNCHANGED,
+  UNDO_PENDING_NOTE,
   WRITE_FAILED,
   WRITE_FORBIDDEN,
+  adjustmentTooLarge,
+  balanceSetMessage,
+  openingDateTooFar,
   plainText,
+  previewMessage,
 } from './messages';
 import { SESSION_ENDED, TOO_MANY_REQUESTS } from '../shared/messages';
 import type { UndoLabel } from './undo-model';
@@ -80,6 +98,7 @@ describe('the edit dialog', () => {
     [{ kind: 'balance-out-of-range' }, BALANCE_OUT_OF_RANGE, false],
     [{ kind: 'changed' }, CHANGED, false],
     [{ kind: 'unchanged' }, UNCHANGED, false],
+    [{ kind: 'kind-mismatch' }, KIND_CHANGED, false],
     [{ kind: 'not-found' }, GONE, false],
     [{ kind: 'forbidden' }, WRITE_FORBIDDEN, false],
     [{ kind: 'failed' }, WRITE_FAILED, false],
@@ -88,6 +107,88 @@ describe('the edit dialog', () => {
 
   it.each(rows)('maps %j to its text', (result, text, signIn) => {
     expect(editFailureView(result)).toEqual({ text, signIn });
+  });
+
+  it('says that the transaction changed and the list was reloaded for a kind that does not match (G1 Story 6)', () => {
+    expect(KIND_CHANGED).toBe('This transaction changed. The list has been reloaded.');
+  });
+});
+
+// R-W38 (#394): every row of G1 Story 6 and the status of a success map to their fixed text.
+describe('the set-balance dialog', () => {
+  type Failure = Parameters<typeof setBalanceFailureView>[0];
+  const rows: [Failure, 'adjustment' | 'opening', SetBalancePlace, string, boolean][] = [
+    [{ kind: 'invalid' }, 'adjustment', 'dialog', INVALID, false],
+    [{ kind: 'invalid' }, 'opening', 'dialog', INVALID, false],
+    [{ kind: 'currency-mismatch' }, 'adjustment', 'balance', CURRENCY_MISMATCH, false],
+    [{ kind: 'balance-changed' }, 'adjustment', 'dialog', BALANCE_CHANGED, false],
+    [{ kind: 'balance-unchanged' }, 'adjustment', 'balance', SAME_BALANCE, false],
+    [{ kind: 'adjustment-out-of-range' }, 'adjustment', 'balance', adjustmentTooLarge(true), false],
+    [{ kind: 'balance-out-of-range' }, 'adjustment', 'balance', BALANCE_OUT_OF_RANGE, false],
+    [{ kind: 'has-transactions' }, 'opening', 'dialog', OPENING_HAS_TRANSACTIONS_REFUSED, false],
+    [{ kind: 'unchanged' }, 'opening', 'balance', UNCHANGED, false],
+    [{ kind: 'date-too-far', maxDaysAhead: 45 }, 'opening', 'date', openingDateTooFar(45), false],
+    [{ kind: 'date-too-far', maxDaysAhead: null }, 'opening', 'date', openingDateTooFar(null), false],
+    [{ kind: 'forbidden' }, 'opening', 'dialog', OPENING_OWNER_ONLY_REASON, false],
+    [{ kind: 'forbidden' }, 'adjustment', 'dialog', WRITE_FORBIDDEN, false],
+    [{ kind: 'not-found' }, 'adjustment', 'dialog', ACCOUNT_GONE, false],
+    [{ kind: 'not-found' }, 'opening', 'dialog', ACCOUNT_GONE, false],
+    [{ kind: 'failed' }, 'adjustment', 'dialog', WRITE_FAILED, false],
+    [{ kind: 'failed' }, 'opening', 'dialog', WRITE_FAILED, false],
+    [{ kind: 'rate-limited' }, 'adjustment', 'dialog', TOO_MANY_REQUESTS, false],
+    [{ kind: 'rate-limited' }, 'opening', 'dialog', TOO_MANY_REQUESTS, false],
+    [{ kind: 'session-ended' }, 'adjustment', 'dialog', SESSION_ENDED, true],
+  ];
+
+  it.each(rows)('maps %j of %s to %s: %s', (result, method, place, text, signIn) => {
+    expect(setBalanceFailureView(result, method, true)).toEqual({ place, text, signIn });
+  });
+
+  it('writes the words of G1 Story 6 exactly', () => {
+    expect(INVALID).toBe('Check the fields and try again.');
+    expect(CURRENCY_MISMATCH).toBe('This account uses a different currency. Reload the page and try again.');
+    expect(BALANCE_CHANGED).toBe(
+      'The balance changed while this dialog was open. Check the current balance and try again.',
+    );
+    expect(SAME_BALANCE).toBe('The new balance is the same as the current balance. Nothing was changed.');
+    expect(BALANCE_OUT_OF_RANGE).toBe('This would take the balance beyond the largest amount that can be kept.');
+    expect(OPENING_OWNER_ONLY_REASON).toBe('Only the owner can change an opening balance.');
+    expect(ACCOUNT_GONE).toBe('This account no longer exists.');
+    expect(TOO_MANY_REQUESTS).toBe('Too many requests. Wait a moment and try again.');
+    expect(WRITE_FAILED).toBe('Something went wrong. Try again.');
+    expect(UNCHANGED).toBe('Nothing was changed.');
+    expect(openingDateTooFar(45)).toBe('The opening date can be at most 45 days in the future.');
+  });
+
+  it('points to the other method in the too-large text only when it is on offer', () => {
+    const offered = setBalanceFailureView({ kind: 'adjustment-out-of-range' }, 'adjustment', true).text;
+    const withheld = setBalanceFailureView({ kind: 'adjustment-out-of-range' }, 'adjustment', false).text;
+    expect(withheld).toBe('The difference is too large for one adjustment.');
+    expect(offered.startsWith(withheld)).toBe(true);
+    expect(offered).toContain(METHOD_OPENING_LABEL);
+  });
+
+  it('says the balance was set with the amount of the answer, and the preview in the words of A10', () => {
+    expect(balanceSetMessage('1,200.00 EUR')).toBe('Balance set to 1,200.00 EUR.');
+    expect(previewMessage('income', '245.50 EUR', '1,200.00 EUR')).toBe(
+      'An income of 245.50 EUR will be added. The new balance will be 1,200.00 EUR.',
+    );
+    expect(previewMessage('spending', '454.50 EUR', '500.00 EUR')).toBe(
+      'A spending of 454.50 EUR will be added. The new balance will be 500.00 EUR.',
+    );
+  });
+
+  it('holds the words of the dialog, so the screen and the specs say the same thing', () => {
+    expect(METHOD_ADJUSTMENT_LABEL).toBe('Add an adjustment transaction');
+    expect(METHOD_OPENING_LABEL).toBe('Change the opening balance');
+    expect(LEGEND_METHOD).toBe('How to set the balance');
+    expect(UNDO_PENDING_NOTE).toBe('Undoing a pending deletion on this page will change the balance again.');
+    expect(OPENING_HAS_TRANSACTIONS_REASON).toBe(
+      'This account has transactions, so its opening balance cannot be changed here. Add an adjustment transaction instead.',
+    );
+    expect(messages.labelNewBalance('EUR')).toBe('New balance in EUR');
+    expect(BALANCE_ADJUSTMENT_LABEL).toBe('Balance adjustment');
+    expect(messages.HEADING_EDIT_ADJUSTMENT).toBe('Edit balance adjustment');
   });
 });
 
@@ -146,12 +247,21 @@ describe('the texts', () => {
     of: 2,
   };
 
+  // A balance adjustment has no payee: its label parts say the fixed words (#394 A16).
+  const adjustment: UndoLabel = { kind: 'payee', payee: null };
+  const adjustmentDetails: UndoLabel = {
+    kind: 'details',
+    payee: null,
+    date: '2026-12-13',
+    amountText: '+245.50 EUR',
+  };
+
   const constants: [string, string][] = Object.entries(messages).flatMap(([key, value]) =>
     typeof value === 'string' ? [[key, value] as [string, string]] : [],
   );
 
   const built: string[] = [
-    ...[payee, details, ordinal].flatMap((label) => [
+    ...[payee, details, ordinal, adjustment, adjustmentDetails].flatMap((label) => [
       plainText(messages.deletedAnnouncement(label, '1 minute')),
       plainText(messages.warningAnnouncement(label, true)),
       plainText(messages.warningAnnouncement(label, false)),
@@ -172,6 +282,18 @@ describe('the texts', () => {
     messages.moveSentence('JPY', '45.50', 'EUR'),
     messages.moveSentence('JPY', '', 'EUR'),
     messages.labelAmount('EUR'),
+    // #394: the builders of the set-balance dialog.
+    messages.labelNewBalance('EUR'),
+    messages.methodOpeningEffect(true),
+    messages.methodOpeningEffect(false),
+    messages.adjustmentTooLarge(true),
+    messages.adjustmentTooLarge(false),
+    messages.previewMessage('income', '245.50 EUR', '1,200.00 EUR'),
+    messages.previewMessage('spending', '454.50 EUR', '500.00 EUR'),
+    messages.balanceSetMessage('1,200.00 EUR'),
+    messages.openingDateTooFar(45),
+    messages.openingDateTooFar(null),
+    plainText(messages.addedMessage(null, '2026-12-13', '+245.50 EUR')),
   ];
 
   it('reads a non-vacuous set of constants and builders', () => {
@@ -235,6 +357,37 @@ describe('the texts', () => {
   it('keeps the payee a member part, so the screen wraps it in bdi', () => {
     const parts = messages.restoredAnnouncement(payee);
     expect(parts.some((part) => typeof part !== 'string' && part.member === 'Albert Heijn')).toBe(true);
+  });
+
+  it('says "Balance adjustment" as plain text in every announcement and status of an adjustment (NFR-394-e)', () => {
+    const texts = [
+      plainText(messages.deletedAnnouncement(adjustment, '1 minute')),
+      plainText(messages.warningAnnouncement(adjustment, true)),
+      plainText(messages.extendedAnnouncement(adjustment, '1 minute 25 seconds', 9)),
+      plainText(messages.limitAnnouncement(adjustment)),
+      plainText(messages.expiredAnnouncement(adjustment)),
+      plainText(messages.tooLateAnnouncement(adjustment)),
+      plainText(messages.goneAnnouncement(adjustment)),
+      plainText(messages.restoredAnnouncement(adjustment)),
+      plainText(messages.restoredAnnouncement(adjustmentDetails)),
+      plainText(messages.addedMessage(null, '2026-12-13', '+245.50 EUR')),
+    ];
+    for (const text of texts) {
+      expect(text).toContain('Balance adjustment');
+    }
+    expect(plainText(messages.deletedAnnouncement(adjustment, '1 minute'))).toBe(
+      'Transaction deleted: Balance adjustment. You can undo it for 1 minute.',
+    );
+    expect(plainText(messages.restoredAnnouncement(adjustmentDetails))).toBe(
+      'Transaction restored: Balance adjustment, 2026-12-13, +245.50 EUR.',
+    );
+    // The fixed words are a plain string part, never a member part (they are not a member's own text).
+    for (const part of messages.restoredAnnouncement(adjustment)) {
+      expect(typeof part).toBe('string');
+    }
+    expect(plainText(messages.addedMessage(null, '2026-12-13', '+245.50 EUR'))).toBe(
+      'Transaction added: Balance adjustment, 2026-12-13, +245.50 EUR.',
+    );
   });
 
   it('keeps the thirty-second text in step with the lead time', () => {
