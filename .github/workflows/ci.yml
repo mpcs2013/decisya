@@ -197,7 +197,7 @@ jobs:
               dotnet test --project "$project" --no-build --filter-trait "Category=Integration" --report-xunit-trx
           done
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         if: steps.detect.outputs.spa == 'true'
         with: { node-version-file: .node-version }
       # Reads files only, before any install runs (#26 M1): a Web-only PR does not start the .NET lane,
@@ -499,7 +499,7 @@ jobs:
         env:
           NuGetPackageSourceCredentials_ostium: "Username=${{ github.actor }};Password=${{ github.token }}"
         run: dotnet restore src/Decisya.AppHost/Decisya.AppHost.csproj --locked-mode
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         if: needs.changes.outputs.fullstack == 'true'
         with: { node-version-file: .node-version }
       - name: Aspire CLI (exact SDK version, from the csproj)
@@ -527,7 +527,7 @@ jobs:
         run: python3 .github/scripts/fullstack.py e2e
       - name: Upload E2E failure results (scanned and staged by the harness)
         if: needs.changes.outputs.fullstack == 'true' && failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: e2e-results
           path: ${{ runner.temp }}/upload/e2e/
@@ -557,7 +557,7 @@ jobs:
         env:
           NuGetPackageSourceCredentials_ostium: "Username=${{ github.actor }};Password=${{ github.token }}"
         run: dotnet restore src/Decisya.AppHost/Decisya.AppHost.csproj --locked-mode
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         if: needs.changes.outputs.fullstack == 'true'
         with: { node-version-file: .node-version }
       - name: Aspire CLI (exact SDK version, from the csproj)
@@ -580,7 +580,7 @@ jobs:
         run: python3 .github/scripts/fullstack.py zap
       - name: Upload ZAP report (scanned and staged by the harness)
         if: needs.changes.outputs.fullstack == 'true' && always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: zap-report
           path: ${{ runner.temp }}/upload/zap/
