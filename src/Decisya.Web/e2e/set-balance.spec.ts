@@ -1079,14 +1079,21 @@ test.describe('Story 7: keyboard, text and reflow', () => {
     await expect(methodAdjustment(page)).toBeFocused();
     await page.keyboard.press('Space');
     await expect(methodAdjustment(page)).toBeChecked();
-    // Focus stays inside the dialog however often Tab is pressed.
+    // The dialog is a native showModal() dialog: the page behind it is inert, so there is no focus
+    // trap of our own (#417 architecture note, line 406). After the last control Tab may leave to the
+    // browser's own UI, and document.activeElement is then the body. What must hold is that focus
+    // is never on an element of the page behind: it is in the dialog or on the body.
+    const focusIsInDialogOrBody = (): Promise<boolean> =>
+      dialog.evaluate(
+        (element) => element.contains(document.activeElement) || document.activeElement === document.body,
+      );
     for (let step = 0; step < 8; step += 1) {
       await page.keyboard.press('Tab');
-      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+      expect(await focusIsInDialogOrBody()).toBe(true);
     }
     for (let step = 0; step < 8; step += 1) {
       await page.keyboard.press('Shift+Tab');
-      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+      expect(await focusIsInDialogOrBody()).toBe(true);
     }
     await newBalanceField(page).focus();
     await page.keyboard.press('Enter');
