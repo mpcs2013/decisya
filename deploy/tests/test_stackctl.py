@@ -754,13 +754,15 @@ class FileContentTests(unittest.TestCase):
         for image in ("api", "bff", "migrator"):
             self.assertEqual(by_image[image]["expires"], "2026-12-20")
             self.assertEqual(by_image[image]["issue"], "#325")
-        caps = {"#347": "2026-12-18"}
+        caps = {"#373": "2027-01-08"}
+        pinned = {"postgres": set(), "redis": set()}
         for entry in data["exceptions"]:
             self.assertFalse(entry["image"] == "postgres" and entry["issue"] == "#265",
                              "#325 F-2: the new postgres pin clears zlib, so no postgres entry carries #265")
             if entry["image"] in ("postgres", "redis"):
-                self.assertIn(entry["issue"], caps, "every postgres and redis entry belongs to #347")
+                self.assertIn(entry["issue"], caps, "every postgres and redis entry belongs to #373")
                 self.assertLessEqual(entry["expires"], caps[entry["issue"]])
+                pinned[entry["image"]].add((entry["id"], entry["package"]))
                 span = (datetime.date.fromisoformat(entry["expires"]) - datetime.date.fromisoformat(entry["added"])).days
                 self.assertLessEqual(span, 30, "ADR-0015 item 3 allows at most 30 days")
                 self.assertNotIn("dev-only", entry["justification"], "the justification must describe the deployed context")
@@ -771,6 +773,9 @@ class FileContentTests(unittest.TestCase):
                 self.assertEqual(entry["issue"], "#349", "every keycloak entry belongs to #349 (G3 M-2, route R)")
                 self.assertLessEqual(entry["expires"], "2026-12-23")
                 self.assertNotIn("dev-only", entry["justification"], "the justification must describe the deployed context")
+        self.assertEqual(pinned["postgres"], set(), "#373 D-8 (a): no postgres entry")
+        self.assertEqual(pinned["redis"], {("CVE-2026-140044", p) for p in ("busybox", "busybox-binsh", "ssl_client")},
+                         "#373 S-5: redis carries exactly the three busybox entries")
         import datetime
         for entry in data["exceptions"]:
             if entry["image"] in ("api", "bff", "caddy", "keycloak"):

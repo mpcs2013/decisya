@@ -12,7 +12,7 @@ internal static class ContainerImages
 {
     public const string PostgresRegistry = "docker.io";
     public const string PostgresImage = "library/postgres";
-    public const string PostgresTag = "18-alpine"; // ADR-0007: major/image change = ADR change
+    public const string PostgresTag = "18-alpine3.24"; // ADR-0007 (amended 2026-12): major/image change = ADR change
     // Issue #265: tag 18-alpine, rebuilt upstream; the multi-arch index digest was pushed
     // 2026-11-06 01:09:38 UTC (Docker Hub tag_last_pushed). It was read two ways on 2026-11-09, both
     // equal: the Docker Hub tags API ("digest") and the registry Docker-Content-Digest. Provenance
@@ -47,7 +47,17 @@ internal static class ContainerImages
     // follow-up's target: S-3 bumps to the first rebuild that carries OpenSSL 3.5.9-r1 (none exists
     // yet). No postgres OpenSSL exception (A4).
     // Earlier pin (#265): 123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395.
-    public const string PostgresSha256 = "b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015";
+    // Issue #373 (Marco's route decision 2026-12-12, D-5; fallback D-8 (a)): tag 18-alpine3.24, index
+    // digest sha256:ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a, pushed 2026-12-10
+    // 19:08 UTC (cooldown ended 2026-12-17 19:08 UTC), so no waiver. Provenance (N-2, manifest table of
+    // 2026-12-12): docker-library/postgres, context 18/alpine3.24; PostgreSQL 18.7 on Alpine 3.24.4. It
+    // clears the OpenSSL and libxml2 rows of the #325 pin b6972e11... (the #347 entries are removed).
+    // Tag state at the commit (2026-12-18): the tag 18-alpine3.24 already resolves to 35e90594..., pushed
+    // 2026-12-16 10:08 UTC, not to this pin. The pin is the digest reviewed under D-8 (a), so no
+    // exception covers its three busybox CVE-2026-140044 rows (busybox, busybox-binsh, ssl_client); they
+    // stay blocking until a follow-up pins the new head after its cooldown (2026-12-23 10:08 UTC).
+    // Earlier pin (#325): b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015.
+    public const string PostgresSha256 = "ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a";
 
     public const string KeycloakRegistry = "quay.io";
     public const string KeycloakImage = "keycloak/keycloak";
@@ -84,7 +94,7 @@ internal static class ContainerImages
     public const string RedisRegistry = "docker.io";
     public const string RedisImage = "library/redis";
     // ADR-0007: major 8 only (Valkey is the drop-in for any future protocol fork).
-    public const string RedisTag = "8.10.3-alpine";
+    public const string RedisTag = "8.10.5-alpine";
     // The multi-arch index digest, confirmed two ways (issue #18 G4 evidence):
     // 1) GET https://hub.docker.com/v2/repositories/library/redis/tags/8.10.3-alpine
     //    -> top-level "digest"
@@ -110,7 +120,15 @@ internal static class ContainerImages
     // (CVE-2026-95691, -95692, -88823, -107496 on libssl3 and libcrypto3, #325 exceptions R-1 to
     // 2026-12-02). It also carries five newer OpenSSL ids (CVE-2026-107493, -107494, -121482,
     // -124709, -84786) on both packages (10 rows), not excepted, owned by issue #347. Earlier pin (#265): 9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b.
-    public const string RedisSha256 = "7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3";
+    // Issue #373 (Marco's route decision 2026-12-12, D-6): 8.10.5-alpine, index digest
+    // sha256:2a58d42216369bf49c5054fd0c6dd01586c1805f84af3ec93a3bcb88f8d119cd, pushed 2026-12-11 03:05
+    // UTC (cooldown ended 2026-12-18 03:05 UTC), so no waiver. Provenance (N-2, manifest table of
+    // 2026-12-12): Redis 8.10.5 on Alpine 3.23.8, a patch bump inside 8.10. Tag state at the commit:
+    // the tag resolves to this pin (2026-12-18 18:06 UTC read). It clears the zlib and OpenSSL rows of
+    // the #325 pin 7958cfbb... (the #347 entries are removed); the busybox CVE-2026-140044 rows remain
+    // (busybox, busybox-binsh, ssl_client), covered by three #373 item-3 exceptions to 2027-01-08.
+    // Earlier pin (#325): 7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3.
+    public const string RedisSha256 = "2a58d42216369bf49c5054fd0c6dd01586c1805f84af3ec93a3bcb88f8d119cd";
 
     // Issue #120 (ADR-0018, D2): the deployable stack's edge, Caddy with `tls internal`. Not run by
     // the dev AppHost; the publish-mode model (Deploy/ComposeStack.cs) writes this exact reference
