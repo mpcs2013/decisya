@@ -225,11 +225,13 @@ public class ContainerImageParityTests
     }
 
     [Fact]
-    public void The_Postgres_constants_are_unchanged_from_the_existing_sandbox_line()
+    public void The_Postgres_constants_use_the_library_image_and_an_18_alpine_or_18_alpine3_n_tag()
     {
         ContainerImages.PostgresRegistry.Should().Be("docker.io");
         ContainerImages.PostgresImage.Should().Be("library/postgres");
-        ContainerImages.PostgresTag.Should().Be("18-alpine");
+        ContainerImages.PostgresTag.Should().MatchRegex(
+            @"^18-alpine(3\.\d+)?$",
+            "the ADR-0007 amendment of 2026-12-12 allows the tags 18-alpine and 18-alpine3.<n>");
     }
 
     /// <summary>
