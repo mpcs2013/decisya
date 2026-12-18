@@ -53,9 +53,13 @@ internal static class ContainerImages
     // 2026-12-12): docker-library/postgres, context 18/alpine3.24; PostgreSQL 18.7 on Alpine 3.24.4. It
     // clears the OpenSSL and libxml2 rows of the #325 pin b6972e11... (the #347 entries are removed).
     // Tag state at the commit (2026-12-18): the tag 18-alpine3.24 already resolves to 35e90594..., pushed
-    // 2026-12-16 10:08 UTC, not to this pin. The pin is the digest reviewed under D-8 (a), so no
-    // exception covers its three busybox CVE-2026-140044 rows (busybox, busybox-binsh, ssl_client); they
-    // stay blocking until a follow-up pins the new head after its cooldown (2026-12-23 10:08 UTC).
+    // 2026-12-16 10:08 UTC, not to this pin. The pin is the digest reviewed under D-8 (a). Commit-day
+    // scan (2026-12-18, Grype v0.120.0): 18 High rows, NO exception (no new exceptions, Marco 2026-12-18):
+    // busybox 1.37.0-r31 CVE-2026-140044, CVE-2026-124747, CVE-2026-38753, -38754, -38755 on busybox,
+    // busybox-binsh and ssl_client (fixed in r32 to r35), and krb5-libs 1.22.3-r0 CVE-2026-137717,
+    // -144713, -144714 (fixed in 1.22.4-r0). The new head 35e90594... (cooldown ends 2026-12-23 10:08
+    // UTC) has no krb5 row but still busybox r31, so pinning it clears only the krb5 rows; the busybox
+    // rows need an official rebuild with busybox 1.37.0-r35 or later. A follow-up issue owns all of them.
     // Earlier pin (#325): b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015.
     public const string PostgresSha256 = "ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a";
 
@@ -125,8 +129,11 @@ internal static class ContainerImages
     // UTC (cooldown ended 2026-12-18 03:05 UTC), so no waiver. Provenance (N-2, manifest table of
     // 2026-12-12): Redis 8.10.5 on Alpine 3.23.8, a patch bump inside 8.10. Tag state at the commit:
     // the tag resolves to this pin (2026-12-18 18:06 UTC read). It clears the zlib and OpenSSL rows of
-    // the #325 pin 7958cfbb... (the #347 entries are removed); the busybox CVE-2026-140044 rows remain
-    // (busybox, busybox-binsh, ssl_client), covered by three #373 item-3 exceptions to 2027-01-08.
+    // the #325 pin 7958cfbb... (the #347 entries are removed). Commit-day scan (2026-12-18, Grype
+    // v0.120.0): 15 High rows on busybox 1.37.0-r30 (busybox, busybox-binsh, ssl_client). CVE-2026-140044
+    // x 3 is covered by three #373 item-3 exceptions to 2027-01-08. CVE-2026-124747, -38753, -38754,
+    // -38755 x 3 are blocking with NO exception (no new exceptions, Marco 2026-12-18); a follow-up issue
+    // must pin a redis image with busybox r34 or later (fixes r32 to r34) to clear them.
     // Earlier pin (#325): 7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3.
     public const string RedisSha256 = "2a58d42216369bf49c5054fd0c6dd01586c1805f84af3ec93a3bcb88f8d119cd";
 
