@@ -21,6 +21,18 @@ public static class IdentitySubjectValueLogged
     public static void Run(ILogger logger, IdentitySubject subject) => logger.LogInformation("Seen {Subject}", subject.Value);
 }
 
+/// <summary>An audit-record look-alike whose actor is a raw <c>Guid</c> named <c>ActorPersonId</c> (#402, R-P21 I-1b step).</summary>
+public sealed class ActorHolder
+{
+    public Guid ActorPersonId { get; init; }
+}
+
+/// <summary>Logs a <c>Guid</c> member named <c>ActorPersonId</c> (#402): reported by member name as a user identifier.</summary>
+public static class ActorPersonIdGuidLogged
+{
+    public static void Run(ILogger logger, ActorHolder holder) => logger.LogInformation("Actor {Who}", holder.ActorPersonId);
+}
+
 /// <summary>Logs <c>PersonId.Value</c>.</summary>
 public static class PersonIdValueLogged
 {

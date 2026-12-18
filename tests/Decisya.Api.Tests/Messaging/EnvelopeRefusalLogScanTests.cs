@@ -27,6 +27,7 @@ public class EnvelopeRefusalLogScanTests
     private const string RawTenantCanary = "raw-tenant-canary-4417";
     private const string CallerCanary = "caller-canary-8821";
     private const string ValidTenant = "018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70";
+    private const string ValidCaller = "5b2f8c1e-9a4d-4e7b-8c3a-6d1f0e2b9a47"; // a canonical person id (#402): the only caller id accepted
 
     [Fact]
     public async Task No_log_record_across_refused_and_valid_messages_carries_the_payload_a_raw_tenant_value_or_the_caller_id()
@@ -44,6 +45,7 @@ public class EnvelopeRefusalLogScanTests
             ("*DEFAULT*", CallerCanary),
             (ValidTenant, null),
             (ValidTenant, " "),
+            (ValidTenant, CallerCanary), // not a canonical person id: refused as no-caller, and the value is never logged
         ];
 
         foreach (var (tenant, caller) in refusals)
@@ -73,7 +75,7 @@ public class EnvelopeRefusalLogScanTests
         {
             var context = scope.ServiceProvider.GetRequiredService<IMessageContext>();
             var options = new DeliveryOptions { TenantId = ValidTenant };
-            options.Headers[EnvelopeFacts.CallerIdHeader] = CallerCanary;
+            options.Headers[EnvelopeFacts.CallerIdHeader] = ValidCaller;
 
             await context.InvokeAsync(new ProbeMessage(PayloadCanary + "-valid"), options, TestContext.Current.CancellationToken);
         }
@@ -81,7 +83,7 @@ public class EnvelopeRefusalLogScanTests
         host.Recorder.Observed.Any(o => o.Label == PayloadCanary + "-valid").Should().BeTrue("the valid message is handled");
 
         var all = host.Logs.Records.ToList();
-        AssertNone(all, PayloadCanary, CallerCanary);
+        AssertNone(all, PayloadCanary, CallerCanary, ValidCaller);
         all.Count(r => r.EventName == "EnvelopeRefused").Should().Be(refusals.Length, "the valid message adds no refusal event");
 
         // Every other category is at Debug in this host, but Wolverine's and JasperFx's stay at the Warning floor.

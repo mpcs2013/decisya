@@ -115,7 +115,7 @@ internal sealed class EnvelopeTenantStamp(IMessageBus inner, RequestCaller calle
 
         options ??= new DeliveryOptions();
         options.TenantId = resolution.TenantId.ToString();
-        options.Headers[EnvelopeFacts.CallerIdHeader] = caller.UserId;
+        options.Headers[EnvelopeFacts.CallerIdHeader] = caller.PersonId.ToCanonicalString();
         return options;
     }
 }

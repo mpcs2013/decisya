@@ -3,7 +3,6 @@ using System.CodeDom.Compiler;
 using System.Diagnostics;
 using System.Security.Claims;
 using System.Text;
-using Decisya.SharedKernel.Tenancy;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -18,10 +17,13 @@ namespace Decisya.ArchitectureTests.Fixtures.TenancyViolations.PersonalDataLogs;
 
 // ---- R1: one per category, F1 (the caller), F2 to F8, F9 ([LoggerMessage]), F10 (interpolated), F11 (#15) ----
 
-/// <summary>F1: <c>ICurrentCaller.UserId</c> under <c>{Who}</c>.</summary>
+/// <summary>
+/// F1: the caller's identity-service user id (the shape of <c>CallerIdentity.UserId</c>, which is internal to the Api; since #402
+/// <c>ICurrentCaller</c> has no <c>UserId</c>) under <c>{Who}</c>.
+/// </summary>
 public static class UserIdOverCaller
 {
-    public static void Run(ILogger logger, ICurrentCaller caller) => logger.LogInformation("Seen {Who}", caller.UserId);
+    public static void Run(ILogger logger, Person caller) => logger.LogInformation("Seen {Who}", caller.UserId);
 }
 
 /// <summary>F2 to F8: one per category, each under the placeholder <c>{Value}</c>.</summary>

@@ -183,11 +183,90 @@ public class IdentityOpsBoundaryTests
     {
         using var module = Read(Module);
         using var red = SyntheticAssembly.Referencing(
-            Module, "Decisya.Modules.IdentityOps.Application.ReadsCaller", typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.UserId))!.GetMethod!);
+            Module, "Decisya.Modules.IdentityOps.Application.ReadsCaller", typeof(ICurrentCaller).GetProperty(nameof(ICurrentCaller.PersonId))!.GetMethod!);
 
         ModuleCallerViolations([module]).Should().BeEmpty();
         ModuleCallerViolations([red]).Should().ContainSingle().Which.Should().Contain("ReadsCaller");
     }
+
+    // ---- #402 (N-3): R-P08 (d) asserted in full, as a signature scan (the #401 watch item) ----
+
+    private const string TenantInterface = "Decisya.SharedKernel.Tenancy.ICurrentTenant";
+
+    private static readonly string[] AllowedTenantImplementers = ["ResolverScope", "DesignTimeCurrentTenant"];
+
+    /// <summary>
+    /// (1) only <c>ResolverScope</c> and the design-time stand-in implement <c>ICurrentTenant</c>; (2) the only constructor with an
+    /// <c>ICurrentTenant</c> parameter is <c>IdentityOpsDbContext</c>'s; (3) no field or property of any type is of that type.
+    /// </summary>
+    private static List<string> TenantViolations(IEnumerable<TypeDefinition> types) =>
+    [
+        .. types.SelectMany(type => type.GetNestedTypesAndSelf()).SelectMany(type =>
+        {
+            var found = new List<string>();
+            if (type.Interfaces.Any(i => i.InterfaceType.FullName == TenantInterface) && !AllowedTenantImplementers.Contains(type.Name))
+            {
+                found.Add($"{type.FullName} implements ICurrentTenant");
+            }
+
+            if (type.Name != "IdentityOpsDbContext"
+                && type.Methods.Any(m => m.IsConstructor && m.Parameters.Any(p => p.ParameterType.FullName == TenantInterface)))
+            {
+                found.Add($"{type.FullName} takes ICurrentTenant in a constructor");
+            }
+
+            if (type.Fields.Any(f => f.FieldType.FullName == TenantInterface) || type.Properties.Any(p => p.PropertyType.FullName == TenantInterface))
+            {
+                found.Add($"{type.FullName} holds an ICurrentTenant member");
+            }
+
+            return found;
+        }).Distinct(StringComparer.Ordinal),
+    ];
+
+    [Fact]
+    public void No_IdentityOps_type_takes_holds_or_implements_the_ambient_ICurrentTenant_outside_the_two_pinned_places()
+    {
+        using var module = Read(Module);
+
+        TenantViolations(module.MainModule.Types).Should().BeEmpty();
+        module.MainModule.GetTypes().Should().Contain(t => t.Name == "IdentityOpsDbContext" && t.Methods.Any(m => m.IsConstructor
+            && m.Parameters.Any(p => p.ParameterType.FullName == TenantInterface)), "the one allowed constructor exists, so the scan is not vacuous");
+        module.MainModule.GetTypes().Should().Contain(t => t.Name == "ResolverScope");
+    }
+
+    [Theory]
+    [InlineData(typeof(TenantCtorFixture), "takes ICurrentTenant in a constructor")]
+    [InlineData(typeof(TenantFieldFixture), "holds an ICurrentTenant member")]
+    [InlineData(typeof(TenantImplementerFixture), "implements ICurrentTenant")]
+    public void Red_a_type_that_takes_holds_or_implements_ICurrentTenant_is_reported(Type fixture, string expected)
+    {
+        using var assembly = AssemblyDefinition.ReadAssembly(fixture.Assembly.Location);
+        var definition = assembly.MainModule.GetType(fixture.FullName!);
+
+        TenantViolations([definition]).Should().Contain(v => v.Contains(fixture.Name, StringComparison.Ordinal) && v.EndsWith(expected, StringComparison.Ordinal));
+    }
+}
+
+internal sealed class TenantCtorFixture(ICurrentTenant tenant)
+{
+    public bool Has => tenant is not null;
+}
+
+internal sealed class TenantFieldFixture
+{
+    public ICurrentTenant? Tenant { get; set; }
+
+#pragma warning disable CS0649
+    private ICurrentTenant? _tenant;
+#pragma warning restore CS0649
+
+    public bool Has => _tenant is not null;
+}
+
+internal sealed class TenantImplementerFixture : ICurrentTenant
+{
+    public TenantResolution Resolution => TenantResolution.NoTenant;
 }
 
 internal static class TypeDefinitionExtensions

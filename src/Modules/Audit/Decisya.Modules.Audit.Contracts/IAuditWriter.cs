@@ -21,7 +21,7 @@ public interface IAuditWriter
     /// <exception cref="ArgumentException">The entry is malformed: uninitialized tenant, undefined action, or a feature key that is missing, present when it must not be, or of the wrong shape.</exception>
     /// <exception cref="InvalidOperationException">
     /// <paramref name="transaction"/> has completed (no connection); the ambient caller has no
-    /// validated user id; or the ambient tenant resolution is <c>Invalid</c> or names a tenant
+    /// resolved person; or the ambient tenant resolution is <c>Invalid</c> or names a tenant
     /// other than the entry's. Messages are fixed and never contain entry values.
     /// </exception>
     Task AppendAsync(AuditEntry entry, DbTransaction transaction, CancellationToken cancellationToken = default);

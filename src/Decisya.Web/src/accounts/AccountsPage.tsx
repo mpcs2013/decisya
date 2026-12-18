@@ -32,7 +32,7 @@ import {
   MEMBER_STATEMENT,
   futureDateWarning,
 } from './messages';
-import { ProblemAlert } from './ProblemAlert';
+import { ProblemAlert } from '../shared/ProblemAlert';
 
 type ListView =
   | { readonly kind: 'loading' }

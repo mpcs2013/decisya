@@ -58,9 +58,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddAuditModule();
 builder.Services.AddEntitlementsModule(builder.Configuration.GetConnectionString("entitlements")!);
 builder.Services.AddLedgerOpeningDateOptions();
+builder.Services.AddLedgerUndoOptions();
 builder.Services.AddLedgerModule(
     builder.Configuration.GetConnectionString("ledger")!,
-    LedgerOpeningDateOptionsExtensions.MaxDaysAheadFrom);
+    LedgerOpeningDateOptionsExtensions.MaxDaysAheadFrom,
+    LedgerUndoOptionsExtensions.MaxExtensionsFrom);
 builder.Services.AddEntitlementPolicies();
 builder.Services.AddLedgerOpenApi();
 builder.Services.AddAdminModule();

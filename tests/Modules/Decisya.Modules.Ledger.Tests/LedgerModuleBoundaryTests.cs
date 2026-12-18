@@ -34,6 +34,54 @@ public class LedgerModuleBoundaryTests
         referenced.Should().BeEmpty();
     }
 
+    /// <summary>Issue #413, G2 R-413-8 (Q-3 C): no background job, no hosted service and no cross-tenant attribute anywhere in the module.</summary>
+    [Fact]
+    public void No_Ledger_type_is_a_hosted_service_a_background_service_or_carries_AllowCrossTenant()
+    {
+        var types = ModuleAssembly.GetTypes();
+        types.Should().NotBeEmpty();
+
+        types.Where(t => t.GetInterfaces().Any(i => i.Name == "IHostedService")).Select(t => t.FullName).Should().BeEmpty();
+
+        static IEnumerable<Type> Bases(Type type)
+        {
+            for (var current = type.BaseType; current is not null; current = current.BaseType)
+            {
+                yield return current;
+            }
+        }
+
+        types.Where(t => Bases(t).Any(b => b.Name == "BackgroundService")).Select(t => t.FullName).Should().BeEmpty();
+        types.Where(t => t.CustomAttributes.Any(a => a.AttributeType.Name.StartsWith("AllowCrossTenant", StringComparison.Ordinal)))
+            .Select(t => t.FullName).Should().BeEmpty();
+        types.SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(m => m.CustomAttributes.Any(a => a.AttributeType.Name.StartsWith("AllowCrossTenant", StringComparison.Ordinal)))
+            .Select(m => $"{m.DeclaringType?.FullName}.{m.Name}").Should().BeEmpty();
+    }
+
+    /// <summary>Issue #413, G2 R-413-13: no transaction request carries an identity, tenant, actor or category member; the amount is a <c>MoneyDto</c>.</summary>
+    [Fact]
+    public void The_transaction_requests_carry_no_identity_actor_or_category_member_and_their_amount_is_a_MoneyDto()
+    {
+        string[] forbidden =
+            ["id", "tenantid", "createdby", "lasteditedby", "creator", "editor", "personid", "userid", "email", "category",
+             "extensions", "maxextensions", "undountil", "amountminor", "currency"];
+
+        foreach (var request in new[]
+        {
+            typeof(Decisya.Modules.Ledger.Contracts.CreateTransactionRequest),
+            typeof(Decisya.Modules.Ledger.Contracts.EditTransactionRequest),
+        })
+        {
+            var names = request.GetProperties().Select(p => p.Name.ToLowerInvariant()).ToList();
+            names.Should().NotContain(forbidden, request.Name);
+
+            var amount = request.GetProperty("Amount");
+            amount.Should().NotBeNull(request.Name);
+            amount!.PropertyType.Should().Be<Decisya.Modules.Ledger.Contracts.MoneyDto>();
+        }
+    }
+
     [Fact]
     public void The_Ledger_module_never_reads_the_system_clock_directly()
     {

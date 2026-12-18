@@ -1,5 +1,6 @@
 using Decisya.Api.Authentication;
 using Decisya.Api.Messaging;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Wolverine;
 
@@ -132,6 +133,7 @@ public class EnvelopeStampInnerBusTests
 {
     private static readonly TenantId TenantA = TenantId.Parse("018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70");
     private static readonly TenantId TenantB = TenantId.Parse("018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f71");
+    private static readonly PersonId PersonA = PersonId.From(Guid.Parse("5b2f8c1e-9a4d-4e7b-8c3a-6d1f0e2b9a47"));
 
     [Fact]
     public async Task With_no_ambient_caller_the_inner_bus_receives_zero_calls_on_every_overload()
@@ -149,7 +151,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.NoTenant, "platform-admin-user", person: null, isPlatformAdmin: true);
+        caller.Set(TenantResolution.NoTenant, PersonId.New(), isPlatformAdmin: true);
         var stamp = new EnvelopeTenantStamp(inner, caller);
 
         await AssertEveryCallThrowsTheStampsExceptionAsync(stamp);
@@ -162,7 +164,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), PersonA, isPlatformAdmin: false);
         var stamp = new EnvelopeTenantStamp(inner, caller);
         var calls = BusCalls.All("inner", TestContext.Current.CancellationToken);
 
@@ -176,7 +178,7 @@ public class EnvelopeStampInnerBusTests
         foreach (var options in inner.ReceivedOptions)
         {
             options!.TenantId.Should().Be(TenantA.ToString());
-            options.Headers[EnvelopeFacts.CallerIdHeader].Should().Be("user-a");
+            options.Headers[EnvelopeFacts.CallerIdHeader].Should().Be(PersonA.ToCanonicalString());
         }
     }
 
@@ -185,14 +187,14 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), PersonA, isPlatformAdmin: false);
         var stamp = new EnvelopeTenantStamp(inner, caller);
         var foreign = new DeliveryOptions { TenantId = TenantB.ToString() }.WithHeader(EnvelopeFacts.CallerIdHeader, "forged");
 
         await stamp.InvokeAsync(new ProbeMessage("foreign"), foreign, TestContext.Current.CancellationToken);
 
         inner.ReceivedOptions.Should().ContainSingle().Which!.TenantId.Should().Be(TenantA.ToString());
-        inner.ReceivedOptions[0]!.Headers[EnvelopeFacts.CallerIdHeader].Should().Be("user-a");
+        inner.ReceivedOptions[0]!.Headers[EnvelopeFacts.CallerIdHeader].Should().Be(PersonA.ToCanonicalString());
     }
 
     [Fact]
@@ -200,7 +202,7 @@ public class EnvelopeStampInnerBusTests
     {
         var inner = new RecordingBus();
         var caller = new RequestCaller();
-        caller.Set(TenantResolution.For(TenantA), "user-a", person: null, isPlatformAdmin: false);
+        caller.Set(TenantResolution.For(TenantA), PersonA, isPlatformAdmin: false);
         var stamp = new EnvelopeTenantStamp(inner, caller);
         var token = TestContext.Current.CancellationToken;
 

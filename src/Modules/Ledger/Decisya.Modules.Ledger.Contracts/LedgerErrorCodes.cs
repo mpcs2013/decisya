@@ -44,4 +44,40 @@ public static class LedgerErrorCodes
 
     /// <summary>The account holds a transaction, so its opening balance cannot be corrected and it cannot be deleted here.</summary>
     public const string AccountHasTransactions = "ledger.account_has_transactions";
+
+    /// <summary>A transaction's direction is neither <c>income</c> nor <c>spending</c>.</summary>
+    public const string DirectionInvalid = "ledger.direction_invalid";
+
+    /// <summary>A transaction's date is not a calendar date <c>yyyy-MM-dd</c> from 1990-01-01 to the server's UTC date plus 365 days.</summary>
+    public const string TransactionDateInvalid = "ledger.transaction_date_invalid";
+
+    /// <summary>The payee is not 1 to 80 characters after trimming, or holds a control character or a lone surrogate.</summary>
+    public const string PayeeInvalid = "ledger.payee_invalid";
+
+    /// <summary>The note is longer than 500 characters after trimming, or holds a forbidden control character or a lone surrogate.</summary>
+    public const string NoteInvalid = "ledger.note_invalid";
+
+    /// <summary>A delete arrived without the exact <c>Decisya-Confirm: delete</c> header.</summary>
+    public const string ConfirmationRequired = "ledger.confirmation_required";
+
+    /// <summary>The transaction changed since the caller read it (another version, or it moved to another account).</summary>
+    public const string TransactionChanged = "ledger.transaction_changed";
+
+    /// <summary>An edit changed nothing.</summary>
+    public const string TransactionUnchanged = "ledger.transaction_unchanged";
+
+    /// <summary>The write would take an account's balance, or a balance on its register, outside the wire range.</summary>
+    public const string BalanceOutOfRange = "ledger.balance_out_of_range";
+
+    /// <summary>The undo window of a deleted transaction has ended.</summary>
+    public const string UndoExpired = "ledger.undo_expired";
+
+    /// <summary>The deleted transaction's undo window cannot be extended again.</summary>
+    public const string UndoExtensionLimit = "ledger.undo_extension_limit";
+
+    /// <summary>The register's cursor is not one this server issued.</summary>
+    public const string CursorInvalid = "ledger.cursor_invalid";
+
+    /// <summary>The register's page size is not 10, 50 or 100.</summary>
+    public const string PageSizeInvalid = "ledger.page_size_invalid";
 }

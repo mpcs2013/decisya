@@ -53,6 +53,7 @@ import {
 import { TOO_MANY_REQUESTS_MESSAGE } from '../src/api/bff';
 import type { WireAccount } from '../src/api/ledger';
 import {
+  chooseRenameTarget,
   choosePath,
   compareFacts,
   deletableNames,
@@ -61,6 +62,8 @@ import {
   foreignNames,
   pathReport,
   type JourneyFact,
+  type LimitVariant,
+  type ListedAccountControls,
 } from './accounts-journey';
 import { ACCOUNTS_STATES } from './audited-pages';
 import { expect, test } from './fixtures';
@@ -280,8 +283,45 @@ async function readDeviceState(page: Page, context: BrowserContext): Promise<Dev
   };
 }
 
+/**
+ * The at-limit path renames an account of Marco's space and must give the name back, also when a later
+ * step fails (#417 fix). Set right before the rename is sent, cleared once the name is restored. One
+ * journey runs at a time per worker, so a module-level record is safe.
+ */
+let pendingRestore: { readonly from: string; readonly to: string } | null = null;
+
+async function submitRename(page: Page, from: string, to: string): Promise<{ request: PwRequest; status: number }> {
+  await page.getByRole('button', { name: `${RENAME_ACTION} ${from}`, exact: true }).click();
+  const field = page.getByLabel(`New name for ${from}`, { exact: true });
+  await expect(field).toBeFocused();
+  await field.fill(to);
+  const requested = page.waitForRequest(isPutRequest);
+  const responded = page.waitForResponse((response) => isPutRequest(response.request()));
+  await page.getByRole('button', { name: SUBMIT_RENAME, exact: true }).click();
+  return { request: await requested, status: (await responded).status() };
+}
+
+test.afterEach(async ({ page }) => {
+  const restore = pendingRestore;
+  if (restore === null) {
+    return;
+  }
+  // A fresh load: the failed step may have left a form, a dialog or a stale list open.
+  await page.goto('/accounts');
+  await expect(page.locator('.limit-use')).toBeVisible();
+  if ((await heading(page, restore.to).count()) === 0) {
+    pendingRestore = null; // the rename never took effect: nothing to give back
+    return;
+  }
+  const { status } = await submitRename(page, restore.to, restore.from);
+  expect(status, `restoring the name "${restore.from}" after a failed journey`).toBe(200);
+  await expect(heading(page, restore.from)).toBeVisible();
+  pendingRestore = null;
+});
+
 test('accounts journey on the real stack', async ({ page, context, browser, baseURL, monitor }, testInfo) => {
   test.setTimeout(300_000);
+  pendingRestore = null;
   monitor.allowConsoleErrors = true; // browsers log the real 409 refusal as a console error
   const base = requireBase(baseURL);
   const projectName = testInfo.project.name;
@@ -405,24 +445,39 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
 
   // The rename targets an account of this run (full, topped-up) so Marco's own is never touched. At
   // the limit the run has none of its own: the first listed one is renamed and restored at the end.
-  const original =
-    path === 'at-limit'
-      ? ((await page.locator('.account h3').first().textContent()) ?? '').trim()
-      : (ownAccounts[0]?.name ?? '');
+  // Once #417 ships an account may hold transactions: then it offers neither Correct nor Delete. The
+  // at-limit path takes an account that offers both when one exists; otherwise every account is locked
+  // and the path proves that (variant `locked`) instead of the two cancellations.
+  let original = ownAccounts[0]?.name ?? '';
+  let variant: LimitVariant = 'controls';
+  if (path === 'at-limit') {
+    const listedNames = (await page.locator('.account h3').allTextContents()).map((text) => text.trim());
+    const rows: ListedAccountControls[] = [];
+    for (const name of listedNames) {
+      rows.push({
+        name,
+        offersCorrect: (await correctButton(page, name).count()) > 0,
+        offersDelete: (await deleteButton(page, name).count()) > 0,
+      });
+    }
+    const target = chooseRenameTarget(rows);
+    if (!target.ok) {
+      throw new Error(target.message); // before any rename
+    }
+    original = target.name;
+    variant = target.variant;
+    console.log(`accounts-journey-at-limit-variant: ${variant}`);
+  }
   expect(original, 'the account the rename targets has a name').not.toBe('');
 
   async function renameFirst(from: string, to: string): Promise<{ request: PwRequest; status: number }> {
-    await page.getByRole('button', { name: `${RENAME_ACTION} ${from}`, exact: true }).click();
-    const field = page.getByLabel(`New name for ${from}`, { exact: true });
-    await expect(field).toBeFocused();
-    await field.fill(to);
-    const requested = page.waitForRequest(isPutRequest);
-    const responded = page.waitForResponse((response) => isPutRequest(response.request()));
-    await page.getByRole('button', { name: SUBMIT_RENAME, exact: true }).click();
-    return { request: await requested, status: (await responded).status() };
+    return submitRename(page, from, to);
   }
 
   await test.step('rename the first account to a canary name', async () => {
+    if (path === 'at-limit') {
+      pendingRestore = { from: original, to: canary }; // the afterEach gives the name back on any failure
+    }
     const { request, status } = await renameFirst(original, canary);
     expect(request.postDataJSON() as unknown).toEqual({ name: canary });
     expect(await hasXsrfHeader(request), 'the rename carries X-XSRF-TOKEN').toBe(true);
@@ -502,6 +557,15 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
   });
 
   await test.step('a cancelled correction changes nothing', async () => {
+    if (variant === 'locked') {
+      // Every listed account holds transactions: the page says so and offers neither control.
+      await expect(itemOf(page, canary)).toContainText(HAS_TRANSACTIONS_SENTENCE);
+      await expect(renameButton(page, canary)).toBeVisible();
+      await expect(correctButton(page, canary)).toHaveCount(0);
+      await expect(deleteButton(page, canary)).toHaveCount(0);
+      prove('locked-by-transactions');
+      return;
+    }
     await correctButton(page, canary).click();
     await expect(correctBalanceField(page, canary)).toBeFocused();
     const before = observedCorrections;
@@ -513,6 +577,9 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
   });
 
   await test.step('a cancelled delete changes nothing', async () => {
+    if (variant === 'locked') {
+      return; // proved as `locked-by-transactions` in the correction step
+    }
     await deleteButton(page, canary).click();
     await expect(deleteDialog(page, canary)).toBeVisible();
     await expect(cancelDelete(page)).toBeFocused();
@@ -661,6 +728,7 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
     expect(request.postDataJSON() as unknown).toEqual({ name: original });
     expect(status).toBe(200);
     await expect(heading(page, original)).toBeVisible();
+    pendingRestore = null;
     prove('rename-restored');
   });
 
@@ -672,8 +740,8 @@ test('accounts journey on the real stack', async ({ page, context, browser, base
   }
   expect(observed201, 'the 201 answers observed').toBe(expectedCreates(path, start.used ?? 0, limit));
 
-  const { missing, extra } = compareFacts(path, proved);
-  expect({ missing, extra }, `facts proved on the ${path} path`).toEqual({ missing: [], extra: [] });
+  const { missing, extra } = compareFacts(path, proved, variant);
+  expect({ missing, extra }, `facts proved on the ${path} path (${variant})`).toEqual({ missing: [], extra: [] });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1053,14 +1121,25 @@ test.describe('the member view is read-only', () => {
     await expect(itemOf(page, 'Travel')).toContainText('5,000 JPY');
     await expect(page.getByText(MEMBER_STATEMENT)).toBeVisible();
     await expectNoWriteControls(page);
-    // Nothing in main takes focus: after the nav, the next tab stop is in the footer.
+    // The only stops in main are each row's link to its transactions (#417): after the nav's own
+    // "Transactions" link come the two row links, then the footer. No control takes focus.
     await page.getByRole('link', { name: 'Accounts' }).first().focus();
-    const stops: boolean[] = [];
-    for (let index = 0; index < 4; index += 1) {
+    const stops: { label: string; inMain: boolean }[] = [];
+    for (let index = 0; index < 5; index += 1) {
       await page.keyboard.press('Tab');
-      stops.push(await page.evaluate(() => document.activeElement?.closest('main') !== null));
+      stops.push(
+        await page.evaluate(() => {
+          const active = document.activeElement;
+          return {
+            label: active?.tagName === 'A' ? (active.textContent?.trim() ?? '') : (active?.tagName ?? ''),
+            inMain: (active?.closest('main') ?? null) !== null,
+          };
+        }),
+      );
     }
-    expect(stops.every((inMain) => !inMain)).toBe(true);
+    expect(stops.map((stop) => stop.inMain)).toEqual([false, true, true, false, false]);
+    expect(stops[1]?.label).toBe('Transactions of Everyday');
+    expect(stops[2]?.label).toBe('Transactions of Travel');
   });
 
   test('an owner is not shown the member statement', async ({ page, baseURL }) => {
@@ -1173,12 +1252,12 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
     });
   }
 
-  test('the tab order is skip link, header, navigation, each account\'s three controls, the four fields, submit', async ({ page, baseURL }) => {
+  test('the tab order is skip link, header, navigation, each account\'s link and three controls, the four fields, submit', async ({ page, baseURL }) => {
     await openStubbed(page, baseURL, { accounts: [everyday(), travel()], limit: 5 });
     await expect(page.getByRole('button', { name: 'Rename Everyday', exact: true })).toBeVisible();
     await expect(submitButton(page)).toBeVisible();
     const stops: { label: string; outlined: boolean }[] = [];
-    for (let index = 0; index < 16; index += 1) {
+    for (let index = 0; index < 18; index += 1) {
       await page.keyboard.press('Tab');
       stops.push(await activeStop(page));
     }
@@ -1188,9 +1267,11 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
       'Home',
       'Accounts',
       'Transactions',
+      'Transactions of Everyday',
       'Rename Everyday',
       'Correct opening balance of Everyday',
       'Delete Everyday',
+      'Transactions of Travel',
       'Rename Travel',
       'Correct opening balance of Travel',
       'Delete Travel',

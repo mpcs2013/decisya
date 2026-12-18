@@ -1,6 +1,7 @@
 using Decisya.Modules.Tenancy.Application;
 using Decisya.Modules.Tenancy.Infrastructure;
 using Decisya.Modules.Tenancy.Tests.TestSupport;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.Extensions.Logging;
@@ -24,12 +25,14 @@ public sealed class TenantMembershipGateRaceLogCaptureTests(PostgresFixture pg)
     private const int RaceCallCount = 16;
 
     [Fact]
-    public async Task The_two_user_provisioning_race_captures_no_raw_sub_or_tenant_id_at_Debug_level()
+    public async Task The_two_user_provisioning_race_captures_no_raw_person_id_or_tenant_id_at_Debug_level()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var t = TenantId.New();
-        const string userA = "dev-alice";
-        const string userB = "dev-bob";
+        var personA = PersonId.New();
+        var personB = PersonId.New();
+        var userA = personA.ToCanonicalString();
+        var userB = personB.ToCanonicalString();
         var db = await pg.CreateDatabaseAsync<TenancyDbContext>(cancellationToken);
 
         var capturingProvider = new CapturingLoggerProvider();
@@ -46,8 +49,8 @@ public sealed class TenantMembershipGateRaceLogCaptureTests(PostgresFixture pg)
         var tasks = Enumerable.Range(0, callsPerUser)
             .SelectMany(_ => new[]
             {
-                RunGateAsync(db, t, userA, loggerFactory, cancellationToken),
-                RunGateAsync(db, t, userB, loggerFactory, cancellationToken),
+                RunGateAsync(db, t, personA, loggerFactory, cancellationToken),
+                RunGateAsync(db, t, personB, loggerFactory, cancellationToken),
             })
             .ToArray();
 
@@ -65,13 +68,13 @@ public sealed class TenantMembershipGateRaceLogCaptureTests(PostgresFixture pg)
     }
 
     private static async Task RunGateAsync(
-        PostgresTestDatabase<TenancyDbContext> db, TenantId t, string userId, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+        PostgresTestDatabase<TenancyDbContext> db, TenantId t, PersonId person, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
     {
         await using var ctx = db.CreateContext(new TestCurrentTenant { Resolution = TenantResolution.For(t) }, loggerFactory);
         var gate = new TenantMembershipGate(
             ctx,
             new TestCurrentTenant { Resolution = TenantResolution.For(t) },
-            new StubCurrentCaller(userId),
+            new StubCurrentCaller(person),
             SystemClock.Instance,
             new ReservedTenantIds([]),
             loggerFactory.CreateLogger<TenantMembershipGate>());

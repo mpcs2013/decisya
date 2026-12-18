@@ -11,7 +11,9 @@ namespace Decisya.ArchitectureTests;
 /// <item><c>GetCurrentInstant(</c> and <c>IClock</c> appear in Ledger files under <c>Application/</c> only;</item>
 /// <item>no Ledger file names a time zone, a zoned date-time, the system clock or <c>TimeZoneInfo</c>;</item>
 /// <item>the key <c>Ledger:OpeningDateMaxDaysAhead</c> appears only in the Api's options file, and its environment form
-/// <c>Ledger__OpeningDateMaxDaysAhead</c> in no source file (the stack and AppHost set nothing).</item>
+/// <c>Ledger__OpeningDateMaxDaysAhead</c> in no source file (the stack and AppHost set nothing);</item>
+/// <item>the same for the key <c>Ledger:UndoMaxExtensions</c>, only in <c>LedgerUndoOptions.cs</c> (issue #413, R-413-17), and
+/// <c>Ledger__UndoMaxExtensions</c> nowhere.</item>
 /// </list>
 /// </summary>
 public static partial class LedgerOpeningDateSourceRule
@@ -20,6 +22,18 @@ public static partial class LedgerOpeningDateSourceRule
     public const string OptionsFile = "src/Decisya.Api/Configuration/LedgerOpeningDateOptions.cs";
     public const string SettingKey = "Ledger:OpeningDateMaxDaysAhead";
     public const string EnvironmentKey = "Ledger__OpeningDateMaxDaysAhead";
+
+    /// <summary>Issue #413, R-413-17: the second key/file pair, the undo extension limit.</summary>
+    public const string UndoOptionsFile = "src/Decisya.Api/Configuration/LedgerUndoOptions.cs";
+
+    public const string UndoSettingKey = "Ledger:UndoMaxExtensions";
+    public const string UndoEnvironmentKey = "Ledger__UndoMaxExtensions";
+
+    private static readonly (string Key, string OptionsFile, string EnvironmentKey)[] SettingPairs =
+    [
+        (SettingKey, OptionsFile, EnvironmentKey),
+        (UndoSettingKey, UndoOptionsFile, UndoEnvironmentKey),
+    ];
 
     private const string LedgerFolder = "src/Modules/Ledger/";
     private const string ApplicationFolder = "/Application/";
@@ -64,15 +78,18 @@ public static partial class LedgerOpeningDateSourceRule
                 }
             }
 
-            if (!string.Equals(path, OptionsFile, StringComparison.Ordinal)
-                && code.Any(l => l.Contains(SettingKey, StringComparison.Ordinal)))
+            foreach (var (key, optionsFile, environmentKey) in SettingPairs)
             {
-                violations.Add($"{path}: names the setting key outside {OptionsFile}");
-            }
+                if (!string.Equals(path, optionsFile, StringComparison.Ordinal)
+                    && code.Any(l => l.Contains(key, StringComparison.Ordinal)))
+                {
+                    violations.Add($"{path}: names the setting key outside {optionsFile}");
+                }
 
-            if (code.Any(l => l.Contains(EnvironmentKey, StringComparison.Ordinal)))
-            {
-                violations.Add($"{path}: sets the setting's environment variable in source");
+                if (code.Any(l => l.Contains(environmentKey, StringComparison.Ordinal)))
+                {
+                    violations.Add($"{path}: sets the setting's environment variable in source");
+                }
             }
         }
 

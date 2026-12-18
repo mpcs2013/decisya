@@ -97,14 +97,14 @@ internal static class CallerContextMiddleware
             person = resolved.Person;
         }
 
-        requestCaller.Set(resolution, identity.UserId, person, isPlatformAdmin, identity.HasMfaLevel);
+        requestCaller.Set(resolution, person, isPlatformAdmin, identity.HasMfaLevel);
 
         var enrichment = context.RequestServices.GetRequiredService<ILogEnrichmentContext>();
         var tenantIdForLogs = resolution.Kind == TenantResolutionKind.Tenant
             ? resolution.TenantId.ToString()
             : null;
 
-        using (enrichment.Begin(tenantIdForLogs, identity.UserId))
+        using (enrichment.BeginForPerson(tenantIdForLogs, person))
         {
             await next(context).ConfigureAwait(false);
         }

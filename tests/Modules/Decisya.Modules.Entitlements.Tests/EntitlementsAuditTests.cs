@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Decisya.Modules.Entitlements.Application;
 using Decisya.Modules.Entitlements.Contracts;
 using Decisya.Modules.Entitlements.Tests.TestSupport;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Results;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
@@ -47,7 +48,7 @@ public sealed class EntitlementsAuditTests(PostgresFixture pg)
         var record = (await h.AuditRowsOfAsync(TenantA, ct)).Should().ContainSingle().Which;
         record.Action.Should().Be("entitlements.trial.start");
         record.Outcome.Should().Be("succeeded");
-        record.ActorUserId.Should().Be("3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59");
+        record.ActorPersonId.Should().Be(TestCurrentCaller.DefaultPerson);
         record.OccurredAt.Should().Be(Instant.FromUtc(2026, 10, 1, 9, 0));
         record.TraceId.Should().Be(TraceId);
         record.FeatureKey.Should().BeNull("a trial carries no feature key");
@@ -188,7 +189,7 @@ public sealed class EntitlementsAuditTests(PostgresFixture pg)
         // a uuid (ADR-0013 amendment 1, #341); the data_type check below keeps it from ever becoming free text.
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'audit' AND table_name = 'audit_records' ORDER BY column_name", ct))
-            .Should().Equal("action", "actor_user_id", "feature_key", "id", "occurred_at", "outcome", "subject_id", "tenant_id", "trace_id");
+            .Should().Equal("action", "actor_person_id", "feature_key", "id", "occurred_at", "outcome", "subject_id", "tenant_id", "trace_id");
         (await h.QueryAsOwnerAsync(
             "SELECT data_type FROM information_schema.columns WHERE table_schema = 'audit' AND table_name = 'audit_records' AND column_name = 'subject_id'", ct))
             .Should().Equal("uuid");
@@ -279,15 +280,16 @@ public sealed class EntitlementsAuditTests(PostgresFixture pg)
     [InlineData("StartTrial")]
     [InlineData("GrantOverride")]
     [InlineData("RevokeOverride")]
-    public async Task The_actor_is_the_ambient_callers_user_id(string command)
+    public async Task The_actor_is_the_ambient_callers_person_id(string command)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await CreateAsRoleAsync(pg, ct);
-        h.CallerUserId = "a7e5c0de-1f2b-4c3d-8e9f-0a1b2c3d4e5f";
+        var person = PersonId.From(new Guid("a7e5c0de-1f2b-4c3d-8e9f-0a1b2c3d4e5f"));
+        h.CallerPerson = person;
 
         (await Run(h, command, "pilot", ct)).IsSuccess.Should().BeTrue();
 
-        (await h.AuditRowsOfAsync(TenantA, ct)).Should().ContainSingle().Which.ActorUserId.Should().Be("a7e5c0de-1f2b-4c3d-8e9f-0a1b2c3d4e5f");
+        (await h.AuditRowsOfAsync(TenantA, ct)).Should().ContainSingle().Which.ActorPersonId.Should().Be(person);
     }
 
     // ---- Story 5 ----

@@ -381,8 +381,10 @@ public partial class PersonalDataLogRuleTests(ITestOutputHelper output)
         stats.LoggerMessageCallSites.Should().BeEquivalentTo(stats.LoggerMessageCallSitesInIl, "every LoggerMessage call site in src was examined");
         stats.LoggerMessageCallSites.Should().Contain(s =>
             s.Contains("PlatformAdminAuthorizationHandler", StringComparison.Ordinal) && s.Contains("AdminLog::AccessRefused", StringComparison.Ordinal));
+        // #402 (G2 note): ICurrentCaller has no UserId any more; the identity-service id is read in the Api only, from CallerIdentity.
         stats.SourcesSeen.Should().Contain(s =>
-            s.Contains("TenantMembershipGate", StringComparison.Ordinal) && s.Contains("ICurrentCaller::UserId", StringComparison.Ordinal));
+            (s.Contains("CallerContextMiddleware", StringComparison.Ordinal) || s.Contains("WhoAmIEndpointRouteBuilderExtensions", StringComparison.Ordinal))
+            && s.Contains("CallerIdentity::UserId", StringComparison.Ordinal));
         stats.SourcesSeen.Should().Contain(s =>
             s.Contains("AccessTokenProvider", StringComparison.Ordinal) && s.Contains("GetTokenValue", StringComparison.Ordinal));
     }

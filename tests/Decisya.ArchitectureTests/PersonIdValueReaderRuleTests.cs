@@ -3,9 +3,10 @@ using Decisya.SharedKernel.Identity;
 namespace Decisya.ArchitectureTests;
 
 /// <summary>
-/// Issue #401, G2 rule R-P24 (first three entries; G1 Story 4 scenario 4): <c>PersonId.Value</c> and
-/// <c>PersonId.ToCanonicalString()</c> are referenced only by <c>PersonId</c>, <c>PersonIdJsonConverter</c> and
-/// <c>PersonIdValueConverter</c>. Red: a DTO member set from each; green: the same reference from a pinned reader.
+/// Issue #401, G2 rule R-P24 (G1 Story 4 scenario 4), extended by #402: <c>PersonId.Value</c> and
+/// <c>PersonId.ToCanonicalString()</c> are referenced only by <c>PersonId</c>, <c>PersonIdJsonConverter</c>,
+/// <c>PersonIdValueConverter</c>, <c>EnvelopeTenantStamp</c> and <c>UserIdHasher</c>. Red: a DTO member set from each;
+/// green: the same reference from a pinned reader.
 /// </summary>
 [Trait("Category", "Architecture")]
 public class PersonIdValueReaderRuleTests
@@ -19,13 +20,17 @@ public class PersonIdValueReaderRuleTests
         MemberReaderRule.Key("Decisya.SharedKernel", PersonIdType),
         MemberReaderRule.Key("Decisya.SharedKernel", "Decisya.SharedKernel.Identity.PersonIdJsonConverter"),
         MemberReaderRule.Key("Decisya.Infrastructure.Persistence", "Decisya.Infrastructure.Persistence.PersonIdValueConverter"),
+
+        // #402 (G2 R-P24, I-1b step): the envelope stamp writes the canonical id into the header, and the log hash reads it as its input.
+        MemberReaderRule.Key("Decisya.Api", "Decisya.Api.Messaging.EnvelopeTenantStamp"),
+        MemberReaderRule.Key("Decisya.ServiceDefaults", "Decisya.ServiceDefaults.Logging.UserIdHasher"),
     ];
 
     private static List<string> Failures(IEnumerable<Mono.Cecil.AssemblyDefinition> assemblies) =>
         [.. MemberReaderRule.Evaluate(assemblies, Targets, new HashSet<string>(Pinned))];
 
     [Fact]
-    public void PersonId_Value_and_ToCanonicalString_are_referenced_only_by_the_three_pinned_types()
+    public void PersonId_Value_and_ToCanonicalString_are_referenced_only_by_the_five_pinned_types()
     {
         LogScope.Problems.Should().BeEmpty(string.Join("; ", LogScope.Problems));
 

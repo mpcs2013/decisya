@@ -19,11 +19,26 @@ public static class LedgerModule
     /// <summary>The module's Postgres schema.</summary>
     public const string Schema = "ledger";
 
-    /// <summary>The least-privilege database role the API connects as (G2 D1): SELECT, INSERT and UPDATE on the schema; DELETE on <see cref="AccountsTable"/> only.</summary>
+    /// <summary>The least-privilege database role the API connects as (G2 D1): SELECT, INSERT and UPDATE on the schema; DELETE on <see cref="AccountsTable"/> and <see cref="TransactionsTable"/> only.</summary>
     public const string DatabaseRole = "decisya_ledger";
 
-    /// <summary>The accounts table: the one table the role may <c>DELETE</c> from (issue #393, M393-02).</summary>
+    /// <summary>The accounts table: a table the role may <c>DELETE</c> from (issue #393, M393-02).</summary>
     public const string AccountsTable = "accounts";
+
+    /// <summary>The transactions table: the other table the role may <c>DELETE</c> from, for the purge of expired deletions only (issue #413, M413-02).</summary>
+    public const string TransactionsTable = "transactions";
+
+    /// <summary>The payees table: the role may not <c>DELETE</c> from it (issue #413, Q-5 A).</summary>
+    public const string PayeesTable = "payees";
+
+    /// <summary>The default for the undo extension limit (the Api owns the setting <c>Ledger:UndoMaxExtensions</c>).</summary>
+    public const int UndoMaxExtensionsDefault = UndoExtensionLimit.DefaultExtensions;
+
+    /// <summary>The smallest value the undo extension limit may take.</summary>
+    public const int UndoMaxExtensionsMin = UndoExtensionLimit.MinExtensions;
+
+    /// <summary>The largest value the undo extension limit may take.</summary>
+    public const int UndoMaxExtensionsMax = UndoExtensionLimit.MaxExtensionsBound;
 
     /// <summary>The default for the opening-date limit, in days (the Api owns the setting).</summary>
     public const int OpeningDateMaxDaysAheadDefault = OpeningDateLimit.DefaultDays;
@@ -43,16 +58,21 @@ public static class LedgerModule
 
     /// <summary>
     /// Adds <see cref="LedgerDbContext"/> (plain <c>AddDbContext</c>, never pooled: the #22 constructor convention
-    /// forbids pooling), the three write handlers, the read queries, the activity seam and the
-    /// <c>Ledger.Owner</c> policy with its handler. All scoped, except the opening-date limit, a singleton built at
-    /// first resolution from <paramref name="openingDateMaxDaysAhead"/>. The module reads no configuration itself.
+    /// forbids pooling), the account and transaction write handlers, the read queries, the activity seam and the
+    /// <c>Ledger.Owner</c> policy with its handler. All scoped, except the opening-date limit and the undo extension
+    /// limit, singletons built at first resolution from <paramref name="openingDateMaxDaysAhead"/> and
+    /// <paramref name="undoMaxExtensions"/>. The module reads no configuration itself and runs no background work.
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="connectionString"/> is null or blank. The message never includes the connection string itself.</exception>
     public static IServiceCollection AddLedgerModule(
-        this IServiceCollection services, string connectionString, Func<IServiceProvider, int> openingDateMaxDaysAhead)
+        this IServiceCollection services,
+        string connectionString,
+        Func<IServiceProvider, int> openingDateMaxDaysAhead,
+        Func<IServiceProvider, int> undoMaxExtensions)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(openingDateMaxDaysAhead);
+        ArgumentNullException.ThrowIfNull(undoMaxExtensions);
 
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -69,8 +89,15 @@ public static class LedgerModule
         services.AddScoped<CorrectOpeningBalanceHandler>();
         services.AddScoped<DeleteAccountHandler>();
         services.AddSingleton(sp => OpeningDateLimit.Create(openingDateMaxDaysAhead(sp)));
+        services.AddSingleton(sp => UndoExtensionLimit.Create(undoMaxExtensions(sp)));
         services.AddScoped<AccountQueries>();
-        services.AddScoped<IAccountActivity, NoAccountActivity>();
+        services.AddScoped<CreateTransactionHandler>();
+        services.AddScoped<EditTransactionHandler>();
+        services.AddScoped<DeleteTransactionHandler>();
+        services.AddScoped<UndoTransactionDeleteHandler>();
+        services.AddScoped<ExtendTransactionUndoHandler>();
+        services.AddScoped<TransactionQueries>();
+        services.AddScoped<IAccountActivity, TransactionActivity>();
 
         services.AddAuthorizationBuilder()
             .AddPolicy(OwnerPolicy, policy => policy
@@ -82,7 +109,11 @@ public static class LedgerModule
         return services;
     }
 
-    /// <summary>Maps the seven <c>/api/ledger</c> operations (accounts: list, read, create, rename, change currency, correct opening balance, delete).</summary>
+    /// <summary>
+    /// Maps the fourteen <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
+    /// currency, correct opening balance, delete) and seven for transactions (add, read, edit, delete, undo, extend the
+    /// undo, and the account's register).
+    /// </summary>
     public static RouteGroupBuilder MapLedgerEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);

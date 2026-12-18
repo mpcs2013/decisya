@@ -54,7 +54,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             ["ledger.account.create", "ledger.account.rename", "ledger.account.currency_change"]);
         rows.Should().OnlyContain(r => r.SubjectId == accountId, "the subject is the account id");
         rows.Should().OnlyContain(r => r.TenantId == TenantA.Value);
-        rows.Should().OnlyContain(r => r.ActorUserId == TestCurrentCaller.DefaultUserId, "the actor is the validated caller id");
+        rows.Should().OnlyContain(r => r.ActorPersonId == TestCurrentCaller.DefaultPerson, "the actor is the ambient caller's person id");
         rows.Should().OnlyContain(r => r.OccurredAt == Start, "the time comes from IClock");
         rows.Should().OnlyContain(r => r.TraceId == expectedTrace, "the trace id is the ambient activity's");
         rows.Should().OnlyContain(r => r.Outcome == "succeeded");
@@ -105,6 +105,26 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         outcomes.Should().OnlyContain(o => o == LedgerOutcome.Succeeded, "the last writer wins and neither is refused");
         (await h.AuditRowsOfAsync(TenantA, ct)).Where(r => r.Action == "ledger.account.rename").Should().HaveCount(2);
         (await h.AccountsOfAsync(TenantA, ct)).Single().Name.Should().BeOneOf("First writer", "Second writer");
+
+        // Issue #413 (G2 "Existing tests that change"): a rename takes the account lock, so the two are now serialized.
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(2, "each rename takes the account lock once");
+    }
+
+    [Fact]
+    public async Task A_rename_takes_the_account_lock_and_a_refused_rename_leaves_the_lock_untouched()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await CreateAsync(pg, ct);
+        var accountId = (await h.CreateAccountAsync(TenantA, ct)).AccountId!.Value;
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(0);
+
+        (await h.RenameAccountAsync(TenantA, accountId, "Renamed", ct)).Outcome.Should().Be(LedgerOutcome.Succeeded);
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(1);
+
+        // Another space's id never takes (or touches) this account's lock: the identical not-found outcome.
+        (await h.RenameAccountAsync(TenantB, accountId, "Taken over", ct)).Outcome.Should().Be(LedgerOutcome.NotFound);
+        (await h.AccountsOfAsync(TenantA, ct)).Single().LockVersion.Should().Be(1);
+        (await h.AccountsOfAsync(TenantA, ct)).Single().Name.Should().Be("Renamed");
     }
 
     // ---- Story 7, scenario 2: a failed audit write rolls the account write back ----
@@ -223,14 +243,17 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
     public async Task A_currency_change_on_an_account_that_holds_a_transaction_is_refused_and_writes_no_audit_record()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var h = await CreateAsync(pg, ct, LedgerFaults.AccountsHoldATransaction());
+        await using var h = await CreateAsync(pg, ct);
         var accountId = (await h.CreateAccountAsync(TenantA, ct, "Locked", "EUR", 500)).AccountId!.Value;
+
+        // A real transaction (issue #413) replaces the EP-04 seam: the account now holds one.
+        await h.AddOkAsync(TenantA, new TxInput(accountId, OpeningDate.PlusDays(5), 100), ct);
         var before = await h.AccountsOfAsync(TenantA, ct);
 
         (await h.ChangeCurrencyAsync(TenantA, accountId, "JPY", 700, ct)).Outcome.Should().Be(LedgerOutcome.CurrencyLocked);
 
         (await h.AccountsOfAsync(TenantA, ct)).Should().BeEquivalentTo(before);
-        (await h.AuditRowsOfAsync(TenantA, ct)).Should().ContainSingle("only the create");
+        (await h.AuditRowsOfAsync(TenantA, ct)).Should().HaveCount(2, "only the account create and the transaction add");
     }
 
     // ---- G3 M341-03 (b): the three database checks refuse a malformed row inserted with raw SQL ----
@@ -247,7 +270,14 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         { "entitlements.override.revoke", null, false, "ck_audit_records_feature_key" },
         { "ledger.account.opening_balance_correct", null, false, "ck_audit_records_subject" },
         { "ledger.account.delete", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.create", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.update", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.delete", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.undo", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.undo_extend", null, false, "ck_audit_records_subject" },
+        { "ledger.transaction.undo_extend", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
         { "ledger.account.purge", null, false, "ck_audit_records_action" },
+        { "ledger.transaction.purge", null, false, "ck_audit_records_action" },
     };
 
     [Theory]
@@ -283,12 +313,17 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.currency_change", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.opening_balance_correct", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.account.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.create", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.update", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.undo", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.transaction.undo_extend", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.trial.start", null, null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.grant", "forecasting.scenarios", null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
         }
 
-        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(16);
+        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(26, "13 actions, once per connection");
     }
 
     [Fact]
@@ -309,7 +344,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
                 .Should().Be(1, name);
         }
 
-        // The action check holds the eight codes, exactly.
+        // The action check holds the thirteen codes (issue #413 added five).
         var definition = (await h.QueryAsOwnerAsync(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_audit_records_action' AND conrelid = 'audit.audit_records'::regclass", ct)).Single();
         foreach (var code in new[]
@@ -317,6 +352,8 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             "entitlements.trial.start", "entitlements.override.grant", "entitlements.override.revoke",
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
             "ledger.account.opening_balance_correct", "ledger.account.delete",
+            "ledger.transaction.create", "ledger.transaction.update", "ledger.transaction.delete",
+            "ledger.transaction.undo", "ledger.transaction.undo_extend",
         })
         {
             definition.Should().Contain($"'{code}'");

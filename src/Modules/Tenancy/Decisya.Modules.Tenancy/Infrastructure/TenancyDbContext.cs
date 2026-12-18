@@ -1,5 +1,6 @@
 using Decisya.Infrastructure.Persistence;
 using Decisya.Modules.Tenancy.Domain;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,17 +34,19 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options,
 
         modelBuilder.Entity<Membership>(membership =>
         {
-            membership.ToTable("memberships");
+            membership.ToTable("memberships", t => t.HasCheckConstraint(
+                "ck_memberships_person_id",
+                "person_id <> '00000000-0000-0000-0000-000000000000'::uuid"));
             membership.HasKey(m => m.Id);
             membership.Property(m => m.Id).HasColumnName("id");
             membership.Property(m => m.TenantId).HasColumnName("tenant_id");
-            membership.Property(m => m.UserId).HasColumnName("user_id").HasMaxLength(255).IsRequired();
+            membership.Property(m => m.PersonId).HasColumnName("person_id").IsRequired();
             membership.Property(m => m.Role).HasColumnName("role").HasMaxLength(16).HasConversion<string>().IsRequired();
             membership.Property(m => m.CreatedAt).HasColumnName("created_at").IsRequired();
 
-            membership.HasIndex(m => new { m.TenantId, m.UserId })
+            membership.HasIndex(m => new { m.TenantId, m.PersonId })
                 .IsUnique()
-                .HasDatabaseName("ux_memberships_tenant_user");
+                .HasDatabaseName("ux_memberships_tenant_person");
 
             membership.HasOne<Tenant>()
                 .WithMany()
@@ -57,5 +60,6 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options,
     {
         base.ConfigureConventions(configurationBuilder);
         configurationBuilder.Properties<NodaTime.Instant>().HaveConversion<InstantConverter>();
+        configurationBuilder.Properties<PersonId>().HaveConversion<PersonIdValueConverter>();
     }
 }

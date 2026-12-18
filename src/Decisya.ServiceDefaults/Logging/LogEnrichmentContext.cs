@@ -1,3 +1,5 @@
+using Decisya.SharedKernel.Identity;
+
 namespace Decisya.ServiceDefaults.Logging;
 
 /// <summary>
@@ -17,6 +19,14 @@ internal sealed class LogEnrichmentContext(UserIdHasher hasher) : ILogEnrichment
     {
         var previous = _current.Value;
         _current.Value = new Values(tenantId, hasher.Hash(userId));
+
+        return new Handle(_current, previous);
+    }
+
+    public IDisposable BeginForPerson(string? tenantId, PersonId? person)
+    {
+        var previous = _current.Value;
+        _current.Value = new Values(tenantId, hasher.HashPerson(person));
 
         return new Handle(_current, previous);
     }

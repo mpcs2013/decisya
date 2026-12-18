@@ -1,6 +1,8 @@
 using Decisya.Api.Authentication;
 using Decisya.Api.Messaging;
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.ServiceDefaults.Logging;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -38,9 +40,13 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
 {
     private const string TenantAText = "018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f70";
     private const string TenantBText = "018f2c9e-6b7a-7c3e-8b1a-2f3c4d5e6f71";
-    private const string Caller = "user-a";
+    private const string CallerText = "5b2f8c1e-9a4d-4e7b-8c3a-6d1f0e2b9a47";
+    private const string OtherCallerText = "9c1d3e5f-7a2b-4c6d-8e0f-1a3b5c7d9e2f";
     private const string PayloadCanary = "payload-canary-7f3a";
     private const string EventName = "EnvelopeRefused";
+
+    private static readonly PersonId Caller = PersonId.From(Guid.Parse(CallerText));
+    private static readonly PersonId OtherCaller = PersonId.From(Guid.Parse(OtherCallerText));
 
     private MessagingHost Host => fixture.Host!;
 
@@ -62,6 +68,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         { TenantAText.ToUpperInvariant(), "malformed" },
 #pragma warning restore CA1308
         { "*DEFAULT*", "malformed" },
+        { IdentityOpsScopes.Platform.ToString(), "malformed" }, // R-P11 (#402 N-2): the reserved platform scope is never a message tenant.
     };
 
     [Theory]
@@ -73,7 +80,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         using var metrics = new RefusalMetrics();
         var logsBefore = Host.Logs.Records.Count;
 
-        var continuation = middleware.Before(Envelope(tenantText, Caller));
+        var continuation = middleware.Before(Envelope(tenantText, CallerText));
 
         continuation.Should().Be(HandlerContinuation.Stop);
         AssertNothingWasSet(requestCaller, enrichment);
@@ -92,15 +99,15 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         using var metrics = new RefusalMetrics();
         var logsBefore = Host.Logs.Records.Count;
 
-        var continuation = middleware.Before(Envelope(TenantAText, Caller));
+        var continuation = middleware.Before(Envelope(TenantAText, CallerText));
 
         continuation.Should().Be(HandlerContinuation.Continue);
         requestCaller.Resolution.Should().Be(TenantResolution.For(TenantId.Parse(TenantAText)));
-        requestCaller.UserId.Should().Be(Caller);
+        requestCaller.PersonId.Should().Be(Caller, "N-6: the scope's person is the header's person");
         requestCaller.IsPlatformAdmin.Should().BeFalse();
         requestCaller.HasMfaLevel.Should().BeFalse();
         enrichment.TenantId.Should().Be(TenantAText);
-        enrichment.UserIdHash.Should().NotBeNullOrEmpty().And.NotBe(Caller, "the user id is stored hashed");
+        enrichment.UserIdHash.Should().NotBeNullOrEmpty().And.NotBe(CallerText, "the person id is stored hashed");
         metrics.Reasons.Should().BeEmpty();
         RefusalEvents(logsBefore).Should().BeEmpty();
 
@@ -113,16 +120,24 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         { (string?)null },
         { string.Empty },
         { " " },
-        { " user-a" },
-        { "user-a " },
-        { "user\na" },
+        { " " + CallerText },
+        { CallerText + " " },
+        { CallerText + "\n" },
+        { CallerText[..8] + " " + CallerText[9..] },
+        { CallerText.ToUpperInvariant() },
+        { "{" + CallerText + "}" },
+        { CallerText.Replace("-", string.Empty, StringComparison.Ordinal) },
+        { "00000000-0000-0000-0000-000000000000" },
+        { CallerText[..35] },
+        { CallerText + "a" },
+        { "user-a" },
         { "user\0a" },
-        { new string('a', EnvelopeFacts.MaxCallerIdLength + 1) },
+        { "F:" + CallerText }, // an identity-service sub in a federated, non-canonical form (G2 note N-A)
     };
 
     [Theory]
     [MemberData(nameof(RefusedCallers))]
-    public void A_valid_tenant_with_no_acceptable_caller_id_is_refused_as_no_caller(string? caller)
+    public void A_valid_tenant_with_no_canonical_person_id_is_refused_as_no_caller(string? caller)
     {
         using var scope = Host.Services.CreateScope();
         var (middleware, requestCaller, enrichment) = Build(scope);
@@ -156,26 +171,13 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         AssertNothingWasSet(requestCaller, enrichment);
     }
 
-    [Fact]
-    public void A_caller_id_of_exactly_128_characters_is_accepted()
-    {
-        using var scope = Host.Services.CreateScope();
-        var (middleware, requestCaller, _) = Build(scope);
-        var caller = new string('a', EnvelopeFacts.MaxCallerIdLength);
-
-        middleware.Before(Envelope(TenantAText, caller)).Should().Be(HandlerContinuation.Continue);
-
-        requestCaller.UserId.Should().Be(caller);
-        middleware.Finally();
-    }
-
     // A platform-admin or MFA claim travelling in an envelope header is data, never a fact.
     [Fact]
     public void Headers_that_claim_a_role_or_mfa_are_ignored()
     {
         using var scope = Host.Services.CreateScope();
         var (middleware, requestCaller, _) = Build(scope);
-        var envelope = Envelope(TenantAText, Caller);
+        var envelope = Envelope(TenantAText, CallerText);
         envelope.Headers["isPlatformAdmin"] = "true";
         envelope.Headers["hasMfaLevel"] = "true";
         envelope.Headers["roles"] = "platform-admin";
@@ -192,9 +194,9 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
     {
         using var scope = Host.Services.CreateScope();
         var (middleware, requestCaller, _) = Build(scope);
-        requestCaller.Set(TenantResolution.For(TenantId.Parse(TenantAText)), Caller, person: null, isPlatformAdmin: false);
+        requestCaller.Set(TenantResolution.For(TenantId.Parse(TenantAText)), Caller, isPlatformAdmin: false);
 
-        middleware.Before(Envelope(TenantAText, Caller)).Should().Be(HandlerContinuation.Continue);
+        middleware.Before(Envelope(TenantAText, CallerText)).Should().Be(HandlerContinuation.Continue);
 
         middleware.Finally();
     }
@@ -206,23 +208,23 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         // RequestCaller.Set masks an admin fact for a tenant resolution, so a same-tenant admin preset
         // cannot exist (an admin scope is NoTenant, the third row); the check on IsPlatformAdmin is
         // defensive.
-        foreach (var preset in new (TenantResolution Resolution, string User, bool Admin, bool Mfa)[]
+        foreach (var preset in new (TenantResolution Resolution, PersonId Person, bool Admin, bool Mfa)[]
         {
             (TenantResolution.For(TenantId.Parse(TenantBText)), Caller, false, false),
-            (TenantResolution.For(TenantId.Parse(TenantAText)), "someone-else", false, false),
-            (TenantResolution.NoTenant, "admin", true, false),
+            (TenantResolution.For(TenantId.Parse(TenantAText)), OtherCaller, false, false),
+            (TenantResolution.NoTenant, OtherCaller, true, false),
             (TenantResolution.For(TenantId.Parse(TenantAText)), Caller, false, true),
         })
         {
             using var scope = Host.Services.CreateScope();
             var (middleware, requestCaller, enrichment) = Build(scope);
-            requestCaller.Set(preset.Resolution, preset.User, person: null, preset.Admin, preset.Mfa);
+            requestCaller.Set(preset.Resolution, preset.Person, preset.Admin, preset.Mfa);
             using var metrics = new RefusalMetrics();
 
-            middleware.Before(Envelope(TenantAText, Caller)).Should().Be(HandlerContinuation.Stop);
+            middleware.Before(Envelope(TenantAText, CallerText)).Should().Be(HandlerContinuation.Stop);
 
             requestCaller.Resolution.Should().Be(preset.Resolution);
-            requestCaller.UserId.Should().Be(preset.User);
+            requestCaller.PersonId.Should().Be(preset.Person);
             enrichment.TenantId.Should().BeNull();
             metrics.Reasons.Should().Equal(["malformed"]);
         }
@@ -236,7 +238,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
             Host.Services.GetRequiredService<ILogEnrichmentContext>(),
             Host.Services.GetRequiredService<ILogger<EnvelopeTenantMiddleware>>());
 
-        var act = () => middleware.Before(Envelope(TenantAText, Caller));
+        var act = () => middleware.Before(Envelope(TenantAText, CallerText));
 
         act.Should().Throw<InvalidOperationException>();
     }
@@ -250,24 +252,24 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new CountdownEvent(2 * PerTenant);
 
-        async Task<(string Expected, string? Tenant, string? Enriched, string? User)> OneMessage(string tenantText, string caller)
+        async Task<(string Expected, string? Tenant, string? Enriched, PersonId Person)> OneMessage(string tenantText, string callerText)
         {
             using var scope = Host.Services.CreateScope();
             var (middleware, requestCaller, enrichment) = Build(scope);
 
-            middleware.Before(Envelope(tenantText, caller)).Should().Be(HandlerContinuation.Continue);
+            middleware.Before(Envelope(tenantText, callerText)).Should().Be(HandlerContinuation.Continue);
             started.Signal();
             await release.Task.ConfigureAwait(false);
 
-            var seen = (tenantText, requestCaller.Resolution.TenantId.ToString(), enrichment.TenantId, requestCaller.UserId);
+            var seen = (tenantText, requestCaller.Resolution.TenantId.ToString(), enrichment.TenantId, requestCaller.PersonId);
             middleware.Finally();
             return seen;
         }
 
         var messages = Enumerable.Range(0, 2 * PerTenant)
             .Select(i => i % 2 == 0
-                ? Task.Run(() => OneMessage(TenantAText, "caller-a"), TestContext.Current.CancellationToken)
-                : Task.Run(() => OneMessage(TenantBText, "caller-b"), TestContext.Current.CancellationToken))
+                ? Task.Run(() => OneMessage(TenantAText, CallerText), TestContext.Current.CancellationToken)
+                : Task.Run(() => OneMessage(TenantBText, OtherCallerText), TestContext.Current.CancellationToken))
             .ToList();
 
         started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).Should().BeTrue("every message must be in flight at once");
@@ -278,7 +280,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         {
             result.Tenant.Should().Be(result.Expected);
             result.Enriched.Should().Be(result.Expected);
-            result.User.Should().Be(result.Expected == TenantAText ? "caller-a" : "caller-b");
+            result.Person.Should().Be(result.Expected == TenantAText ? Caller : OtherCaller);
         }
 
         Host.Services.GetRequiredService<ILogEnrichmentContext>().TenantId.Should().BeNull("no message leaked its enrichment to this flow");
@@ -314,8 +316,8 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         requestCaller.Resolution.Kind.Should().Be(TenantResolutionKind.Invalid, "a refused message never populates the caller context");
         requestCaller.IsPlatformAdmin.Should().BeFalse();
         requestCaller.HasMfaLevel.Should().BeFalse();
-        var userId = () => requestCaller.UserId;
-        userId.Should().Throw<InvalidOperationException>();
+        var person = () => requestCaller.PersonId;
+        person.Should().Throw<InvalidOperationException>();
         enrichment.TenantId.Should().BeNull();
     }
 
@@ -325,7 +327,7 @@ public class EnvelopeTenantMiddlewareTests(MessagingHostFixture fixture) : IClas
         record.Level.Should().Be(LogLevel.Warning);
         record.EventId.Should().Be(6000);
         record.Contains(PayloadCanary).Should().BeFalse("the payload is never logged");
-        record.Contains(Caller).Should().BeFalse("the caller id is never logged");
+        record.Contains(CallerText).Should().BeFalse("the caller id is never logged");
         record.ExceptionText.Should().BeNull();
         if (!string.IsNullOrWhiteSpace(rawTenant))
         {

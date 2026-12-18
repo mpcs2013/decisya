@@ -7,6 +7,7 @@ using Decisya.Modules.Entitlements.Contracts;
 using Decisya.Modules.Entitlements.Domain;
 using Decisya.Modules.Entitlements.Infrastructure;
 using Decisya.Modules.Tenancy.Contracts;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Results;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
@@ -69,7 +70,7 @@ internal sealed class EntitlementsHarness : IAsyncDisposable
         services.AddSingleton<IClock>(Clock);
         services.AddScoped<TestCurrentTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<TestCurrentTenant>());
-        services.AddScoped(_ => new TestCurrentCaller { Id = CallerUserId, IsPlatformAdmin = CallerIsPlatformAdmin });
+        services.AddScoped(_ => new TestCurrentCaller { Person = CallerPerson, IsPlatformAdmin = CallerIsPlatformAdmin });
         services.AddSingleton(TenantExistence);
         services.AddSingleton<ITenantExistence>(TenantExistence);
         services.AddScoped<ICurrentCaller>(sp => sp.GetRequiredService<TestCurrentCaller>());
@@ -93,10 +94,10 @@ internal sealed class EntitlementsHarness : IAsyncDisposable
     public bool CallerIsPlatformAdmin { get; set; } = true;
 
     /// <summary>
-    /// The user id every scope created from now on carries as <see cref="ICurrentCaller.UserId"/>;
-    /// <see langword="null"/> means "no validated caller" (the stub then throws, as the real one does).
+    /// The person id every scope created from now on carries as <see cref="ICurrentCaller.PersonId"/>;
+    /// <see langword="null"/> means "no resolved person" (the stub then throws, as the real one does).
     /// </summary>
-    public string? CallerUserId { get; set; } = TestCurrentCaller.DefaultUserId;
+    public PersonId? CallerPerson { get; set; } = TestCurrentCaller.DefaultPerson;
 
     private static string NewPassword() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(20));
 
@@ -278,7 +279,7 @@ internal sealed class EntitlementsHarness : IAsyncDisposable
         await using var connection = new NpgsqlConnection(_ownerConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            "SELECT id, tenant_id, occurred_at, actor_user_id, action, outcome, feature_key, trace_id FROM audit.audit_records ORDER BY id",
+            "SELECT id, tenant_id, occurred_at, actor_person_id, action, outcome, feature_key, trace_id FROM audit.audit_records ORDER BY id",
             connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -287,7 +288,7 @@ internal sealed class EntitlementsHarness : IAsyncDisposable
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 Instant.FromDateTimeOffset(reader.GetFieldValue<DateTimeOffset>(2)),
-                reader.GetString(3),
+                PersonId.From(reader.GetGuid(3)),
                 reader.GetString(4),
                 reader.GetString(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
@@ -345,4 +346,4 @@ internal sealed class EntitlementsHarness : IAsyncDisposable
 
 /// <summary>One row of <c>audit.audit_records</c>, as the owner reads it.</summary>
 internal sealed record AuditRow(
-    Guid Id, Guid TenantId, Instant OccurredAt, string ActorUserId, string Action, string Outcome, string? FeatureKey, string? TraceId);
+    Guid Id, Guid TenantId, Instant OccurredAt, PersonId ActorPersonId, string Action, string Outcome, string? FeatureKey, string? TraceId);

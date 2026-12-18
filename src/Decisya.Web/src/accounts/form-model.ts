@@ -4,7 +4,7 @@
 import type { CreateAccountInput } from '../api/ledger';
 import { exponentOf } from '../money/currencies';
 import { parseMajorToMinor } from '../money/minor-units';
-import { isValidCalendarDate } from './calendar-date';
+import { isValidCalendarDate } from '../shared/calendar-date';
 import {
   decimalsText,
   FIELD_AMOUNT_NEEDED,

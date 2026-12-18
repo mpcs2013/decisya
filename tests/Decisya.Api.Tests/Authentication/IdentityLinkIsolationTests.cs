@@ -53,6 +53,54 @@ public sealed class IdentityLinkIsolationTests(TenancyDatabaseFixture database) 
         }
     }
 
+    /// <summary>
+    /// Issue #402, B401-02 and T401-13, G1 Story 9 (N-1): a caller of an existing tenant who is no member gets the generic 403 on
+    /// every request, no membership, one fixed-text warning per request (no identity, tenant or person value in it), and the
+    /// second request creates no second link. Tenant B's owner lists only B's members.
+    /// </summary>
+    [Fact]
+    public async Task A_refused_caller_of_an_existing_tenant_gets_the_generic_403_no_membership_one_warning_per_request_and_no_second_link()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logs = new CapturingLoggerProvider();
+        await using var host = await RealIdentityOpsHost.StartAsync(database, _issuer, ct, builder => builder.AddProvider(logs));
+        var owner = "sub-" + Guid.NewGuid().ToString("N");
+        var stranger = "sub-" + Guid.NewGuid().ToString("N");
+        var tenant = Guid.NewGuid();
+        using (var provision = await host.GetAsync("/api/tenancy/me", host.TokenFor(owner, tenant.ToString()), ct))
+        {
+            provision.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var ownersPeople = await host.MembershipPeopleAsync(tenant, ct);
+        ownersPeople.Should().ContainSingle();
+        logs.Records.Clear();
+
+        for (var request = 1; request <= 2; request++)
+        {
+            using var refused = await host.GetAsync("/api/tenancy/me", host.TokenFor(stranger, tenant.ToString()), ct);
+
+            await RealIdentityOpsHost.AssertGenericProblemAsync(refused, 403, ct);
+            var link = (await host.LinksOfAsync(stranger, ct)).Should().ContainSingle($"request {request}: one link, never a second").Which;
+            (await host.MembershipsOfPersonAsync(link.Person, ct)).Should().Be(0, $"request {request}: no membership for the refused caller");
+            (await host.MembershipPeopleAsync(tenant, ct)).Should().Equal(ownersPeople, $"request {request}: the tenant's members are unchanged");
+
+            var warnings = logs.Records.Where(r => r.EventId == 2101 && r.Category.EndsWith("TenantMembershipGate", StringComparison.Ordinal)).ToList();
+            warnings.Should().HaveCount(request, "one fixed-text warning per refused request");
+            foreach (var warning in warnings)
+            {
+                foreach (var canary in new[] { stranger, tenant.ToString(), link.Person.ToString("D") })
+                {
+                    warning.Contains(canary).Should().BeFalse("the warning names no identity, tenant or person value");
+                }
+            }
+        }
+
+        using var members = await host.GetAsync("/api/tenancy/members", host.TokenFor(owner, tenant.ToString()), ct);
+        members.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await members.Content.ReadAsStringAsync(ct)).Should().NotContain(stranger);
+    }
+
     [Fact]
     public async Task A_lookup_for_tenant_B_never_returns_tenant_A_s_person_and_each_tenant_user_keeps_their_own()
     {

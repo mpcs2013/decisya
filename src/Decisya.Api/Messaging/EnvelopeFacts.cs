@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Wolverine;
 
@@ -23,9 +24,6 @@ internal static class EnvelopeFacts
 {
     /// <summary>The header that carries the originating caller id. It attributes work, never authorizes it.</summary>
     internal const string CallerIdHeader = "decisya-caller-id";
-
-    /// <summary>The longest caller id the receive side accepts.</summary>
-    internal const int MaxCallerIdLength = 128;
 
     /// <summary>
     /// The exact canonical tenant text or nothing. <see cref="TenantId.TryParse(ReadOnlySpan{char}, out TenantId)"/>
@@ -54,41 +52,17 @@ internal static class EnvelopeFacts
     }
 
     /// <summary>
-    /// 1 to <see cref="MaxCallerIdLength"/> characters, no control character, no leading or
-    /// trailing whitespace (G3 G4-231-02, T-06).
+    /// True only when the caller-id header exists, is non-null and is the canonical person id.
+    /// <see cref="PersonId.TryParse(ReadOnlySpan{char}, out PersonId)"/> already demands exactly 36
+    /// characters, the lower-case "D" form, not <see cref="Guid.Empty"/>, an ordinal round trip and
+    /// no trimming (ADR-0028 decision 8).
     /// </summary>
-    internal static bool IsAcceptableCallerId([NotNullWhen(true)] string? callerId)
+    internal static bool TryReadCaller(Envelope envelope, out PersonId person)
     {
-        if (string.IsNullOrEmpty(callerId) || callerId.Length > MaxCallerIdLength)
-        {
-            return false;
-        }
-
-        if (char.IsWhiteSpace(callerId[0]) || char.IsWhiteSpace(callerId[^1]))
-        {
-            return false;
-        }
-
-        foreach (var c in callerId)
-        {
-            if (char.IsControl(c))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    internal static bool TryReadCaller(Envelope envelope, [NotNullWhen(true)] out string? callerId)
-    {
-        callerId = null;
-        if (envelope.Headers is { } headers && headers.TryGetValue(CallerIdHeader, out var value) && IsAcceptableCallerId(value))
-        {
-            callerId = value;
-            return true;
-        }
-
-        return false;
+        person = default;
+        return envelope.Headers is { } headers
+            && headers.TryGetValue(CallerIdHeader, out var value)
+            && value is not null
+            && PersonId.TryParse(value.AsSpan(), out person);
     }
 }

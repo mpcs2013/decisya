@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Decisya.Modules.IdentityOps.Contracts;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Ostium.Authentication.Jwt.Testing;
 
@@ -49,7 +51,11 @@ public sealed class TenancyEndpointScenarioTests(TenancyDatabaseFixture database
         await using var verify = CreateContext(connectionString, tenant);
         (await verify.Tenants.CountAsync(ct)).Should().Be(1);
         var membership = await verify.Memberships.SingleAsync(ct);
-        membership.UserId.Should().Be(alice);
+        var resolver = factory.Services.GetRequiredService<IPersonResolver>();
+        IdentitySubject.TryCreate(alice, out var subject).Should().BeTrue();
+        var resolved = await resolver.ResolveOrProvisionAsync(TenantResolution.For(TenantId.Parse(tenant)), subject, ct);
+        resolved.Status.Should().Be(PersonResolutionStatus.Resolved, "the first request already linked the identity");
+        membership.PersonId.Should().Be(resolved.Person, "the membership is keyed by the person id, never the identity id");
         membership.Role.Should().Be(TenantRole.Owner);
     }
 
@@ -166,9 +172,11 @@ public sealed class TenancyEndpointScenarioTests(TenancyDatabaseFixture database
         using var body = JsonDocument.Parse(text);
         var members = body.RootElement.GetProperty("members").EnumerateArray().ToList();
         members.Should().ContainSingle();
-        members[0].GetProperty("userId").GetString().Should().Be(alice);
+        members[0].EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["role", "isCaller"], "a member row carries no person id and no identity id (BC-2)");
         members[0].GetProperty("role").GetString().Should().Be("Owner");
+        members[0].GetProperty("isCaller").GetBoolean().Should().BeTrue();
         text.Should().NotContain(bob);
+        text.Should().NotContain(alice, "the identity id is not in the members response");
     }
 
     private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string path, string token, CancellationToken ct)

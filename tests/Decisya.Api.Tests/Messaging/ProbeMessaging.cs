@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Decisya.Api.Messaging;
 using Decisya.ServiceDefaults.Logging;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Wolverine;
 
@@ -34,13 +35,13 @@ public sealed record ProbeObservation(
     string? EnvelopeTenant,
     string? CallerHeader,
     TenantResolution Tenant,
-    string? UserId,
+    PersonId Person,
     bool IsPlatformAdmin,
     string? EnrichedTenant,
     string? EnrichedUserHash,
     TenantResolution TenantSeenByDb,
     TenantResolution TenantAtUse,
-    string? CallerAtUse,
+    PersonId? CallerAtUse,
     bool DbSharesTheHandlersTenantInstance);
 
 /// <summary>Singleton: where the probe handlers write what they saw, and the gate they wait on.</summary>
@@ -106,10 +107,10 @@ public sealed class ProbeDb
     public TenantResolution TenantSeenAtConstruction { get; }
 
     /// <summary>The use-time read: tenant and caller, through the kept references.</summary>
-    public (TenantResolution Tenant, string CallerId) Use()
+    public (TenantResolution Tenant, PersonId CallerId) Use()
     {
         _recorder.UseRead();
-        return (Tenant.Resolution, _caller.UserId);
+        return (Tenant.Resolution, _caller.PersonId);
     }
 }
 
@@ -261,7 +262,7 @@ internal static class ProbeObserve
             envelope.TenantId,
             header,
             tenant.Resolution,
-            caller.UserId,
+            caller.PersonId,
             caller.IsPlatformAdmin,
             enrichment.TenantId,
             enrichment.UserIdHash,

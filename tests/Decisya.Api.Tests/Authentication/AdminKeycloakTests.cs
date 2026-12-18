@@ -3,6 +3,9 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Decisya.Identity.Tests;
+using Decisya.Modules.IdentityOps.Contracts;
+using Decisya.SharedKernel.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Decisya.Api.Tests.Authentication;
@@ -87,7 +90,13 @@ public class AdminKeycloakTests
         adminSub.Should().NotBe(SubOf(alice));
         (await CountAsync(connectionString, "SELECT count(*) FROM entitlements.trial_grants")).Should().Be(1);
         (await CountAsync(connectionString, "SELECT count(*) FROM audit.audit_records")).Should().Be(3);
-        (await CountAsync(connectionString, $"SELECT count(*) FROM audit.audit_records WHERE actor_user_id = '{adminSub}'")).Should().Be(3);
+
+        // The actor is the admin's person id (captured in-process from the host's resolver), never the sub (ADR-0028).
+        IdentitySubject.TryCreate(adminSub, out var subject).Should().BeTrue();
+        var resolution = await factory.Services.GetRequiredService<IPersonResolver>()
+            .ResolveOrProvisionAsync(TenantResolution.For(IdentityOpsScopes.Platform), subject, ct);
+        resolution.Status.Should().Be(PersonResolutionStatus.Resolved);
+        (await CountAsync(connectionString, $"SELECT count(*) FROM audit.audit_records WHERE actor_person_id = '{resolution.Person.ToCanonicalString()}'")).Should().Be(3);
     }
 
     private static string SubOf(string accessToken)

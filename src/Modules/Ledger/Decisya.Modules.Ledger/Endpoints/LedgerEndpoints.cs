@@ -14,9 +14,10 @@ using Microsoft.Net.Http.Headers;
 namespace Decisya.Modules.Ledger.Endpoints;
 
 /// <summary>
-/// The seven <c>/api/ledger</c> operations (issues #341 and #393, G2 "API surface"). The group requires the entitlement
-/// policy of <c>ledger.transactions</c>, which both plans hold; each write also requires
-/// <see cref="LedgerModule.OwnerPolicy"/> and carries a <see cref="LedgerOperationMetadata"/>. There is no
+/// The fourteen <c>/api/ledger</c> operations (issues #341, #393 and #413, G2 "API surface"). The group requires the
+/// entitlement policy of <c>ledger.transactions</c>, which both plans hold; each account write also requires
+/// <see cref="LedgerModule.OwnerPolicy"/>, the five transaction writes do not (owners and members write), and every
+/// write carries a <see cref="LedgerOperationMetadata"/>. There is no
 /// <c>NoEntitlementRequired</c> marker. Handlers are thin: they parse, validate, call the module's handler or
 /// query, and map the outcome. Every response carries <c>Cache-Control: no-store</c>, and none carries a tenant,
 /// actor, role or permission member (F341-04).
@@ -25,6 +26,9 @@ internal static class LedgerEndpoints
 {
     /// <summary>The largest request body any write reads (G3 M341-05 (b)): 4 KiB.</summary>
     internal const int MaxBodyBytes = 4096;
+
+    /// <summary>The largest transaction request body (issue #413, G3 M413-05 (a)): 8 KiB.</summary>
+    internal const int MaxTransactionBodyBytes = TransactionLimits.MaxRequestBodyBytes;
 
     public static RouteGroupBuilder Map(IEndpointRouteBuilder endpoints)
     {
@@ -95,7 +99,259 @@ internal static class LedgerEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        // Transaction writes carry no Ledger.Owner: owners and members both write (G1 Q3 A). The group's entitlement
+        // policy and the membership gate still apply (G3 M413-01 (c)).
+        group.MapPost("/transactions", CreateTransactionAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionCreate))
+            .WithName("Ledger_CreateTransaction")
+            .Produces<TransactionDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/transactions/{transactionId}", GetTransactionAsync)
+            .WithName("Ledger_GetTransaction")
+            .Produces<TransactionDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/transactions/{transactionId}", EditTransactionAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionUpdate))
+            .WithName("Ledger_EditTransaction")
+            .Produces<TransactionDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapDelete("/transactions/{transactionId}", DeleteTransactionAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionDelete))
+            .WithName("Ledger_DeleteTransaction")
+            .Produces<TransactionDeletionDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/transactions/{transactionId}/undo", UndoTransactionDeleteAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionUndo))
+            .WithName("Ledger_UndoTransactionDelete")
+            .Produces<TransactionDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status410Gone);
+
+        group.MapPost("/transactions/{transactionId}/undo-extension", ExtendTransactionUndoAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationTransactionUndoExtend))
+            .WithName("Ledger_ExtendTransactionUndo")
+            .Produces<TransactionDeletionDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status410Gone);
+
+        group.MapGet("/accounts/{accountId}/transactions", ListAccountTransactionsAsync)
+            .WithName("Ledger_ListAccountTransactions")
+            .Produces<TransactionPageDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return group;
+    }
+
+    private static async Task<IResult> CreateTransactionAsync(
+        HttpContext http,
+        CreateTransactionHandler handler,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationTransactionCreate;
+
+        var body = await ReadBodyAsync<CreateTransactionRequest>(http, cancellationToken, MaxTransactionBodyBytes).ConfigureAwait(false);
+        if (body is null)
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var error = TransactionInput.Read(body.AccountId, body.Date, body.Direction, body.Amount, body.Payee, body.Note, out var fields);
+        if (error is not null)
+        {
+            return Reject(http, logger, operation, error);
+        }
+
+        var result = await handler
+            .HandleAsync(
+                new CreateTransaction(fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Created($"/api/ledger/transactions/{result.Transaction!.Id:D}", result.Transaction)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> GetTransactionAsync(
+        string transactionId, HttpContext http, TransactionQueries queries, CancellationToken cancellationToken)
+    {
+        if (!TryReadId(transactionId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var transaction = await queries.GetAsync(id, cancellationToken).ConfigureAwait(false);
+        return transaction is null ? NotFound(http) : TypedResults.Ok(transaction);
+    }
+
+    private static async Task<IResult> EditTransactionAsync(
+        string transactionId,
+        HttpContext http,
+        EditTransactionHandler handler,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationTransactionUpdate;
+
+        if (!TryReadId(transactionId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var body = await ReadBodyAsync<EditTransactionRequest>(http, cancellationToken, MaxTransactionBodyBytes).ConfigureAwait(false);
+        if (body is null)
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var error = TransactionInput.Read(body.AccountId, body.Date, body.Direction, body.Amount, body.Payee, body.Note, out var fields);
+        if (error is not null)
+        {
+            return Reject(http, logger, operation, error);
+        }
+
+        if (!TransactionInput.TryReadVersion(body.Version, out var version))
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var result = await handler
+            .HandleAsync(
+                new EditTransaction(id, version, fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Ok(result.Transaction!)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> DeleteTransactionAsync(
+        string transactionId,
+        HttpContext http,
+        DeleteTransactionHandler handler,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        // No body is read. The id first, then the confirmation, before any query: exactly one header value, equal
+        // (ordinal) to "delete". A missing, empty, repeated or comma-joined value is not a confirmation.
+        if (!TryReadId(transactionId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var confirm = http.Request.Headers[LedgerHeaders.Confirm];
+        if (confirm.Count != 1 || !string.Equals(confirm[0], LedgerHeaders.ConfirmDelete, StringComparison.Ordinal))
+        {
+            return Reject(
+                http, logger, LedgerTelemetry.OperationTransactionDelete, LedgerErrorCodes.ConfirmationRequired,
+                LedgerTelemetry.ReasonConfirmationRequired);
+        }
+
+        var result = await handler.HandleAsync(new DeleteTransaction(id), cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Ok(result.Deletion!)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> UndoTransactionDeleteAsync(
+        string transactionId, HttpContext http, UndoTransactionDeleteHandler handler, CancellationToken cancellationToken)
+    {
+        if (!TryReadId(transactionId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var result = await handler.HandleAsync(new UndoTransactionDelete(id), cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Ok(result.Transaction!)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> ExtendTransactionUndoAsync(
+        string transactionId, HttpContext http, ExtendTransactionUndoHandler handler, CancellationToken cancellationToken)
+    {
+        if (!TryReadId(transactionId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        var result = await handler.HandleAsync(new ExtendTransactionUndo(id), cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == TransactionOutcome.Succeeded
+            ? TypedResults.Ok(result.Deletion!)
+            : TransactionRefusal(http, result.Outcome);
+    }
+
+    private static async Task<IResult> ListAccountTransactionsAsync(
+        string accountId,
+        HttpContext http,
+        TransactionQueries queries,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationTransactionList;
+
+        if (!TryReadId(accountId, out var id))
+        {
+            return NotFound(http);
+        }
+
+        // Both parameters are checked before any query. A parameter given twice is refused with its code; any other
+        // query parameter is not read.
+        var query = http.Request.Query;
+
+        var pageSize = TransactionPageSizes.Default;
+        if (query.TryGetValue("pageSize", out var sizeValues)
+            && (sizeValues.Count != 1 || !TransactionInput.TryReadPageSize(sizeValues[0], out pageSize)))
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.PageSizeInvalid);
+        }
+
+        TransactionCursor? after = null;
+        if (query.TryGetValue("cursor", out var cursorValues))
+        {
+            if (cursorValues.Count != 1)
+            {
+                return Reject(http, logger, operation, LedgerErrorCodes.CursorInvalid);
+            }
+
+            if (!string.IsNullOrEmpty(cursorValues[0]))
+            {
+                if (!TransactionCursor.TryParse(cursorValues[0], out var parsed))
+                {
+                    return Reject(http, logger, operation, LedgerErrorCodes.CursorInvalid);
+                }
+
+                after = parsed;
+            }
+        }
+
+        var page = await queries.ListAsync(id, pageSize, after, cancellationToken).ConfigureAwait(false);
+        return page is null ? NotFound(http) : TypedResults.Ok(page);
     }
 
     private static async Task<IResult> ListAccountsAsync(AccountQueries queries, CancellationToken cancellationToken)
@@ -297,7 +553,7 @@ internal static class LedgerEndpoints
     /// content type with an absent or <c>utf-8</c> charset, the 4 KiB limit, then the strict parse. A parser
     /// exception is never logged and its message never used: it can echo a member name or a value.
     /// </summary>
-    private static async Task<T?> ReadBodyAsync<T>(HttpContext http, CancellationToken cancellationToken)
+    private static async Task<T?> ReadBodyAsync<T>(HttpContext http, CancellationToken cancellationToken, int maxBytes = MaxBodyBytes)
         where T : class
     {
         var request = http.Request;
@@ -307,7 +563,7 @@ internal static class LedgerEndpoints
             return null;
         }
 
-        if (!LimitBody(request))
+        if (!LimitBody(request, maxBytes))
         {
             return null;
         }
@@ -335,14 +591,14 @@ internal static class LedgerEndpoints
     }
 
     /// <summary>
-    /// Enforces the 4 KiB limit. When the server lets the endpoint set it, set it. When the feature is read-only
-    /// or absent, the limit would silently vanish, so refuse unless <c>Content-Length</c> is present and within it.
-    /// A declared length above the limit is refused either way.
+    /// Enforces the body limit (4 KiB for accounts, 8 KiB for transactions). When the server lets the endpoint set it,
+    /// set it. When the feature is read-only or absent, the limit would silently vanish, so refuse unless
+    /// <c>Content-Length</c> is present and within it. A declared length above the limit is refused either way.
     /// </summary>
-    private static bool LimitBody(HttpRequest request)
+    private static bool LimitBody(HttpRequest request, int maxBytes)
     {
         var declared = request.ContentLength;
-        if (declared is > MaxBodyBytes)
+        if (declared > maxBytes)
         {
             return false;
         }
@@ -350,19 +606,38 @@ internal static class LedgerEndpoints
         var feature = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (feature is { IsReadOnly: false })
         {
-            feature.MaxRequestBodySize = MaxBodyBytes;
+            feature.MaxRequestBodySize = maxBytes;
             return true;
         }
 
-        return declared is >= 0 and <= MaxBodyBytes;
+        return declared is >= 0 && declared <= maxBytes;
     }
 
-    /// <summary>A 400 at the endpoint: a count and a Warning with the bounded reason <c>invalid</c>, and a body with only the code.</summary>
-    private static ProblemHttpResult Reject(HttpContext http, ILogger logger, string operation, string code)
+    /// <summary>A 400 at the endpoint: a count and a Warning with a bounded reason (default <c>invalid</c>), and a body with only the code.</summary>
+    private static ProblemHttpResult Reject(
+        HttpContext http, ILogger logger, string operation, string code, string reason = LedgerTelemetry.ReasonInvalid)
     {
-        LedgerWriteReport.Refused(logger, null, operation, LedgerTelemetry.ReasonInvalid);
+        LedgerWriteReport.Refused(logger, null, operation, reason);
         return Problem(http, StatusCodes.Status400BadRequest, code);
     }
+
+    /// <summary>
+    /// A transaction write's refusal. The 404 is the one generic body (a missing, pending, purged, malformed or another
+    /// space's id, account or destination look the same); a 400, 409 and 410 carry only a <c>code</c>.
+    /// </summary>
+    private static ProblemHttpResult TransactionRefusal(HttpContext http, TransactionOutcome outcome) => outcome switch
+    {
+        TransactionOutcome.Forbidden => Problem(http, StatusCodes.Status403Forbidden),
+        TransactionOutcome.NotFound => NotFound(http),
+        TransactionOutcome.CurrencyMismatch => Problem(http, StatusCodes.Status400BadRequest, LedgerErrorCodes.CurrencyMismatch),
+        TransactionOutcome.DateInvalid => Problem(http, StatusCodes.Status400BadRequest, LedgerErrorCodes.TransactionDateInvalid),
+        TransactionOutcome.TransactionChanged => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.TransactionChanged),
+        TransactionOutcome.TransactionUnchanged => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.TransactionUnchanged),
+        TransactionOutcome.BalanceOutOfRange => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.BalanceOutOfRange),
+        TransactionOutcome.UndoExpired => Problem(http, StatusCodes.Status410Gone, LedgerErrorCodes.UndoExpired),
+        TransactionOutcome.UndoExtensionLimit => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.UndoExtensionLimit),
+        _ => throw new InvalidOperationException("The ledger handler returned an undefined outcome."),
+    };
 
     private static ProblemHttpResult Refusal(HttpContext http, LedgerOutcome outcome, OpeningDateLimit? limit) => outcome switch
     {

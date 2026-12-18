@@ -27,8 +27,9 @@ internal sealed class TenantOwnerAuthorizationHandler(
             return;
         }
 
+        var person = caller.PersonId;
         var isOwner = await db.Memberships
-            .Where(m => m.UserId == caller.UserId)
+            .Where(m => m.PersonId == person)
             .Select(m => m.Role)
             .AnyAsync(role => role == TenantRole.Owner)
             .ConfigureAwait(false);

@@ -150,7 +150,7 @@ public class AuditModuleBoundaryTests
     }
 
     [Fact]
-    public void AuditAction_has_exactly_the_eight_values_1_to_8()
+    public void AuditAction_has_exactly_the_thirteen_values_1_to_13()
     {
         Enum.GetValues<AuditAction>().Select(v => (v.ToString(), (int)v)).Should().BeEquivalentTo(
             new (string, int)[]
@@ -158,6 +158,8 @@ public class AuditModuleBoundaryTests
                 ("EntitlementsTrialStart", 1), ("EntitlementsOverrideGrant", 2), ("EntitlementsOverrideRevoke", 3),
                 ("LedgerAccountCreate", 4), ("LedgerAccountRename", 5), ("LedgerAccountCurrencyChange", 6),
                 ("LedgerAccountOpeningBalanceCorrect", 7), ("LedgerAccountDelete", 8),
+                ("LedgerTransactionCreate", 9), ("LedgerTransactionUpdate", 10), ("LedgerTransactionDelete", 11),
+                ("LedgerTransactionUndo", 12), ("LedgerTransactionUndoExtend", 13),
             });
     }
 
@@ -245,10 +247,13 @@ public class AuditModuleBoundaryTests
 
     /// <summary>G3 G4-24-05 (T-08): the stored actor id is pseudonymous personal data, masked if it is ever rendered.</summary>
     [Fact]
-    public void AuditRecord_ActorUserId_carries_Sensitive()
+    public void AuditRecord_ActorPersonId_is_of_a_type_that_carries_Sensitive()
     {
-        typeof(AuditRecord).GetProperty(nameof(AuditRecord.ActorUserId))!
-            .GetCustomAttributes(typeof(SensitiveAttribute), inherit: true).Should().NotBeEmpty();
+        // #402: the actor is the person id, masked by its type; the identity id is no member of the record.
+        var property = typeof(AuditRecord).GetProperty(nameof(AuditRecord.ActorPersonId))!;
+
+        property.PropertyType.GetCustomAttributes(typeof(SensitiveAttribute), inherit: true).Should().NotBeEmpty();
+        typeof(AuditRecord).GetProperty("ActorUserId").Should().BeNull();
     }
 
     // ---- Story 3: time is a NodaTime Instant, never a DateTime ----

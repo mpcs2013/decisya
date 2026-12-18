@@ -2,6 +2,7 @@ using Decisya.Modules.Tenancy.Application;
 using Decisya.Modules.Tenancy.Domain;
 using Decisya.Modules.Tenancy.Infrastructure;
 using Decisya.Modules.Tenancy.Tests.TestSupport;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Decisya.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -20,8 +21,8 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
 {
     private static readonly Instant Now = SystemClock.Instance.GetCurrentInstant();
 
-    private static TenantMembershipGate CreateGate(TenancyDbContext db, TenantId t, string userId) =>
-        new(db, new TestCurrentTenant { Resolution = TenantResolution.For(t) }, new StubCurrentCaller(userId), SystemClock.Instance, new ReservedTenantIds([]), NullLogger<TenantMembershipGate>.Instance);
+    private static TenantMembershipGate CreateGate(TenancyDbContext db, TenantId t, PersonId person) =>
+        new(db, new TestCurrentTenant { Resolution = TenantResolution.For(t) }, new StubCurrentCaller(person), SystemClock.Instance, new ReservedTenantIds([]), NullLogger<TenantMembershipGate>.Instance);
 
     /// <summary>Story 1 Scenario 4: "A caller whose tenant already exists but who has no membership of her own is not silently added to it."</summary>
     [Fact]
@@ -29,17 +30,19 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var t = TenantId.New();
+        var bob = PersonId.New();
+        var intruder = PersonId.New();
         var db = await pg.CreateDatabaseAsync<TenancyDbContext>(cancellationToken);
 
         await using (var seed = db.CreateContext(t))
         {
             seed.Tenants.Add(new Tenant(t, Now));
-            seed.Memberships.Add(new Membership(t, "dev-bob", TenantRole.Owner, Now));
+            seed.Memberships.Add(new Membership(t, bob, TenantRole.Owner, Now));
             await seed.SaveChangesAsync(cancellationToken);
         }
 
         await using var ctx = db.CreateContext(t);
-        var gate = CreateGate(ctx, t, "intruder-sub");
+        var gate = CreateGate(ctx, t, intruder);
 
         var result = await gate.EnsureAsync(cancellationToken);
 
@@ -47,7 +50,7 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
 
         await using var verify = db.CreateContext(t);
         (await verify.Memberships.CountAsync(cancellationToken)).Should().Be(1);
-        (await verify.Memberships.AnyAsync(m => m.UserId == "intruder-sub", cancellationToken)).Should().BeFalse();
+        (await verify.Memberships.AnyAsync(m => m.PersonId == intruder, cancellationToken)).Should().BeFalse();
     }
 
     /// <summary>G3 red test: "Pre-seed a Member row for X: X gets Member (not upgraded)."</summary>
@@ -56,24 +59,25 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var t = TenantId.New();
+        var carol = PersonId.New();
         var db = await pg.CreateDatabaseAsync<TenancyDbContext>(cancellationToken);
 
         await using (var seed = db.CreateContext(t))
         {
             seed.Tenants.Add(new Tenant(t, Now));
-            seed.Memberships.Add(new Membership(t, "dev-carol", TenantRole.Member, Now));
+            seed.Memberships.Add(new Membership(t, carol, TenantRole.Member, Now));
             await seed.SaveChangesAsync(cancellationToken);
         }
 
         await using var ctx = db.CreateContext(t);
-        var gate = CreateGate(ctx, t, "dev-carol");
+        var gate = CreateGate(ctx, t, carol);
 
         var result = await gate.EnsureAsync(cancellationToken);
 
         result.Should().Be(TenantMembershipResult.Member);
 
         await using var verify = db.CreateContext(t);
-        var membership = await verify.Memberships.SingleAsync(m => m.UserId == "dev-carol", cancellationToken);
+        var membership = await verify.Memberships.SingleAsync(m => m.PersonId == carol, cancellationToken);
         membership.Role.Should().Be(TenantRole.Member, "the gate must never upgrade an existing role");
     }
 
@@ -96,7 +100,7 @@ public sealed class TenantMembershipGateTests(PostgresFixture pg)
 
         var currentTenant = new TestCurrentTenant { Resolution = TenantResolution.NoTenant };
         await using var ctx = db.CreateContext(currentTenant);
-        var gate = new TenantMembershipGate(ctx, currentTenant, new StubCurrentCaller("dev-admin"), SystemClock.Instance, new ReservedTenantIds([]), NullLogger<TenantMembershipGate>.Instance);
+        var gate = new TenantMembershipGate(ctx, currentTenant, new StubCurrentCaller(PersonId.New()), SystemClock.Instance, new ReservedTenantIds([]), NullLogger<TenantMembershipGate>.Instance);
 
         var act = () => gate.EnsureAsync(cancellationToken);
 

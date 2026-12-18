@@ -60,6 +60,7 @@ public static class TenancyModule
         services.AddScoped<TenantMembershipGate>();
         services.AddScoped<ITenantExistence, TenantExistence>();
         services.AddScoped<ICallerTenantRole, CallerTenantRole>();
+        services.AddScoped<ITenantMemberSet, TenantMemberSet>();
 
         services.AddAuthorizationBuilder()
             .AddPolicy(TenancyPolicies.OwnerPolicyName, policy => policy.Requirements.Add(new TenantOwnerRequirement()));

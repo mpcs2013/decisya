@@ -1,3 +1,5 @@
+using Decisya.SharedKernel.Identity;
+
 namespace Decisya.ServiceDefaults.Logging;
 
 /// <summary>
@@ -28,7 +30,16 @@ public interface ILogEnrichmentContext
     /// <summary>
     /// Sets the ambient tenant and user for the current asynchronous flow.
     /// <paramref name="userId"/> is hashed immediately and only the hash is stored.
-    /// Disposing the returned handle restores the previous values.
+    /// Disposing the returned handle restores the previous values. This is the BFF's form: no
+    /// Decisya.* assembly except Decisya.Bff and Decisya.ServiceDefaults calls it after #402.
     /// </summary>
     IDisposable Begin(string? tenantId, string? userId);
+
+    /// <summary>
+    /// Sets the ambient tenant and person for the current flow. The person is hashed at once by
+    /// <c>UserIdHasher.HashPerson</c> and only the hash is stored; <see langword="null"/> means no
+    /// <c>user_id</c> on the lines. An uninitialized person throws <see cref="ArgumentException"/>.
+    /// Disposing the returned handle restores the previous values.
+    /// </summary>
+    IDisposable BeginForPerson(string? tenantId, PersonId? person);
 }

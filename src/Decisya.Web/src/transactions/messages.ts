@@ -1,0 +1,200 @@
+// Every fixed text of the transactions screen (#417 D7). English, the interface language. The only
+// server values ever shown are the account name, the transaction's own date, payee, note and amount,
+// and the server's numbers of remaining time and extensions left, all passed in as arguments. A
+// text never holds a status, a code, a title, a detail or a trace id (R-W32). When the undo
+// window ends, the texts say that the transaction is deleted and promise nothing more.
+
+import type { UndoLabel } from './undo-model';
+
+/**
+ * A text in parts. A member's own text (payee, account name) is its own part so that the screen
+ * wraps it in bdi; plainText joins the parts for tests and for any sink that cannot hold elements.
+ */
+export type MessagePart = string | { readonly member: string };
+export type Message = readonly MessagePart[];
+
+export function plainText(message: Message): string {
+  return message.map((part) => (typeof part === 'string' ? part : part.member)).join('');
+}
+
+// Headings and labels
+export const HEADING_BALANCE = 'Current balance: ';
+export const HEADING_ADD = 'Add a transaction';
+export const HEADING_LIST = 'Transactions';
+export const HEADING_PENDING = 'Pending deletions';
+export const HEADING_EDIT = 'Edit transaction';
+export const BACK_TO_ACCOUNTS = 'Back to accounts';
+export const LOADING = 'Loading your transactions.';
+export const EMPTY_LIST = 'There is no transaction yet.';
+export const END_OF_LIST = 'The end of the list is reached.';
+export const BALANCE_AFTER = 'Balance after: ';
+
+export const NOT_FOUND_HEADING = 'Account not found';
+export const NOT_FOUND_TEXT = 'This account does not exist or is not available to you.';
+
+export const LEGEND_DIRECTION = 'Income or spending';
+export const LABEL_INCOME = 'Income';
+export const LABEL_SPENDING = 'Spending';
+export const LABEL_DATE = 'Date';
+export const HINT_DATE = 'Format YYYY-MM-DD';
+export const LABEL_PAYEE = 'Payee';
+export const LABEL_NOTE = 'Note (optional)';
+export const LABEL_ACCOUNT = 'Account';
+export const LABEL_PAGE_SIZE = 'Lines per page';
+
+export function labelAmount(code: string): string {
+  return `Amount in ${code}`;
+}
+
+// Actions
+export const SUBMIT_ADD = 'Add transaction';
+export const SUBMIT_SAVE = 'Save';
+export const CANCEL_ACTION = 'Cancel';
+export const EDIT_ACTION = 'Edit';
+export const DELETE_ACTION = 'Delete';
+export const CONFIRM_DELETE = 'Delete transaction';
+export const SHOW_MORE = 'Show more';
+export const UNDO_ACTION = 'Undo';
+export const ADD_TIME_ACTION = 'Add time';
+export const RELOAD_LATEST = 'Reload the latest version';
+
+// History (Q3)
+export const HISTORY_TAG = 'History';
+export const HISTORY_EXPLANATION =
+  'This entry is dated before the opening date of the account. It does not change the current balance.';
+
+// Delete dialog (Q6)
+export const DELETE_TITLE = 'Delete this transaction?';
+export const DELETE_DESCRIPTION_TAIL =
+  '. The balance changes at once. You can undo the deletion for 60 seconds, and only while this page stays open.';
+
+// Refusals and failures (D7)
+export const LOAD_FAILED = 'The transactions could not be loaded. Reload the page to try again.';
+export const LOAD_FORBIDDEN = 'Transactions are not available to you.';
+export const WRITE_FORBIDDEN = 'This change could not be made. Reload the page and try again.';
+export const WRITE_FAILED = 'Something went wrong. Try again.';
+export const INVALID = 'Check the fields and try again.';
+export const CURRENCY_MISMATCH = 'This account uses a different currency. Reload the page and try again.';
+export const BALANCE_OUT_OF_RANGE = 'This would take the balance beyond the largest amount that can be kept.';
+export const CHANGED = 'Someone changed this transaction while you were editing it. Nothing was saved.';
+export const UNCHANGED = 'Nothing was changed.';
+export const GONE = 'This transaction or account no longer exists.';
+export const NOT_CONFIRMED = 'The deletion was not confirmed. Try again.';
+export const DELETE_CHANGED = 'Someone changed this transaction. The list has been reloaded.';
+export const TOO_LATE = 'It is too late to undo. The transaction stays deleted.';
+export const DELETION_GONE = 'This deletion can no longer be undone here.';
+export const LIMIT_SENTENCE = 'You cannot add more time. The undo ends when the countdown reaches 0:00.';
+
+// Field errors (D8)
+export const FIELD_DIRECTION_MISSING = 'Choose Income or Spending.';
+export const FIELD_AMOUNT_SIGNED = 'Enter the amount without a sign, and choose Income or Spending.';
+export const FIELD_AMOUNT_EMPTY = 'Enter an amount.';
+export const FIELD_AMOUNT_NOT_A_NUMBER = 'Enter the amount as a number, for example 45.50.';
+export const FIELD_AMOUNT_TOO_LARGE = 'The amount is too large.';
+export const FIELD_AMOUNT_ZERO = 'Enter an amount greater than 0.';
+export const FIELD_DATE_EMPTY = 'Enter the date.';
+export const FIELD_DATE_FORMAT = 'Enter the date as YYYY-MM-DD, for example 2026-12-01.';
+export const FIELD_PAYEE_EMPTY = 'Enter the payee.';
+export const FIELD_PAYEE_TOO_LONG = 'The payee can have at most 80 characters.';
+export const FIELD_NOTE_TOO_LONG = 'The note can have at most 500 characters.';
+
+export function decimalsText(code: string, places: number): string {
+  return `${code} allows at most ${String(places)} decimal places.`;
+}
+
+// The page status region
+export const LIST_RELOADED = 'The list changed and was reloaded from the start.';
+export const MOVED_BEFORE = 'Moved to ';
+export const MOVED_AFTER = '.';
+
+export function addedMessage(payee: string, date: string, amount: string): Message {
+  return ['Transaction added: ', { member: payee }, `, ${date}, ${amount}.`];
+}
+
+export function moreShown(count: number): string {
+  return count === 1 ? '1 more line shown.' : `${String(count)} more lines shown.`;
+}
+
+// The move sentence of the edit dialog: the typed text is never converted.
+export function moveSentence(destination: string, typed: string, source: string): string {
+  const head = `This account uses ${destination}. The amount is not converted`;
+  return typed === '' ? `${head}.` : `${head}: ${typed} ${source} becomes ${typed} ${destination}.`;
+}
+
+// The undo panel
+export const UNDO_AVAILABLE = 'Undo available for ';
+export const ENDING_SOON = 'Ending soon';
+export const ENDED_ENTRY = 'The undo window has ended. The transaction is deleted.';
+export const DELETED_WORD = 'Deleted. ';
+export const UNDO_HIDDEN_BEFORE = ' deletion of ';
+export const ADD_TIME_HIDDEN_BEFORE = ' of 1 minute to the undo of ';
+
+export function extensionsLeftText(count: number): string {
+  return count === 1 ? '1 extension left' : `${String(count)} extensions left`;
+}
+
+// Labels of an undo entry (Q9)
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+const COUNTS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+function ordinalWord(position: number): string {
+  return ORDINALS[position - 1] ?? `number ${String(position)}`;
+}
+
+function countWord(count: number): string {
+  return COUNTS[count] ?? String(count);
+}
+
+/** The label of an entry in parts, the payee as its own member part. */
+export function labelMessage(label: UndoLabel): Message {
+  switch (label.kind) {
+    case 'payee':
+      return [{ member: label.payee }];
+    case 'details':
+      return [{ member: label.payee }, `, ${label.date}, ${label.amountText}`];
+    case 'ordinal':
+      return [
+        { member: label.payee },
+        `, ${label.date}, ${label.amountText}, ${ordinalWord(label.position)} of ${countWord(label.of)}`,
+      ];
+  }
+}
+
+// The announcer texts, built from their arguments only (D7).
+export function deletedAnnouncement(label: UndoLabel, duration: string): Message {
+  return ['Transaction deleted: ', ...labelMessage(label), `. You can undo it for ${duration}.`];
+}
+
+export function warningAnnouncement(label: UndoLabel, canExtend: boolean): Message {
+  return canExtend
+    ? ['The undo of ', ...labelMessage(label), ' ends in 30 seconds. You can add one more minute.']
+    : ['The undo of ', ...labelMessage(label), ' ends in 30 seconds and cannot be extended.'];
+}
+
+export function extendedAnnouncement(label: UndoLabel, duration: string, extensionsLeft: number): Message {
+  return [
+    'Added one minute. The undo of ',
+    ...labelMessage(label),
+    ` ends in ${duration}. ${extensionsLeftText(extensionsLeft)}.`,
+  ];
+}
+
+export function limitAnnouncement(label: UndoLabel): Message {
+  return ['You cannot add more time to the undo of ', ...labelMessage(label), '.'];
+}
+
+export function expiredAnnouncement(label: UndoLabel): Message {
+  return ['The undo window of ', ...labelMessage(label), ' has ended. The transaction is deleted.'];
+}
+
+export function tooLateAnnouncement(label: UndoLabel): Message {
+  return [`${TOO_LATE} `, ...labelMessage(label), '.'];
+}
+
+export function goneAnnouncement(label: UndoLabel): Message {
+  return [`${DELETION_GONE} `, ...labelMessage(label), '.'];
+}
+
+export function restoredAnnouncement(label: UndoLabel): Message {
+  return ['Transaction restored: ', ...labelMessage(label), '.'];
+}

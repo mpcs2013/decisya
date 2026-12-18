@@ -1,3 +1,4 @@
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,18 +21,18 @@ public sealed class CtorReadsResolution
     public TenantResolution Frozen => _frozen;
 }
 
-/// <summary>A constructor that reads <c>ICurrentCaller.UserId</c>: throws before the check on a refused message.</summary>
-public sealed class CtorReadsUserId
+/// <summary>A constructor that reads <c>ICurrentCaller.PersonId</c>: throws before the check on a refused message.</summary>
+public sealed class CtorReadsPersonId
 {
-    private readonly string _user;
+    private readonly PersonId _person;
 
-    public CtorReadsUserId(ICurrentCaller caller)
+    public CtorReadsPersonId(ICurrentCaller caller)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        _user = caller.UserId;
+        _person = caller.PersonId;
     }
 
-    public string User => _user;
+    public PersonId Person => _person;
 }
 
 /// <summary>A field initializer that reads <c>ICurrentCaller.IsPlatformAdmin</c> (it compiles into the constructor).</summary>

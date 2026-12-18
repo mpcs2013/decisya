@@ -8,11 +8,11 @@ namespace Decisya.ArchitectureTests;
 /// Issue #231, R16 (G3 G4-231-09; ADR-0024 amendment 2 item 1). WolverineFx 6.39.1 builds a handler's
 /// scoped dependencies before the envelope tenant middleware has set the tenant, so a dependency that
 /// reads the tenant or the caller when it is <i>constructed</i> sees <c>Invalid</c> (or throws, for
-/// <c>UserId</c>) and freezes it. The approved pattern keeps the <c>ICurrentTenant</c> /
+/// <c>PersonId</c>) and freezes it. The approved pattern keeps the <c>ICurrentTenant</c> /
 /// <c>ICurrentCaller</c> reference and reads it when it is used.
 /// <para>
-/// Banned: <c>ICurrentTenant.get_Resolution</c>, <c>ICurrentCaller.get_UserId</c> and
-/// <c>get_IsPlatformAdmin</c>, every <c>RequestCaller</c> getter, and <c>IMessageBus.get_TenantId</c>,
+/// Banned: <c>ICurrentTenant.get_Resolution</c>, <c>ICurrentCaller.get_PersonId</c> (was <c>get_UserId</c> until #402) and
+/// <c>get_IsPlatformAdmin</c>, every <c>RequestCaller</c> getter (<c>ResolvedPerson</c> included), and <c>IMessageBus.get_TenantId</c>,
 /// matched by the referenced method's declaring type and exact name (a generic instance resolves to its
 /// element). Checked: the own IL of every instance and static constructor (field initializers compile
 /// into them), and the body of every <c>IServiceProvider</c> factory passed to a DI registration
@@ -35,10 +35,11 @@ public static class ConstructionTimeTenantReadRule
     internal static readonly IReadOnlySet<(string DeclaringType, string Name)> BannedMembers = new HashSet<(string, string)>
     {
         ("Decisya.SharedKernel.Tenancy.ICurrentTenant", "get_Resolution"),
-        ("Decisya.SharedKernel.Tenancy.ICurrentCaller", "get_UserId"),
+        ("Decisya.SharedKernel.Tenancy.ICurrentCaller", "get_PersonId"),
         ("Decisya.SharedKernel.Tenancy.ICurrentCaller", "get_IsPlatformAdmin"),
         ("Decisya.Api.Authentication.RequestCaller", "get_Resolution"),
-        ("Decisya.Api.Authentication.RequestCaller", "get_UserId"),
+        ("Decisya.Api.Authentication.RequestCaller", "get_PersonId"),
+        ("Decisya.Api.Authentication.RequestCaller", "get_ResolvedPerson"),
         ("Decisya.Api.Authentication.RequestCaller", "get_IsPlatformAdmin"),
         ("Decisya.Api.Authentication.RequestCaller", "get_HasMfaLevel"),
         ("Wolverine.IMessageBus", "get_TenantId"),

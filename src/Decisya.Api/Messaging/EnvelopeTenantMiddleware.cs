@@ -26,15 +26,16 @@ namespace Decisya.Api.Messaging;
 /// <see cref="RequestCaller"/> stays <c>Invalid</c>. Constructors stay free of I/O for the same reason.
 /// </para>
 /// <list type="bullet">
-/// <item>The envelope tenant must be the exact canonical text (see <see cref="EnvelopeFacts.TryReadTenant"/>).</item>
-/// <item>The caller id only attributes the work. The platform-admin and MFA facts are always
+/// <item>The envelope tenant must be the exact canonical text (see <see cref="EnvelopeFacts.TryReadTenant"/>)
+/// and not a reserved scope.</item>
+/// <item>The caller id must be a canonical person id; it only attributes the work. The platform-admin and MFA facts are always
 /// <see langword="false"/> for a message: neither is ever read from an envelope.</item>
 /// <item>A refusal returns <see cref="HandlerContinuation.Stop"/>: no exception, so no retry and no
 /// dead letter, and the handler never runs (its dependencies may already be built, see above, but
 /// are never used). It writes one log event and adds one to the
 /// refusal metric, with the reason as the metric's only tag. It applies to every handler, with or
 /// without <c>[AllowCrossTenant]</c>: there is no tenant-less handler.</item>
-/// <item>The scope's <see cref="ILogEnrichmentContext"/> begins with the tenant and the caller id
+/// <item>The scope's <see cref="ILogEnrichmentContext"/> begins with the tenant and the person id
 /// (stored hashed) for the handler's duration, so handler logs carry <c>tenant_id</c> and
 /// <c>user_id</c> like HTTP logs do.</item>
 /// </list>
@@ -58,7 +59,13 @@ public sealed class EnvelopeTenantMiddleware(
             return Refuse(envelope, tenantReason.Value);
         }
 
-        if (!EnvelopeFacts.TryReadCaller(envelope, out var callerId))
+        if (ReservedScopes.TenantIds.Contains(tenant))
+        {
+            // A reserved scope (the platform scope) never serves a message (#402, N-2).
+            return Refuse(envelope, EnvelopeRefusalReason.Malformed);
+        }
+
+        if (!EnvelopeFacts.TryReadCaller(envelope, out var person))
         {
             return Refuse(envelope, EnvelopeRefusalReason.NoCaller);
         }
@@ -72,11 +79,10 @@ public sealed class EnvelopeTenantMiddleware(
         {
             // The message scope's RequestCaller is fresh: it is set exactly once, here, and the
             // platform-admin and MFA facts are false by construction.
-            // Message scopes carry no person until #402 (ADR-0028 interim state): person is null.
-            requestCaller.Set(resolution, callerId, person: null, isPlatformAdmin: false, hasMfaLevel: false);
+            requestCaller.Set(resolution, person, isPlatformAdmin: false, hasMfaLevel: false);
         }
         else if (requestCaller.Resolution != resolution
-            || !string.Equals(requestCaller.UserId, callerId, StringComparison.Ordinal)
+            || requestCaller.ResolvedPerson != person
             || requestCaller.IsPlatformAdmin
             || requestCaller.HasMfaLevel)
         {
@@ -86,7 +92,7 @@ public sealed class EnvelopeTenantMiddleware(
             return Refuse(envelope, EnvelopeRefusalReason.Malformed);
         }
 
-        _enrichmentScope = enrichment.Begin(tenant.ToString(), callerId);
+        _enrichmentScope = enrichment.BeginForPerson(tenant.ToString(), person);
         return HandlerContinuation.Continue;
     }
 

@@ -43,6 +43,9 @@ internal sealed class Account : ITenantScoped
 
     public Instant CreatedAt { get; private set; }
 
+    /// <summary>Incremented only by <c>AccountLock</c>, to hold the row lock until commit. Holds no money; never on the wire.</summary>
+    public long LockVersion { get; private set; }
+
     /// <summary>The opening balance in the account's currency (zero when none was given). Not mapped.</summary>
     public Money OpeningBalance => Money.FromMinorUnits(OpeningBalanceMinor, Currency);
 

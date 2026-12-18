@@ -27,7 +27,7 @@ public sealed class AuditIsolationTests(PostgresFixture pg)
             tenant,
             action,
             action == AuditAction.EntitlementsTrialStart ? null : "forecasting.scenarios",
-            "3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59",
+            Decisya.SharedKernel.Identity.PersonId.From(Guid.Parse("3f2d1c9a-8b7e-4d6c-a5f4-0e1d2c3b4a59")),
             At,
             "4bf92f3577b34da6a3ce929d0e0e4736");
 

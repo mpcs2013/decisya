@@ -15,7 +15,7 @@ public class ConstructionTimeAndChainlessRuleTests
 {
     [Theory]
     [InlineData(typeof(CtorReadsResolution), ".ctor", "ICurrentTenant.get_Resolution")]
-    [InlineData(typeof(CtorReadsUserId), ".ctor", "ICurrentCaller.get_UserId")]
+    [InlineData(typeof(CtorReadsPersonId), ".ctor", "ICurrentCaller.get_PersonId")]
     [InlineData(typeof(FieldInitializerReadsIsPlatformAdmin), ".ctor", "ICurrentCaller.get_IsPlatformAdmin")]
     [InlineData(typeof(DiFactoryReadsResolution), "Register", "ICurrentTenant.get_Resolution")]
     public void R16_fails_on_a_read_at_construction_time_and_names_the_type_the_site_and_the_member(Type fixture, string site, string member)

@@ -1,5 +1,5 @@
 using Decisya.Modules.Audit.Contracts;
-using Decisya.SharedKernel.Observability;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
 using NodaTime;
 
@@ -19,13 +19,13 @@ internal sealed class AuditRecord : ITenantScoped
     }
 
     private AuditRecord(
-        TenantId tenantId, AuditAction action, string? featureKey, string actorUserId, Instant occurredAt, string? traceId, Guid? subjectId)
+        TenantId tenantId, AuditAction action, string? featureKey, PersonId actorPersonId, Instant occurredAt, string? traceId, Guid? subjectId)
     {
         Id = Guid.CreateVersion7();
         SubjectId = subjectId;
         TenantId = tenantId;
         OccurredAt = occurredAt;
-        ActorUserId = actorUserId;
+        ActorPersonId = actorPersonId;
         Action = action;
         Outcome = AuditOutcome.Succeeded;
         FeatureKey = featureKey;
@@ -38,9 +38,8 @@ internal sealed class AuditRecord : ITenantScoped
 
     public Instant OccurredAt { get; }
 
-    /// <summary>The opaque IdP <c>sub</c> of the admin who ran the command. Pseudonymous personal data (G1 R-2): masked if ever rendered.</summary>
-    [Sensitive]
-    public string ActorUserId { get; } = string.Empty;
+    /// <summary>The person id (ADR-0028) of the caller who ran the command; never the identity id.</summary>
+    public PersonId ActorPersonId { get; }
 
     public AuditAction Action { get; }
 
@@ -54,6 +53,6 @@ internal sealed class AuditRecord : ITenantScoped
     public Guid? SubjectId { get; }
 
     public static AuditRecord Create(
-        TenantId tenantId, AuditAction action, string? featureKey, string actorUserId, Instant occurredAt, string? traceId, Guid? subjectId = null) =>
-        new(tenantId, action, featureKey, actorUserId, occurredAt, traceId, subjectId);
+        TenantId tenantId, AuditAction action, string? featureKey, PersonId actorPersonId, Instant occurredAt, string? traceId, Guid? subjectId = null) =>
+        new(tenantId, action, featureKey, actorPersonId, occurredAt, traceId, subjectId);
 }
