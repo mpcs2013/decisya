@@ -164,11 +164,21 @@ internal static class ContainerImages
     // Docker-Content-Digest, plus the RepoDigest after `docker pull`), all 5dfb4029.... The tag
     // was pushed 2026-11-25, past the 7-day cooldown (ended 2026-12-02), no waiver. linux/amd64
     // manifest: sha256:eb2ba41336360f803f17538beaa916d3797f068a65a65f7efadaa0650be038b3.
-    // Earlier pin (#142): 0.163.1, f0e23036...
+    // Issue #428: bumped to 0.167.0 for GO-2026-7037, -7038, -7051 and -7052 (Go stdlib go1.27.4
+    // and golang.org/x/net v0.63.0 in 0.166.0; fixed in go1.27.5 and x/net v0.64.0). The main
+    // session checked the binary on 2026-12-19 by extracting /otelcol from the verified layers
+    // without running it: go1.27.5, x/net v0.64.0, configgrpc and confighttp v1.73.0, otelcol
+    // v0.167.0, vcs.revision 6b458ff = the releases repo's v0.167.0 tag, vcs.modified=false; the
+    // Grype SBOM agrees on every Go module. The index digest was read two ways on 2026-12-19
+    // (Docker Hub tags API `digest` and the registry's Docker-Content-Digest), both 5aa3a450....
+    // The tag was pushed 2026-12-11 03:12 UTC, past the 7-day cooldown (ended 2026-12-18), no
+    // waiver. linux/amd64 manifest:
+    // sha256:1f521278916286b9e59d77fcdee568f8b6496a2815cb91c59bebb3adea61d2f1.
+    // Earlier pin (#384): 0.166.0, 5dfb4029...
     public const string OtelCollectorRegistry = "docker.io";
     public const string OtelCollectorImage = "otel/opentelemetry-collector";
-    public const string OtelCollectorTag = "0.166.0";
-    public const string OtelCollectorSha256 = "5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334";
+    public const string OtelCollectorTag = "0.167.0";
+    public const string OtelCollectorSha256 = "5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83";
 
     public static string Reference(string registry, string image, string tag, string sha256)
         => $"{registry}/{image}:{tag}@sha256:{sha256}";
