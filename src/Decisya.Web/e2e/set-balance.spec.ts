@@ -1140,6 +1140,42 @@ test.describe('Story 7: keyboard, text and reflow', () => {
     }
   });
 
+  // WCAG 1.4.4 (resize text to 200 %): a 1280 px wide window at 200 % zoom lays the page out in a
+  // 640 by 400 CSS px viewport. Playwright sets deviceScaleFactor per context (not per page), so it is
+  // set with test.use; both Firefox and Chromium accept it. The scale factor changes only the
+  // device pixel density: the layout is decided by the 640 px viewport.
+  test.describe('at 200 % zoom', () => {
+    test.use({ deviceScaleFactor: 2 });
+
+    test('the dialog at 200 % zoom (640 CSS px) loses no content or function', async ({ page, baseURL }) => {
+      await open(page, baseURL, lines());
+      await page.setViewportSize({ width: 640, height: 400 });
+      const dialog = await openSetBalance(page);
+      await newBalanceField(page).fill('1500.00');
+      await methodAdjustment(page).check();
+      await expect(dialog.getByRole('status')).toHaveText(previewMessage('income', '250.00 EUR', '1,500.00 EUR'));
+      // No horizontal scrolling on the page or in the dialog.
+      const box = await dialog.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 1000)).toBeLessThanOrEqual(640);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(640);
+      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      // Every control is reachable (scrolled into view) and at least 24 by 24 CSS px.
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+      const submit = submitSetBalance(page);
+      const controls = [newBalanceField(page), methodAdjustment(page), methodOpening(page), cancel, submit];
+      for (const control of controls) {
+        await control.scrollIntoViewIfNeeded();
+        await expect(control).toBeInViewport();
+        const size = await control.boundingBox();
+        expect(size?.width ?? 0).toBeGreaterThanOrEqual(24);
+        expect(size?.height ?? 0).toBeGreaterThanOrEqual(24);
+      }
+      await expect(cancel).toBeEnabled();
+      await expect(submit).toBeEnabled();
+    });
+  });
+
   test('the account name with markup and bidi controls is text in the heading, the control and the title', async ({
     page,
     baseURL,
