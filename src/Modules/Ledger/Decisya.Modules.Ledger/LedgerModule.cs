@@ -92,6 +92,7 @@ public static class LedgerModule
         services.AddSingleton(sp => UndoExtensionLimit.Create(undoMaxExtensions(sp)));
         services.AddScoped<AccountQueries>();
         services.AddScoped<CreateTransactionHandler>();
+        services.AddScoped<CreateBalanceAdjustmentHandler>();
         services.AddScoped<EditTransactionHandler>();
         services.AddScoped<DeleteTransactionHandler>();
         services.AddScoped<UndoTransactionDeleteHandler>();
@@ -110,9 +111,9 @@ public static class LedgerModule
     }
 
     /// <summary>
-    /// Maps the fourteen <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
+    /// Maps the sixteen <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
     /// currency, correct opening balance, delete) and seven for transactions (add, read, edit, delete, undo, extend the
-    /// undo, and the account's register).
+    /// undo, and the account's register), plus the two balance-adjustment operations (set balance, edit an adjustment).
     /// </summary>
     public static RouteGroupBuilder MapLedgerEndpoints(this IEndpointRouteBuilder endpoints)
     {

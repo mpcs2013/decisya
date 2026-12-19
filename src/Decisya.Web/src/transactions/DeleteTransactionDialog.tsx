@@ -8,6 +8,7 @@ import {
   DELETE_DESCRIPTION_TAIL,
   DELETE_TITLE,
 } from './messages';
+import { TransactionSubject } from './TransactionSubject';
 import type { UndoSubject } from './undo-model';
 
 /** The transaction the dialog names and deletes, fixed when "Delete" was activated (S393-02). */
@@ -98,7 +99,7 @@ export function DeleteTransactionDialog(props: DeleteTransactionDialogProps): Re
     >
       <h2 id={titleId}>{DELETE_TITLE}</h2>
       <p id={bodyId}>
-        {target.subject.date}, <bdi>{target.subject.payee}</bdi>, {target.subject.amountText}
+        {target.subject.date}, <TransactionSubject subject={target.subject} />, {target.subject.amountText}
         {DELETE_DESCRIPTION_TAIL}
       </p>
       {alert !== null ? <ProblemAlert text={alert.text} signIn={alert.signIn} /> : null}

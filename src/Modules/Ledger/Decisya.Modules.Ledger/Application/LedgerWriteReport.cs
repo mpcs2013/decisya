@@ -35,6 +35,19 @@ internal static class LedgerWriteReport
         Refused(logger, span, operation, ReasonFor(result.Outcome));
     }
 
+    public static void Completed(ILogger logger, Activity? span, string operation, BalanceAdjustmentCommandResult result)
+    {
+        if (result.Outcome == TransactionOutcome.Succeeded)
+        {
+            LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
+            LedgerTelemetry.Record(operation, LedgerTelemetry.ResultOk, LedgerTelemetry.ReasonNone);
+            LedgerLog.TransactionSucceeded(logger, operation, LedgerTelemetry.ResultOk, result.TransactionId);
+            return;
+        }
+
+        Refused(logger, span, operation, ReasonFor(result.Outcome));
+    }
+
     public static void Refused(ILogger logger, Activity? span, string operation, string reason)
     {
         LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultRefused);
@@ -59,6 +72,10 @@ internal static class LedgerWriteReport
         TransactionOutcome.BalanceOutOfRange => LedgerTelemetry.ReasonBalanceOutOfRange,
         TransactionOutcome.UndoExpired => LedgerTelemetry.ReasonUndoExpired,
         TransactionOutcome.UndoExtensionLimit => LedgerTelemetry.ReasonUndoExtensionLimit,
+        TransactionOutcome.BalanceChanged => LedgerTelemetry.ReasonBalanceChanged,
+        TransactionOutcome.BalanceUnchanged => LedgerTelemetry.ReasonBalanceUnchanged,
+        TransactionOutcome.AdjustmentOutOfRange => LedgerTelemetry.ReasonAdjustmentOutOfRange,
+        TransactionOutcome.TransactionKindMismatch => LedgerTelemetry.ReasonTransactionKindMismatch,
         _ => throw new InvalidOperationException("The transaction outcome has no refusal reason."),
     };
 

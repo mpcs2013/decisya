@@ -27,6 +27,7 @@ import {
   warningAnnouncement,
   type Message,
 } from './messages';
+import { TransactionSubject } from './TransactionSubject';
 import {
   nextWakeAt,
   undoLabels,
@@ -190,7 +191,9 @@ export function UndoPanel(props: UndoPanelProps): ReactElement {
                 key={entry.transactionId}
                 entry={entry}
                 remainingMs={entry.deadline - shownAt}
-                labelMessage={labelMessage(labels.get(entry.transactionId) ?? { kind: 'payee', payee: entry.subject.payee })}
+                labelMessage={labelMessage(
+                  labels.get(entry.transactionId) ?? { kind: 'payee', payee: entry.subject.payee },
+                )}
                 alert={alerts[entry.transactionId] ?? null}
                 limitId={`${limitId}-${entry.transactionId}`}
                 keepUndoButton={(element) => {
@@ -231,7 +234,7 @@ function UndoEntry(props: UndoEntryProps): ReactElement {
   return (
     <li className="undo-entry" data-undo-entry={entry.transactionId}>
       <p className="undo-subject">
-        <bdi>{subject.payee}</bdi>
+        <TransactionSubject subject={subject} />
         {`, ${subject.date}, ${subject.amountText}`}
       </p>
       {ended ? (

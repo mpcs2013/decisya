@@ -15,6 +15,27 @@ import type {
 import { exponentOf } from '../money/currencies';
 import { formatMoney } from '../money/minor-units';
 import { isBefore } from '../shared/calendar-date';
+import { BALANCE_ADJUSTMENT_LABEL, type Message } from './messages';
+
+/**
+ * What a transaction is called on screen (#394): the payee of an ordinary one, nothing for a
+ * balance adjustment, whose name is a fixed text (A16). The kind decides; the payee text never does.
+ */
+export type Subject =
+  | { readonly kind: 'ordinary'; readonly payee: string }
+  | { readonly kind: 'balanceAdjustment'; readonly payee: null };
+
+/** The subject of a transaction, copied member by member. */
+export function subjectOf(transaction: Subject): Subject {
+  return transaction.kind === 'balanceAdjustment'
+    ? { kind: 'balanceAdjustment', payee: null }
+    : { kind: 'ordinary', payee: transaction.payee };
+}
+
+/** The subject as message parts: the payee as a member part (the screen wraps it in bdi), or the fixed label. */
+export function subjectParts(subject: Subject): Message {
+  return subject.kind === 'balanceAdjustment' ? [BALANCE_ADJUSTMENT_LABEL] : [{ member: subject.payee }];
+}
 
 /** The lines shown so far, with the register's balance of the snapshot they belong to. */
 export interface RegisterView {

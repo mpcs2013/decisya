@@ -25,6 +25,7 @@ internal static class LedgerTelemetry
     public const string OperationTransactionUndo = "transaction_undo";
     public const string OperationTransactionUndoExtend = "transaction_undo_extend";
     public const string OperationTransactionList = "transaction_list";
+    public const string OperationBalanceAdjustmentCreate = "balance_adjustment_create";
 
     public const string ResultOk = "ok";
     public const string ResultRefused = "refused";
@@ -46,6 +47,10 @@ internal static class LedgerTelemetry
     public const string ReasonUndoExpired = "undo_expired";
     public const string ReasonUndoExtensionLimit = "undo_extension_limit";
     public const string ReasonConfirmationRequired = "confirmation_required";
+    public const string ReasonBalanceChanged = "balance_changed";
+    public const string ReasonBalanceUnchanged = "balance_unchanged";
+    public const string ReasonAdjustmentOutOfRange = "adjustment_out_of_range";
+    public const string ReasonTransactionKindMismatch = "transaction_kind_mismatch";
 
     private static readonly Counter<long> Requests =
         LedgerModule.Meter.CreateCounter<long>("decisya.ledger.requests", unit: "{request}");

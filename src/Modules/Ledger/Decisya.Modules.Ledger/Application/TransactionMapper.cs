@@ -17,12 +17,13 @@ internal static class TransactionMapper
     private static readonly InstantPattern InstantText =
         InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
-    public static TransactionDto ToDto(LedgerTransaction transaction, string payeeName, PersonId caller, IReadOnlySet<PersonId> members) =>
+    public static TransactionDto ToDto(LedgerTransaction transaction, string? payeeName, PersonId caller, IReadOnlySet<PersonId> members) =>
         new(
             transaction.Id,
             transaction.AccountId,
             LocalDatePattern.Iso.Format(transaction.OccurredOn),
             TransactionDirectionText.ToWire(transaction.AmountMinor),
+            TransactionKindText.ToWire(transaction.Kind),
             MoneyOf(Math.Abs(transaction.AmountMinor), transaction.Currency),
             payeeName,
             transaction.Note,
@@ -37,6 +38,7 @@ internal static class TransactionMapper
             row.AccountId,
             LocalDatePattern.Iso.Format(row.OccurredOn),
             TransactionDirectionText.ToWire(row.AmountMinor),
+            TransactionKindText.ToWire(row.Kind),
             MoneyOf(Math.Abs(row.AmountMinor), currency),
             row.Payee,
             row.Note,

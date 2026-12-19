@@ -46,6 +46,16 @@ public class LedgerApiAntiforgeryTests
         { "DELETE", $"/api/ledger/transactions/{TransactionId}", string.Empty },
         { "POST", $"/api/ledger/transactions/{TransactionId}/undo", string.Empty },
         { "POST", $"/api/ledger/transactions/{TransactionId}/undo-extension", string.Empty },
+
+        // Issue #394: both balance-adjustment writes (set a balance, edit an adjustment).
+        {
+            "POST", $"/api/ledger/accounts/{AccountId}/balance-adjustments",
+            "{\"newBalance\":{\"amountMinor\":5000,\"currency\":\"EUR\"},\"expectedBalance\":{\"amountMinor\":1250,\"currency\":\"EUR\"}}"
+        },
+        {
+            "PUT", $"/api/ledger/transactions/{TransactionId}/balance-adjustment",
+            $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}}}}"
+        },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>

@@ -4,14 +4,18 @@
 // server's own wall-clock instant is never used. A warning is due 30 seconds before every deadline,
 // again after each successful extension. The server's count of extensions left is the only count.
 
+import { BALANCE_ADJUSTMENT_LABEL } from './messages';
+import type { Subject } from './register-model';
 import { WARNING_LEAD_MS, nextSecondBoundary } from './undo-time';
 
-/** What an entry names: bound when "Delete" was confirmed (S393-02), never read from the list again. */
-export interface UndoSubject {
-  readonly payee: string;
+/**
+ * What an entry names: bound when "Delete" was confirmed (S393-02), never read from the list again.
+ * The subject is the payee of an ordinary transaction, or nothing for a balance adjustment (#394).
+ */
+export type UndoSubject = Subject & {
   readonly date: string;
   readonly amountText: string;
-}
+};
 
 export type UndoPhase = 'pending' | 'busy' | 'ended';
 export type UndoEndReason = 'expired' | 'too-late' | 'gone';
@@ -49,11 +53,12 @@ export type UndoEvent =
 
 /** The shortest label that tells this entry from every other entry (Q9). */
 export type UndoLabel =
-  | { readonly kind: 'payee'; readonly payee: string }
-  | { readonly kind: 'details'; readonly payee: string; readonly date: string; readonly amountText: string }
+  | { readonly kind: 'payee'; readonly payee: string | null }
+  | { readonly kind: 'details'; readonly payee: string | null; readonly date: string; readonly amountText: string }
   | {
       readonly kind: 'ordinal';
-      readonly payee: string;
+      /** Null for a balance adjustment: the screen then says "Balance adjustment". */
+      readonly payee: string | null;
       readonly date: string;
       readonly amountText: string;
       /** From 1, by deletion order among the entries that are otherwise equal. */
@@ -122,6 +127,15 @@ export function payeeKey(payee: string): string {
 }
 
 /**
+ * The text that stands for the subject on screen: the payee, or the fixed words of a balance
+ * adjustment. The comparison key of the labels is built from it, so an adjustment and an ordinary
+ * payee typed "Balance adjustment" count as the same subject and both get date and amount (O-1).
+ */
+function shownSubject(subject: Subject): string {
+  return subject.kind === 'balanceAdjustment' ? BALANCE_ADJUSTMENT_LABEL : subject.payee;
+}
+
+/**
  * The shortest distinguishing label per entry: the payee alone when no other entry has the same
  * payee key; otherwise payee, date and amount; when those are equal too, an ordinal by deletion
  * order. The payee is shown exactly as typed.
@@ -129,13 +143,13 @@ export function payeeKey(payee: string): string {
 export function undoLabels(entries: readonly PendingUndo[]): ReadonlyMap<string, UndoLabel> {
   const byPayee = new Map<string, PendingUndo[]>();
   for (const entry of entries) {
-    const key = payeeKey(entry.subject.payee);
+    const key = payeeKey(shownSubject(entry.subject));
     byPayee.set(key, [...(byPayee.get(key) ?? []), entry]);
   }
   const labels = new Map<string, UndoLabel>();
   for (const entry of entries) {
     const { payee, date, amountText } = entry.subject;
-    const samePayee = byPayee.get(payeeKey(payee)) ?? [entry];
+    const samePayee = byPayee.get(payeeKey(shownSubject(entry.subject))) ?? [entry];
     if (samePayee.length === 1) {
       labels.set(entry.transactionId, { kind: 'payee', payee });
       continue;

@@ -8,19 +8,23 @@ import {
   isHistory,
   sameMoney,
   signedAmountText,
+  subjectOf,
+  subjectParts,
   viewOf,
 } from './register-model';
+import { plainText } from './messages';
 
 // R-W31: the register model. No balance is computed: lines and balances are the server's.
 
 const eur = (minor: bigint): Money => ({ minor, currency: 'EUR' });
 
-function line(id: string, date = '2026-12-10', balanceAfter = 95_450n): TransactionLine {
+function line(id: string, date = '2026-12-10', balanceAfter = 95_450n): Extract<TransactionLine, { kind: 'ordinary' }> {
   return {
     id,
     accountId: '3f2b8c1e-9a4d-4e6f-8b1a-0c5d7e9f1a2b',
     date,
     direction: 'spending',
+    kind: 'ordinary',
     amount: eur(4_550n),
     payee: `Payee ${id}`,
     note: null,
@@ -28,6 +32,45 @@ function line(id: string, date = '2026-12-10', balanceAfter = 95_450n): Transact
     balanceAfter: eur(balanceAfter),
   };
 }
+
+function adjustmentLine(id: string): TransactionLine {
+  return {
+    id,
+    accountId: '3f2b8c1e-9a4d-4e6f-8b1a-0c5d7e9f1a2b',
+    date: '2026-12-13',
+    direction: 'income',
+    kind: 'balanceAdjustment',
+    amount: eur(24_550n),
+    payee: null,
+    note: null,
+    version: '1',
+    balanceAfter: eur(120_000n),
+  };
+}
+
+describe('the subject of a line (#394, R-W35)', () => {
+  it('is the payee of an ordinary line, as a member part that the screen wraps in bdi', () => {
+    expect(subjectOf(line('a'))).toEqual({ kind: 'ordinary', payee: 'Payee a' });
+    expect(subjectParts(line('a'))).toEqual([{ member: 'Payee a' }]);
+  });
+
+  it('is the fixed words of a balance adjustment, as plain text', () => {
+    expect(subjectOf(adjustmentLine('x'))).toEqual({ kind: 'balanceAdjustment', payee: null });
+    expect(subjectParts(adjustmentLine('x'))).toEqual(['Balance adjustment']);
+    expect(plainText(subjectParts(adjustmentLine('x')))).toBe('Balance adjustment');
+  });
+
+  it('copies the kind and the payee only, never the amount, the note or the balance', () => {
+    expect(Object.keys(subjectOf(line('a'))).sort()).toEqual(['kind', 'payee']);
+    expect(Object.keys(subjectOf(adjustmentLine('x'))).sort()).toEqual(['kind', 'payee']);
+  });
+
+  it('keeps a payee typed "Balance adjustment" a payee: the kind decides, never the words', () => {
+    const typed: TransactionLine = { ...line('t'), payee: 'Balance adjustment' };
+    expect(subjectParts(typed)).toEqual([{ member: 'Balance adjustment' }]);
+    expect(subjectOf(typed).kind).toBe('ordinary');
+  });
+});
 
 function page(items: TransactionLine[], balance = eur(95_450n), nextCursor: string | null = null): TransactionPage {
   return { items, balance, pageSize: 50, nextCursor };

@@ -138,6 +138,47 @@ describe('R-W10: import boundaries of src/accounts', () => {
   });
 });
 
+describe('R-W24 (#394): the opening-balance entry has one source, in src/shared', () => {
+  const shared = (name: string): string => sources.find((source) => source.name === `src/shared/${name}`)?.text ?? '';
+  const movedMessages = [
+    'FIELD_AMOUNT_NOT_A_NUMBER',
+    'FIELD_AMOUNT_TOO_LARGE',
+    'FIELD_DATE_NEEDED',
+    'FIELD_AMOUNT_NEEDED',
+    'FIELD_DATE_FORMAT',
+  ];
+
+  it('defines validateBalance and the moved texts in src/shared, once each', () => {
+    expect(shared('balance-entry.ts')).toMatch(/export function validateBalance\(/);
+    expect(shared('messages.ts')).toMatch(/export function decimalsText\(/);
+    for (const name of movedMessages) {
+      expect(shared('messages.ts'), name).toMatch(new RegExp(`export const ${name}\\b`));
+    }
+  });
+
+  it('no longer defines them in src/accounts (a re-export is not a definition)', () => {
+    const offenders = accounts
+      .filter((source) =>
+        /function validateBalance\b|function decimalsText\b/.test(source.text) ||
+        movedMessages.some((name) => new RegExp(`export const ${name}\\b`).test(source.text)),
+      )
+      .map((source) => source.name);
+    expect(offenders).toEqual([]);
+    const messages = accounts.find((source) => source.name === 'src/accounts/messages.ts')?.text ?? '';
+    expect(messages).toContain("from '../shared/messages'");
+    const form = accounts.find((source) => source.name === 'src/accounts/form-model.ts')?.text ?? '';
+    expect(form).toContain("import { validateBalance } from '../shared/balance-entry';");
+  });
+
+  it('is imported from src/shared/balance-entry only by the account form model and the set-balance model', () => {
+    const importers = sources
+      .filter((source) => specifiersOf(source.text).some((spec) => /(^|\/)balance-entry$/.test(spec)))
+      .map((source) => source.name)
+      .sort();
+    expect(importers).toEqual(['src/accounts/form-model.ts', 'src/transactions/set-balance-model.ts']);
+  });
+});
+
 describe('R-W11: no limit in the screen source', () => {
   // A line that mentions the limit holds no numeric literal; the numbers come from the server.
   const mention = /limit/i;

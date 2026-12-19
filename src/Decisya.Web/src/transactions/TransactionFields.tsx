@@ -1,5 +1,5 @@
 import { useMemo, useRef, type ReactElement, type RefObject } from 'react';
-import type { Direction } from '../api/ledger';
+import type { Direction, TransactionKind } from '../api/ledger';
 import type { FieldErrors, FieldName, TransactionValues } from './form-model';
 import {
   HINT_DATE,
@@ -50,6 +50,11 @@ export interface TransactionFieldsProps {
   readonly currency: string;
   readonly refs: FieldRefs;
   readonly onChange: (next: TransactionValues) => void;
+  /**
+   * The kind of the transaction the fields are for (#394 A16, A17). A balance adjustment has no
+   * payee and no note, so neither field exists for it. The add form is always ordinary.
+   */
+  readonly kind?: TransactionKind;
 }
 
 /**
@@ -58,7 +63,7 @@ export interface TransactionFieldsProps {
  * default; there is no currency control (the currency is the account's).
  */
 export function TransactionFields(props: TransactionFieldsProps): ReactElement {
-  const { idPrefix, values, errors, currency, refs, onChange } = props;
+  const { idPrefix, values, errors, currency, refs, onChange, kind = 'ordinary' } = props;
   const ids = {
     date: `${idPrefix}-date`,
     dateHint: `${idPrefix}-date-hint`,
@@ -153,39 +158,43 @@ export function TransactionFields(props: TransactionFieldsProps): ReactElement {
         {errorText('amount')}
       </div>
 
-      <div className="field">
-        <label htmlFor={ids.payee}>{LABEL_PAYEE}</label>
-        <input
-          id={ids.payee}
-          ref={refs.payee}
-          type="text"
-          autoComplete="off"
-          value={values.payee}
-          aria-invalid={invalid('payee')}
-          aria-describedby={describedBy('payee')}
-          onChange={(event) => {
-            onChange({ ...values, payee: event.target.value });
-          }}
-        />
-        {errorText('payee')}
-      </div>
+      {kind === 'ordinary' ? (
+        <>
+          <div className="field">
+            <label htmlFor={ids.payee}>{LABEL_PAYEE}</label>
+            <input
+              id={ids.payee}
+              ref={refs.payee}
+              type="text"
+              autoComplete="off"
+              value={values.payee}
+              aria-invalid={invalid('payee')}
+              aria-describedby={describedBy('payee')}
+              onChange={(event) => {
+                onChange({ ...values, payee: event.target.value });
+              }}
+            />
+            {errorText('payee')}
+          </div>
 
-      <div className="field">
-        <label htmlFor={ids.note}>{LABEL_NOTE}</label>
-        <textarea
-          id={ids.note}
-          ref={refs.note}
-          rows={3}
-          autoComplete="off"
-          value={values.note}
-          aria-invalid={invalid('note')}
-          aria-describedby={describedBy('note')}
-          onChange={(event) => {
-            onChange({ ...values, note: event.target.value });
-          }}
-        />
-        {errorText('note')}
-      </div>
+          <div className="field">
+            <label htmlFor={ids.note}>{LABEL_NOTE}</label>
+            <textarea
+              id={ids.note}
+              ref={refs.note}
+              rows={3}
+              autoComplete="off"
+              value={values.note}
+              aria-invalid={invalid('note')}
+              aria-describedby={describedBy('note')}
+              onChange={(event) => {
+                onChange({ ...values, note: event.target.value });
+              }}
+            />
+            {errorText('note')}
+          </div>
+        </>
+      ) : null}
     </>
   );
 }

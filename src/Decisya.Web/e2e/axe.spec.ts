@@ -9,7 +9,7 @@ import { reachTransactionsState, type TransactionsAxeState } from './transaction
 // NFR-40: axe with the five WCAG tags and no rule disabled, excluded or filtered, on every
 // page and state in audited-pages.ts. Keycloak's hosted pages are third-party and out of scope.
 // One temporary exception: the six rules in FIREFOX_UNDO_PANEL_CRASH_RULES, on the undo panel
-// of the four undo states, in Firefox only (see the constant).
+// of the four undo states and of the adjustment deletion (#394), in Firefox only (see the constant).
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -27,11 +27,13 @@ const FIREFOX_UNDO_PANEL_CRASH_RULES = [
   'target-size',
 ];
 
+// #394: the state that deletes an adjustment ends on the undo panel, so it takes the same path in Firefox.
 const UNDO_STATES: readonly AuditedState[] = [
   'transactions-undo-time-left',
   'transactions-undo-warning',
   'transactions-undo-limit',
   'transactions-undo-ended',
+  'delete-adjustment-undo',
 ];
 
 function isUndoState(state: AuditedState): boolean {
@@ -58,17 +60,31 @@ function targetOf(audited: AuditedPage): string {
     : audited.path;
 }
 
-/** The eleven states of the transactions page and the state of its denial page. */
+/** The states of the transactions page (the eleven of #417 and the ten of #394) and the state of its denial page. */
 function isTransactionsState(state: AuditedState): state is TransactionsAxeState {
   return state === 'alice-transactions-denied' || (TRANSACTIONS_STATES as readonly string[]).includes(state);
+}
+
+/**
+ * The state `delete-adjustment-undo` has two screens: the delete dialog and then the undo panel. The
+ * dialog is scanned here, with the same tags and no rule disabled (no undo panel exists yet, so no
+ * Firefox exception applies); the panel is scanned at the end like every undo state.
+ */
+async function scanFirstScreen(page: Page): Promise<void> {
+  const first = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
+  expect(first.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
 }
 
 async function reachState(page: Page, baseURL: string, audited: AuditedPage): Promise<void> {
   const target = targetOf(audited);
   if (isTransactionsState(audited.state)) {
-    // Stubbed API answers, the page clock for the undo states, and the interaction the state names
-    // (transaction-stubs.ts). Each one asserts its own state before axe runs, so none passes vacuously.
-    await reachTransactionsState(page, baseURL, audited.state);
+    // Stubbed API answers and the interaction the state names (transaction-stubs.ts); the undo states
+    // run on real time. Each one asserts its own state before axe runs, so none passes vacuously.
+    await reachTransactionsState(page, baseURL, audited.state, {
+      onFirstScreen: async () => {
+        await scanFirstScreen(page);
+      },
+    });
     return;
   }
   switch (audited.state) {
@@ -166,6 +182,7 @@ for (const audited of auditedPages) {
       audited.state === 'accounts-list-failed' ||
       audited.state === 'accounts-correct-errors' || // the stubbed 400 date refusal
       audited.state === 'transactions-edit-conflict' || // the stubbed 409 version conflict
+      audited.state === 'set-balance-changed' || // the stubbed 409 of a stale balance
       audited.state === 'transactions-not-found'; // the stubbed 404 of the register
 
     await reachState(page, baseURL, audited);

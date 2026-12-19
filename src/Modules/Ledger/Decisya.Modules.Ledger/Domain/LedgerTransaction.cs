@@ -41,7 +41,14 @@ internal sealed class LedgerTransaction : ITenantScoped
 
     public Guid AccountId { get; private set; }
 
-    public Guid PayeeId { get; private set; }
+    /// <summary>
+    /// The kind, fixed for life (issue #394, A17, R-394-1): no setter at all, assigned only in the private constructor
+    /// that <see cref="Record"/> and <see cref="RecordAdjustment"/> use. EF Core materializes it through the backing field.
+    /// </summary>
+    public TransactionKind Kind { get; }
+
+    /// <summary>The payee; null exactly when <see cref="Kind"/> is <see cref="TransactionKind.BalanceAdjustment"/> (A16).</summary>
+    public Guid? PayeeId { get; private set; }
 
     public LocalDate OccurredOn { get; private set; }
 
@@ -102,7 +109,7 @@ internal sealed class LedgerTransaction : ITenantScoped
             throw new ArgumentException("The transaction currency is not initialized.", nameof(currency));
         }
 
-        return new LedgerTransaction(tenantId, actor)
+        return new LedgerTransaction(tenantId, actor, TransactionKind.Ordinary)
         {
             Id = id ?? Guid.CreateVersion7(),
             AccountId = accountId,
@@ -111,6 +118,53 @@ internal sealed class LedgerTransaction : ITenantScoped
             AmountMinor = TransactionDirectionText.Signed(direction, amountMinor),
             Currency = currency,
             Note = note.Value,
+            LastEditedBy = actor,
+
+            CreatedAt = StoredInstant(now),
+            Version = 1,
+        };
+    }
+
+    /// <summary>
+    /// Records a balance adjustment (issue #394, D7): no payee and no note, both stored as null (A16).
+    /// <paramref name="amountMinor"/> is the absolute amount.
+    /// </summary>
+    /// <exception cref="ArgumentException">The amount is outside 1 to the maximum, or the actor or currency is not initialized (fixed messages).</exception>
+    public static LedgerTransaction RecordAdjustment(
+        TenantId tenantId,
+        Guid accountId,
+        Currency currency,
+        LocalDate occurredOn,
+        TransactionDirection direction,
+        long amountMinor,
+        PersonId actor,
+        Instant now,
+        Guid? id = null)
+    {
+        if (amountMinor is < 1 or > TransactionLimits.MaxAmountMinor)
+        {
+            throw new ArgumentException("The transaction amount is outside its bounds.", nameof(amountMinor));
+        }
+
+        if (!actor.IsInitialized)
+        {
+            throw new ArgumentException("The transaction actor is not initialized.", nameof(actor));
+        }
+
+        if (!currency.IsInitialized)
+        {
+            throw new ArgumentException("The transaction currency is not initialized.", nameof(currency));
+        }
+
+        return new LedgerTransaction(tenantId, actor, TransactionKind.BalanceAdjustment)
+        {
+            Id = id ?? Guid.CreateVersion7(),
+            AccountId = accountId,
+            PayeeId = null,
+            OccurredOn = occurredOn,
+            AmountMinor = TransactionDirectionText.Signed(direction, amountMinor),
+            Currency = currency,
+            Note = null,
             LastEditedBy = actor,
 
             CreatedAt = StoredInstant(now),
@@ -129,7 +183,7 @@ internal sealed class LedgerTransaction : ITenantScoped
     /// is compared by exact ordinal text, before any payee is created.
     /// </summary>
     public bool SameAs(
-        Guid accountId, LocalDate occurredOn, long signedAmountMinor, string payeeName, string storedPayeeName, TransactionNote note) =>
+        Guid accountId, LocalDate occurredOn, long signedAmountMinor, string? payeeName, string? storedPayeeName, TransactionNote note) =>
         AccountId == accountId
         && OccurredOn == occurredOn
         && AmountMinor == signedAmountMinor
@@ -137,7 +191,7 @@ internal sealed class LedgerTransaction : ITenantScoped
         && string.Equals(Note, note.Value, StringComparison.Ordinal);
 
     /// <summary>Applies an edit (a move included): sets the fields, the last editor, and adds one to the version.</summary>
-    /// <exception cref="InvalidOperationException">The transaction is not live.</exception>
+    /// <exception cref="InvalidOperationException">The transaction is not live, or is not an ordinary one.</exception>
     public void Edit(
         Guid accountId,
         Currency currency,
@@ -148,6 +202,11 @@ internal sealed class LedgerTransaction : ITenantScoped
         TransactionNote note,
         PersonId actor)
     {
+        if (Kind != TransactionKind.Ordinary)
+        {
+            throw new InvalidOperationException("Only an ordinary transaction can be edited with a payee.");
+        }
+
         if (!IsLive)
         {
             throw new InvalidOperationException("A deleted transaction cannot be edited.");
@@ -169,6 +228,47 @@ internal sealed class LedgerTransaction : ITenantScoped
         AmountMinor = TransactionDirectionText.Signed(direction, amountMinor);
         PayeeId = payeeId;
         Note = note.Value;
+        LastEditedBy = actor;
+        Version++;
+    }
+
+    /// <summary>
+    /// Applies an edit of a balance adjustment (a move included): sets the fields, the last editor, and adds one to the
+    /// version. An adjustment has no payee and no note, so neither is touched.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The transaction is not live, or is not a balance adjustment.</exception>
+    public void EditAdjustment(
+        Guid accountId,
+        Currency currency,
+        LocalDate occurredOn,
+        TransactionDirection direction,
+        long amountMinor,
+        PersonId actor)
+    {
+        if (Kind != TransactionKind.BalanceAdjustment)
+        {
+            throw new InvalidOperationException("Only a balance adjustment can be edited as an adjustment.");
+        }
+
+        if (!IsLive)
+        {
+            throw new InvalidOperationException("A deleted transaction cannot be edited.");
+        }
+
+        if (amountMinor is < 1 or > TransactionLimits.MaxAmountMinor)
+        {
+            throw new ArgumentException("The transaction amount is outside its bounds.", nameof(amountMinor));
+        }
+
+        if (!actor.IsInitialized)
+        {
+            throw new ArgumentException("The transaction actor is not initialized.", nameof(actor));
+        }
+
+        AccountId = accountId;
+        Currency = currency;
+        OccurredOn = occurredOn;
+        AmountMinor = TransactionDirectionText.Signed(direction, amountMinor);
         LastEditedBy = actor;
         Version++;
     }
@@ -216,9 +316,10 @@ internal sealed class LedgerTransaction : ITenantScoped
     }
 
     // The parameter names deliberately match no property, so EF Core never picks this constructor.
-    private LedgerTransaction(TenantId space, PersonId creator)
+    private LedgerTransaction(TenantId space, PersonId creator, TransactionKind recordedKind)
     {
         TenantId = space;
         CreatedBy = creator;
+        Kind = recordedKind;
     }
 }

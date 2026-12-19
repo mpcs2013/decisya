@@ -33,6 +33,7 @@ public sealed class LedgerRegistrationTests
     [InlineData(typeof(DeleteTransactionHandler))]
     [InlineData(typeof(UndoTransactionDeleteHandler))]
     [InlineData(typeof(ExtendTransactionUndoHandler))]
+    [InlineData(typeof(CreateBalanceAdjustmentHandler))]
     [InlineData(typeof(TransactionQueries))]
     [InlineData(typeof(AccountQueries))]
     public void The_transaction_handlers_and_the_queries_are_registered_once_and_scoped(Type type)

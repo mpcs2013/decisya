@@ -30,7 +30,7 @@ internal sealed record StoredTx(
     Guid Id,
     Guid TenantId,
     Guid AccountId,
-    Guid PayeeId,
+    Guid? PayeeId,
     string OccurredOn,
     long AmountMinor,
     string Currency,
@@ -40,7 +40,8 @@ internal sealed record StoredTx(
     long Version,
     bool Deleted,
     DateTimeOffset? UndoUntil,
-    int UndoExtensions)
+    int UndoExtensions,
+    string Kind = "ordinary")
 {
     public bool Live => !Deleted;
 }
@@ -140,7 +141,8 @@ internal static class TransactionHarness
     {
         using var scope = Act(h, ambient, by);
         var command = new EditTransaction(
-            transactionId, version, input.AccountId, input.Date, input.Direction, AmountOf(input), PayeeOf(input.Payee), NoteOf(input.Note));
+            transactionId, version, TransactionKind.Ordinary, input.AccountId, input.Date, input.Direction, AmountOf(input),
+            PayeeOf(input.Payee), NoteOf(input.Note));
         return await scope.ServiceProvider.GetRequiredService<EditTransactionHandler>().HandleAsync(command, cancellationToken);
     }
 
@@ -184,6 +186,65 @@ internal static class TransactionHarness
     public static Task<TransactionCommandResult> ExtendUndoAsync(
         this LedgerHarness h, TenantId tenant, Guid transactionId, CancellationToken cancellationToken, PersonId? by = null) =>
         h.ExtendUndoAsync(TenantResolution.For(tenant), transactionId, cancellationToken, by);
+
+    // ---- issue #394: the set-balance write and the adjustment edit ----
+
+    /// <summary>
+    /// A set-balance write (<c>CreateBalanceAdjustmentHandler</c>) as one request. <paramref name="newCurrency"/> and
+    /// <paramref name="expectedCurrency"/> let a test send a currency that is not the account's.
+    /// </summary>
+    public static async Task<BalanceAdjustmentCommandResult> SetBalanceAsync(
+        this LedgerHarness h, TenantResolution ambient, Guid accountId, long newMinor, long expectedMinor,
+        CancellationToken cancellationToken, PersonId? by = null, string newCurrency = "EUR", string expectedCurrency = "EUR")
+    {
+        using var scope = Act(h, ambient, by);
+        var command = new CreateBalanceAdjustment(
+            accountId,
+            Money.FromMinorUnits(newMinor, Currency.FromCode(newCurrency)),
+            Money.FromMinorUnits(expectedMinor, Currency.FromCode(expectedCurrency)));
+        return await scope.ServiceProvider.GetRequiredService<CreateBalanceAdjustmentHandler>().HandleAsync(command, cancellationToken);
+    }
+
+    public static Task<BalanceAdjustmentCommandResult> SetBalanceAsync(
+        this LedgerHarness h, TenantId tenant, Guid accountId, long newMinor, long expectedMinor,
+        CancellationToken cancellationToken, PersonId? by = null, string newCurrency = "EUR", string expectedCurrency = "EUR") =>
+        h.SetBalanceAsync(TenantResolution.For(tenant), accountId, newMinor, expectedMinor, cancellationToken, by, newCurrency, expectedCurrency);
+
+    /// <summary>A set-balance write that must succeed; returns its answer.</summary>
+    public static async Task<BalanceAdjustmentDto> SetBalanceOkAsync(
+        this LedgerHarness h, TenantId tenant, Guid accountId, long newMinor, long expectedMinor,
+        CancellationToken cancellationToken, PersonId? by = null)
+    {
+        var result = await h.SetBalanceAsync(tenant, accountId, newMinor, expectedMinor, cancellationToken, by);
+        result.Outcome.Should().Be(TransactionOutcome.Succeeded);
+        result.Adjustment.Should().NotBeNull();
+        return result.Adjustment!;
+    }
+
+    /// <summary>The edit of a balance adjustment: no payee and no note (the route <c>PUT /transactions/{id}/balance-adjustment</c>).</summary>
+    public static async Task<TransactionCommandResult> EditAdjustmentAsync(
+        this LedgerHarness h, TenantResolution ambient, Guid transactionId, long version, TxInput input,
+        CancellationToken cancellationToken, PersonId? by = null)
+    {
+        using var scope = Act(h, ambient, by);
+        var command = new EditTransaction(
+            transactionId, version, TransactionKind.BalanceAdjustment, input.AccountId, input.Date, input.Direction, AmountOf(input),
+            null, TransactionNote.None);
+        return await scope.ServiceProvider.GetRequiredService<EditTransactionHandler>().HandleAsync(command, cancellationToken);
+    }
+
+    public static Task<TransactionCommandResult> EditAdjustmentAsync(
+        this LedgerHarness h, TenantId tenant, Guid transactionId, long version, TxInput input,
+        CancellationToken cancellationToken, PersonId? by = null) =>
+        h.EditAdjustmentAsync(TenantResolution.For(tenant), transactionId, version, input, cancellationToken, by);
+
+    /// <summary>The count of rows of <c>ledger.payees</c> (any space), read as the owner.</summary>
+    public static Task<long> PayeeCountAsync(this LedgerHarness h, CancellationToken cancellationToken) =>
+        h.CountAsOwnerAsync("SELECT count(*) FROM ledger.payees", cancellationToken);
+
+    /// <summary>The account lock counter (<c>lock_version</c>, never on the wire): every write that locks the account and commits moves it.</summary>
+    public static async Task<long> LockVersionOfAsync(this LedgerHarness h, Guid accountId, CancellationToken cancellationToken) =>
+        await h.CountAsOwnerAsync($"SELECT lock_version FROM ledger.accounts WHERE id = '{accountId:D}'::uuid", cancellationToken);
 
     // ---- reads ----
 
@@ -249,7 +310,7 @@ internal static class TransactionHarness
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
             "SELECT id, tenant_id, account_id, payee_id, occurred_on::text, amount_minor, currency, note, created_by, last_edited_by, " +
-            "version, deleted_at IS NOT NULL, undo_until, undo_extensions FROM ledger.transactions ORDER BY created_at, id",
+            "version, deleted_at IS NOT NULL, undo_until, undo_extensions, kind FROM ledger.transactions ORDER BY created_at, id",
             connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -258,7 +319,7 @@ internal static class TransactionHarness
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetGuid(2),
-                reader.GetGuid(3),
+                reader.IsDBNull(3) ? null : reader.GetGuid(3),
                 reader.GetString(4),
                 reader.GetInt64(5),
                 reader.GetString(6),
@@ -268,7 +329,8 @@ internal static class TransactionHarness
                 reader.GetInt64(10),
                 reader.GetBoolean(11),
                 reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
-                reader.GetInt32(13)));
+                reader.GetInt32(13),
+                reader.GetString(14)));
         }
 
         return rows;

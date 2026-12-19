@@ -3,6 +3,8 @@
 // goes (the form, the dialog, the panel entry or the page).
 
 import type {
+  CorrectResult,
+  CreateBalanceAdjustmentResult,
   CreateTransactionResult,
   DeleteTransactionResult,
   EditTransactionResult,
@@ -13,6 +15,8 @@ import type {
 } from '../api/ledger';
 import { SESSION_ENDED, TOO_MANY_REQUESTS } from '../shared/messages';
 import {
+  ACCOUNT_GONE,
+  BALANCE_CHANGED,
   BALANCE_OUT_OF_RANGE,
   CHANGED,
   CURRENCY_MISMATCH,
@@ -20,14 +24,20 @@ import {
   DELETION_GONE,
   GONE,
   INVALID,
+  KIND_CHANGED,
   LIMIT_SENTENCE,
   LOAD_FAILED,
   LOAD_FORBIDDEN,
   NOT_CONFIRMED,
+  OPENING_HAS_TRANSACTIONS_REFUSED,
+  OPENING_OWNER_ONLY_REASON,
+  SAME_BALANCE,
   TOO_LATE,
   UNCHANGED,
   WRITE_FAILED,
   WRITE_FORBIDDEN,
+  adjustmentTooLarge,
+  openingDateTooFar,
 } from './messages';
 
 export interface AlertView {
@@ -93,10 +103,62 @@ export function editFailureView(result: Exclude<EditTransactionResult, { kind: '
       return view(CHANGED);
     case 'unchanged':
       return view(UNCHANGED);
+    case 'kind-mismatch':
+      return view(KIND_CHANGED);
     case 'not-found':
       return view(GONE);
     default:
       return commonFailure(result, WRITE_FAILED, WRITE_FORBIDDEN);
+  }
+}
+
+/** Where a refusal of the set-balance dialog is shown: next to a field, or in the dialog's alert. */
+export type SetBalancePlace = 'dialog' | 'balance' | 'date';
+
+export interface SetBalanceAlert extends AlertView {
+  readonly place: SetBalancePlace;
+}
+
+/** Any result of either method that is not its success (Story 6). Method 2 is #393's route, unchanged. */
+export type SetBalanceFailure =
+  | Exclude<CreateBalanceAdjustmentResult, { kind: 'adjusted' }>
+  | Exclude<CorrectResult, { kind: 'corrected' }>;
+
+/**
+ * The fixed text and the place of every refusal of the set-balance dialog. `openingAvailable` only
+ * decides whether the too-large text points to the other method. A 403 on method 2 is the owner-only
+ * text; on method 1 it is the page's write refusal. No status, code or detail is read.
+ */
+export function setBalanceFailureView(
+  result: SetBalanceFailure,
+  method: 'adjustment' | 'opening',
+  openingAvailable: boolean,
+): SetBalanceAlert {
+  const at = (place: SetBalancePlace, text: string): SetBalanceAlert => ({ place, text, signIn: false });
+  switch (result.kind) {
+    case 'invalid':
+      return at('dialog', INVALID);
+    case 'currency-mismatch':
+      return at('balance', CURRENCY_MISMATCH);
+    case 'balance-changed':
+      return at('dialog', BALANCE_CHANGED);
+    case 'balance-unchanged':
+    case 'unchanged':
+      return at('balance', result.kind === 'unchanged' ? UNCHANGED : SAME_BALANCE);
+    case 'adjustment-out-of-range':
+      return at('balance', adjustmentTooLarge(openingAvailable));
+    case 'balance-out-of-range':
+      return at('balance', BALANCE_OUT_OF_RANGE);
+    case 'date-too-far':
+      return at('date', openingDateTooFar(result.maxDaysAhead));
+    case 'has-transactions':
+      return at('dialog', OPENING_HAS_TRANSACTIONS_REFUSED);
+    case 'not-found':
+      return at('dialog', ACCOUNT_GONE);
+    case 'forbidden':
+      return at('dialog', method === 'opening' ? OPENING_OWNER_ONLY_REASON : WRITE_FORBIDDEN);
+    default:
+      return { place: 'dialog', ...commonFailure(result, WRITE_FAILED, WRITE_FORBIDDEN) };
   }
 }
 

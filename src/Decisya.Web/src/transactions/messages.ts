@@ -23,6 +23,7 @@ export const HEADING_ADD = 'Add a transaction';
 export const HEADING_LIST = 'Transactions';
 export const HEADING_PENDING = 'Pending deletions';
 export const HEADING_EDIT = 'Edit transaction';
+export const HEADING_EDIT_ADJUSTMENT = 'Edit balance adjustment';
 export const BACK_TO_ACCOUNTS = 'Back to accounts';
 export const LOADING = 'Loading your transactions.';
 export const EMPTY_LIST = 'There is no transaction yet.';
@@ -107,8 +108,19 @@ export const LIST_RELOADED = 'The list changed and was reloaded from the start.'
 export const MOVED_BEFORE = 'Moved to ';
 export const MOVED_AFTER = '.';
 
-export function addedMessage(payee: string, date: string, amount: string): Message {
-  return ['Transaction added: ', { member: payee }, `, ${date}, ${amount}.`];
+/**
+ * The words that stand in the payee's place for a balance adjustment (#394 A16, NFR-394-e): one
+ * fixed text node, defined here once. A null payee is the adjustment's (the kind is the marker).
+ */
+export const BALANCE_ADJUSTMENT_LABEL = 'Balance adjustment';
+
+/** The subject of a message in parts: the payee as a member part, or the fixed label of an adjustment. */
+function subjectPart(payee: string | null): MessagePart {
+  return payee === null ? BALANCE_ADJUSTMENT_LABEL : { member: payee };
+}
+
+export function addedMessage(payee: string | null, date: string, amount: string): Message {
+  return ['Transaction added: ', subjectPart(payee), `, ${date}, ${amount}.`];
 }
 
 export function moreShown(count: number): string {
@@ -119,6 +131,68 @@ export function moreShown(count: number): string {
 export function moveSentence(destination: string, typed: string, source: string): string {
   const head = `This account uses ${destination}. The amount is not converted`;
   return typed === '' ? `${head}.` : `${head}: ${typed} ${source} becomes ${typed} ${destination}.`;
+}
+
+// The set-balance dialog (#394 D10). The only server values ever shown are the account name, the
+// balances and amounts as stored, and the server's number of days in the date refusal.
+export const SET_BALANCE_ACTION = 'Set balance';
+export const SET_BALANCE_HIDDEN_BEFORE = ' of ';
+export const SET_BALANCE_TITLE_BEFORE = 'Set the balance of ';
+export const SUBMIT_SET_BALANCE = 'Set balance';
+export const LEGEND_METHOD = 'How to set the balance';
+export const METHOD_ADJUSTMENT_LABEL = 'Add an adjustment transaction';
+export const METHOD_OPENING_LABEL = 'Change the opening balance';
+export const METHOD_ADJUSTMENT_EFFECT =
+  'Adds one transaction for the difference. The list keeps its history. The date is set for you.';
+export const LABEL_OPENING_DATE = 'Opening date';
+export const UNDO_PENDING_NOTE = 'Undoing a pending deletion on this page will change the balance again.';
+
+export function labelNewBalance(code: string): string {
+  return `New balance in ${code}`;
+}
+
+/** The effect of the opening-balance method; the date sentence depends on whether the account has one. */
+export function methodOpeningEffect(hasOpeningDate: boolean): string {
+  return hasOpeningDate
+    ? "Changes the account's starting balance, not a transaction. The list stays empty and the opening date stays the same."
+    : "Changes the account's starting balance, not a transaction. The list stays empty. The account has no opening date yet, so enter one below.";
+}
+
+export const OPENING_HAS_TRANSACTIONS_REASON =
+  'This account has transactions, so its opening balance cannot be changed here. Add an adjustment transaction instead.';
+export const OPENING_OWNER_ONLY_REASON = 'Only the owner can change an opening balance.';
+export const OPENING_HAS_TRANSACTIONS_REFUSED =
+  'This account has transactions, so its opening balance cannot be changed here. If you deleted a transaction a moment ago, this can pass when its undo window has ended. Nothing was changed.';
+
+export const FIELD_METHOD_MISSING = 'Choose how to set the balance.';
+export const FIELD_BALANCE_EMPTY = 'Enter the new balance.';
+export const SAME_BALANCE = 'The new balance is the same as the current balance. Nothing was changed.';
+export const BALANCE_CHANGED = 'The balance changed while this dialog was open. Check the current balance and try again.';
+export const ACCOUNT_GONE = 'This account no longer exists.';
+export const KIND_CHANGED = 'This transaction changed. The list has been reloaded.';
+
+/** The G1 text, with the way out only when the owner's other method is on offer. */
+export function adjustmentTooLarge(openingAvailable: boolean): string {
+  const head = 'The difference is too large for one adjustment.';
+  return openingAvailable ? `${head} You can choose "${METHOD_OPENING_LABEL}" instead.` : head;
+}
+
+/** The preview sentence: display only; the server's answer is final. */
+export function previewMessage(direction: 'income' | 'spending', amount: string, balance: string): string {
+  const article = direction === 'income' ? 'An income' : 'A spending';
+  return `${article} of ${amount} will be added. The new balance will be ${balance}.`;
+}
+
+/** The status after a successful write; the amount is the server's own answer. */
+export function balanceSetMessage(amount: string): string {
+  return `Balance set to ${amount}.`;
+}
+
+/** The field error of a refused opening date; the number is the server's, or null when it was unusable. */
+export function openingDateTooFar(maxDaysAhead: number | null): string {
+  return maxDaysAhead === null
+    ? 'The opening date is too far in the future.'
+    : `The opening date can be at most ${String(maxDaysAhead)} days in the future.`;
 }
 
 // The undo panel
@@ -149,12 +223,12 @@ function countWord(count: number): string {
 export function labelMessage(label: UndoLabel): Message {
   switch (label.kind) {
     case 'payee':
-      return [{ member: label.payee }];
+      return [subjectPart(label.payee)];
     case 'details':
-      return [{ member: label.payee }, `, ${label.date}, ${label.amountText}`];
+      return [subjectPart(label.payee), `, ${label.date}, ${label.amountText}`];
     case 'ordinal':
       return [
-        { member: label.payee },
+        subjectPart(label.payee),
         `, ${label.date}, ${label.amountText}, ${ordinalWord(label.position)} of ${countWord(label.of)}`,
       ];
   }
