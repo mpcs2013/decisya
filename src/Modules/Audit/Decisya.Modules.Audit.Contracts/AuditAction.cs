@@ -46,4 +46,7 @@ public enum AuditAction
 
     /// <summary>A tenant user extended a pending deletion's undo window by 60 s. Subject = transaction id. Appended only by Modules.Ledger.</summary>
     LedgerTransactionUndoExtend = 13,
+
+    /// <summary>A tenant user (owner or member) set an account's balance by adding a balance adjustment (#394). Subject = transaction id. Appended only by Modules.Ledger, by CreateBalanceAdjustmentHandler only.</summary>
+    LedgerBalanceAdjustmentCreate = 14,
 }

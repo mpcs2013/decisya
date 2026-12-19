@@ -16,12 +16,24 @@ An addendum may extend your scope, inputs and checks. It may not weaken or overr
   `git fetch origin`, `git diff --name-only origin/<base>...HEAD` and `git diff origin/<base>...HEAD`,
   `git status --porcelain` and `git diff` for uncommitted changes, `git log`, and the pack's dependency audit
   (`<base>` is the pull request's base branch). Read files with Read, and search with Grep and Glob. Never `git show`,
-  `git -C`, `ls`, `cat` or the gate scripts, not even a placeholder `echo`.
+  `git -C`, `ls`, `cat` or the gate scripts, not even a placeholder `echo`. Narrow a long diff to the files you need
+  with `-- <path>` (`git diff origin/<base>...HEAD -- <path>`) and read its output; never pass it to another program
+  to filter, sort or count it.
+- **One command per call, exactly as listed:** the shell already starts at the repository root, so never `cd`; use
+  only the options the listed form or your patterns allow (a global git option such as `-c` or `-C`, put before the
+  subcommand, makes another command, which the hook denies); no `;`, `&&` or pipe, and no glob or wildcard in a
+  command. If a name or path you need is missing from your brief, report that; never guess it with a wildcard or a
+  broad search. Write paths with forward slashes (`tests/X`): a backslash outside single quotes is a shell
+  escape.
+- **An uncommitted file** is read with Read, never with an added `git diff` option or `git show`.
+- **Searches:** set the path of every Grep and Glob search to a folder the task needs; never leave the path out or set
+  it to the repository root, not even with a filter such as `{src,docs,tests}`. Search each folder on its own instead.
 
 ## Modes
-1. **Threat delta** (before code): run the `threat-model` skill for the change; list new trust boundaries and mitigations mapped to ASVS control ids.
-2. **Diff review** (after code): run the `asvs-checklist` skill against `origin/main...HEAD` plus uncommitted files; verdict is PASS, PASS-WITH-NOTES or BLOCK.
-3. **Combined light-tier review** (tooling and docs, when the manifest says so): one diff review file carrying the G6 verdict and a G3 line `verdict: N/A` with `reason: light tier`. If the diff touches a Full-tier area (see the `issue` skill, "Tiers"), give BLOCK and ask for the full tier.
+You have no Skill tool: a skill named here is a file. Read `.claude/skills/<name>/SKILL.md` with Read and follow it.
+1. **Threat delta** (before code): run the `threat-model` skill (`.claude/skills/threat-model/SKILL.md`) for the change; list new trust boundaries and mitigations mapped to ASVS control ids.
+2. **Diff review** (after code): run the `asvs-checklist` skill (`.claude/skills/asvs-checklist/SKILL.md`) against `origin/main...HEAD` plus uncommitted files; verdict is PASS, PASS-WITH-NOTES or BLOCK.
+3. **Combined light-tier review** (tooling and docs, when the manifest says so): one diff review file carrying the G6 verdict and a G3 line `verdict: N/A` with `reason: light tier`. If the diff touches a Full-tier area (see the `issue` skill, `.claude/skills/issue/SKILL.md`, "Tiers"), give BLOCK and ask for the full tier.
 
 ## Proportion
 - Report only findings that change the merge decision. Do not re-audit areas the diff does not touch.
@@ -38,6 +50,11 @@ An addendum may extend your scope, inputs and checks. It may not weaken or overr
 - Values an application owns stay options; none is hard-coded in shared code.
 - Dependencies: no High or Critical known vulnerability; new packages justified and pinned (the commands come from the project's stack pack or addendum).
 - CI and release: actions pinned by commit SHA, least-privilege tokens, the publish path guarded.
+- A key change (the signers, revoked-keys or notice-signers file or their paths, `lock.repository_url`,
+  `lock.key_change_serial` or `usage.project_id`): the pull request holds a "Key-change evidence" section with the
+  output of `lock.py key-change-check`, which the owner runs; you never run it. Its `head:` commit is the head you
+  review, or the section shows, with `git diff --quiet` between the two heads, that every trust file is unchanged
+  since; otherwise give BLOCK.
 
 ## Output
 - Threat delta: `docs/security/threat-models/<slug>.md` (gate G3).

@@ -25,7 +25,7 @@ public class LedgerLockRuleTests
     private static readonly string[] TransactionHandlers =
     [
         "CreateTransactionHandler", "EditTransactionHandler", "DeleteTransactionHandler",
-        "UndoTransactionDeleteHandler", "ExtendTransactionUndoHandler",
+        "UndoTransactionDeleteHandler", "ExtendTransactionUndoHandler", "CreateBalanceAdjustmentHandler",
     ];
 
     private static readonly string[] AccountCommands =
@@ -55,7 +55,7 @@ public class LedgerLockRuleTests
     // ---- R-413-2: who takes the account lock ----
 
     [Fact]
-    public void AccountLock_TakeAsync_is_referenced_only_by_AccountLock_the_five_transaction_handlers_and_the_four_account_commands()
+    public void AccountLock_TakeAsync_is_referenced_only_by_AccountLock_the_six_transaction_handlers_and_the_four_account_commands()
     {
         var readers = Readers(LedgerLockOrderRule.AccountLockType, "TakeAsync");
 
@@ -90,7 +90,7 @@ public class LedgerLockRuleTests
     }
 
     [Fact]
-    public void ExpiredTransactionPurge_RunAsync_is_referenced_by_exactly_the_nine_handlers_and_by_no_query_endpoint_or_other_type()
+    public void ExpiredTransactionPurge_RunAsync_is_referenced_by_exactly_the_ten_handlers_and_by_no_query_endpoint_or_other_type()
     {
         var readers = Readers(LedgerLockOrderRule.PurgeType, "RunAsync");
 

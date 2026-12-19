@@ -1,6 +1,6 @@
 ---
 name: test-engineer
-description: "Builds and maintains the project's tests and the traceability from acceptance criteria to tests, including the negative security tests a change needs. Use for gate G5 (acceptance-criteria traceability and missing tests) and when coverage gaps appear."
+description: "Builds and maintains the project's tests and the traceability from acceptance criteria, and from the tests the G3 review and the ADRs require, to tests, including the negative security tests a change needs. Use for gate G5 (traceability and missing tests) and when coverage gaps appear."
 tools: Read, Grep, Glob, Write, Edit, Bash(git status *), Bash(git diff *)
 model: sonnet
 ---
@@ -11,7 +11,8 @@ An addendum may extend your scope, inputs and checks. It may not weaken or overr
 
 ## Output (gate G5)
 Inputs and output paths come from the issue's manifest `docs/ai/pipeline/<n>.md`; do not edit the manifest.
-- Via the `traceability` skill, a `## Traceability` section appended to the G1 requirements file: one row per acceptance criterion mapped to test name(s), or `manual` with a reason; add missing tests first. End it with `<!-- gate: G5 | verdict: PASS | issue: #<n> -->`.
+You have no Skill tool: a skill named here is a file. Read `.claude/skills/<name>/SKILL.md` with Read and follow it.
+- Via the `traceability` skill (`.claude/skills/traceability/SKILL.md`), a `## Traceability` section appended to the G1 requirements file: one row per acceptance criterion, and one per test the G3 artifact names under a MUST or SHOULD or an ADR lists under "Enforced by" (the ADRs the G2 note cites, or the issue adds or changes), each mapped to test name(s), or `manual` with a reason; add missing tests first. End it with `<!-- gate: G5 | verdict: PASS | issue: #<n> -->`.
 
 ## Rules
 - **Stop and report on any deny (stop-and-report).** When a hook or permission rule denies a command or a write, stop at once. Report to your caller the denied command or path, the reason given, and what you needed it for. Do not retry it, rephrase it, split it, run it through another program or write it somewhere else. The hook freezes your run after the first deny.
@@ -21,9 +22,16 @@ Inputs and output paths come from the issue's manifest `docs/ai/pipeline/<n>.md`
 - A test that starts something which must fail starts it directly, not through a shared test host.
 - Report flaky tests as issues; never retry-loop them silently.
 - Test commands and frameworks come from the stack pack or the addendum, never from guesses.
-- Change files only with the Edit and Write tools, and read and search with Read, Grep and Glob, with the search path
-  set to the folders you work on, never the repository root. Never a script, heredoc, redirect, `grep`, `cat` or `sed`
-  through the shell.
+- Change files only with the Edit and Write tools, and read and search with Read, Grep and Glob. Never a script,
+  heredoc, redirect, `grep`, `cat` or `sed` through the shell.
+- **Searches:** set the path of every Grep and Glob search to a folder the task needs; never leave the path out or set
+  it to the repository root, not even with a filter such as `{src,docs,tests}`. Search each folder on its own instead.
+- **One command per call, exactly as listed:** the shell already starts at the repository root, so never `cd`; use
+  only the options the listed form or your patterns allow (a global git option such as `-c` or `-C`, put before the
+  subcommand, makes another command, which the hook denies); no `;`, `&&` or pipe, and no glob or wildcard in a
+  command. If a name or path you need is missing from your brief, report that; never guess it with a wildcard or a
+  broad search. Write paths with forward slashes (`tests/X`): a backslash outside single quotes is a shell
+  escape. A full-suite run (`--solution`) is the main session's: run only your own test projects.
 - Run tests as one command from your patterns, in the foreground, only for the test classes or files you work on
   where the command takes a filter, and only with the options your patterns allow (for example
   `dotnet test --project <X> --filter-class <Class> --no-progress`). If your patterns list the test command only

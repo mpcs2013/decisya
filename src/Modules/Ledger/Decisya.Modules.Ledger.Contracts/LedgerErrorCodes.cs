@@ -80,4 +80,16 @@ public static class LedgerErrorCodes
 
     /// <summary>The register's page size is not 10, 50 or 100.</summary>
     public const string PageSizeInvalid = "ledger.page_size_invalid";
+
+    /// <summary>The expected balance differs from the account's current balance (409).</summary>
+    public const string BalanceChanged = "ledger.balance_changed";
+
+    /// <summary>The new balance equals the account's current balance (409).</summary>
+    public const string BalanceUnchanged = "ledger.balance_unchanged";
+
+    /// <summary>The difference to the new balance lies outside one transaction's amount, 1 to 2^53-1 (409).</summary>
+    public const string AdjustmentOutOfRange = "ledger.adjustment_out_of_range";
+
+    /// <summary>The transaction's kind does not match the edit route (409).</summary>
+    public const string TransactionKindMismatch = "ledger.transaction_kind_mismatch";
 }

@@ -16,7 +16,9 @@ export type FocusTarget =
   /** The add form's date field, for the next entry. */
   | { readonly kind: 'add-date' }
   /** The Undo button of a pending deletion. */
-  | { readonly kind: 'undo-button'; readonly id: string };
+  | { readonly kind: 'undo-button'; readonly id: string }
+  /** The page's "Set balance" control (#394): where focus returns after Cancel, Escape or method 2. */
+  | { readonly kind: 'set-balance' };
 
 export interface FocusRequest {
   /** A new number per request, so the same target can be asked for twice. */

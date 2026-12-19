@@ -90,6 +90,8 @@ public class HealthEndpointTests
                 "/api/ledger/transactions/{transactionId}", "/api/ledger/transactions/{transactionId}",
                 "/api/ledger/transactions/{transactionId}/undo", "/api/ledger/transactions/{transactionId}/undo-extension",
                 "/api/ledger/accounts/{accountId}/transactions",
+                // #394: set a balance (create) and edit a balance adjustment.
+                "/api/ledger/accounts/{accountId}/balance-adjustments", "/api/ledger/transactions/{transactionId}/balance-adjustment",
             ]);
     }
 
@@ -116,6 +118,8 @@ public class HealthEndpointTests
                 "/api/ledger/transactions/{transactionId}", "/api/ledger/transactions/{transactionId}",
                 "/api/ledger/transactions/{transactionId}/undo", "/api/ledger/transactions/{transactionId}/undo-extension",
                 "/api/ledger/accounts/{accountId}/transactions",
+                // #394: set a balance (create) and edit a balance adjustment.
+                "/api/ledger/accounts/{accountId}/balance-adjustments", "/api/ledger/transactions/{transactionId}/balance-adjustment",
             ]);
 
         foreach (var endpoint in routeEndpoints)

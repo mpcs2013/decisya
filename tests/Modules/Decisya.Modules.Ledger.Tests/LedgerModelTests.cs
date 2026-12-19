@@ -108,7 +108,8 @@ public sealed class LedgerModelTests
         var transaction = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction");
         transaction.GetCheckConstraints().Select(c => c.Name).Should().BeEquivalentTo(
             "ck_transactions_actors", "ck_transactions_amount", "ck_transactions_currency", "ck_transactions_date",
-            "ck_transactions_note", "ck_transactions_pending", "ck_transactions_undo_extensions", "ck_transactions_version");
+            "ck_transactions_note", "ck_transactions_pending", "ck_transactions_undo_extensions", "ck_transactions_version",
+            "ck_transactions_kind", "ck_transactions_kind_fields");
         transaction.GetIndexes().Select(i => i.GetDatabaseName()).Should().BeEquivalentTo(
             "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee");
         transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_pending").GetFilter()
@@ -137,7 +138,9 @@ public sealed class LedgerModelTests
         keys.Should().OnlyContain(k => k.Properties.Count == 2 && k.Properties[0].GetColumnName() == "tenant_id");
         keys.Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee");
         keys.Should().OnlyContain(k => k.DeleteBehavior == DeleteBehavior.NoAction || k.DeleteBehavior == DeleteBehavior.Restrict);
-        keys.Should().OnlyContain(k => k.IsRequired);
+        keys.Single(k => k.GetConstraintName() == "fk_transactions_account").IsRequired.Should().BeTrue();
+        keys.Single(k => k.GetConstraintName() == "fk_transactions_payee").IsRequired
+            .Should().BeFalse("a balance adjustment has no payee (#394, A16), so the payee key is optional");
     }
 
     [Fact]
@@ -150,8 +153,42 @@ public sealed class LedgerModelTests
         transaction.GetProperty("CreatedBy").GetColumnType().Should().Be("uuid");
         transaction.GetProperty("LastEditedBy").GetColumnType().Should().Be("uuid");
         transaction.GetProperty("Note").IsNullable.Should().BeTrue();
+        transaction.GetProperty("PayeeId").IsNullable.Should().BeTrue("a balance adjustment has no payee (#394, A16)");
+        transaction.GetProperty("Kind").IsNullable.Should().BeFalse();
         transaction.GetProperty("DeletedAt").IsNullable.Should().BeTrue();
         transaction.GetProperty("UndoUntil").IsNullable.Should().BeTrue();
+    }
+
+    /// <summary>Issue #394, G2 R-394-4 and D1: the stored kind is a text code through the explicit converter, with no default in the model.</summary>
+    [Fact]
+    public void The_kind_is_a_varchar_32_not_null_text_code_through_the_explicit_converter_with_no_default_and_no_generated_value()
+    {
+        using var db = NewContext();
+        var kind = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction").GetProperty("Kind");
+
+        kind.GetColumnName().Should().Be("kind");
+        kind.GetColumnType().Should().Be("character varying(32)");
+        kind.GetMaxLength().Should().Be(32);
+        kind.IsNullable.Should().BeFalse();
+        kind.GetValueConverter().Should().BeOfType<TransactionKindConverter>("the stored code never follows the enum's name or number");
+        kind.FindAnnotation("Relational:DefaultValue").Should().BeNull("every insert must state its kind: a code path that forgot it fails loudly (D1)");
+        kind.GetDefaultValueSql().Should().BeNull();
+        kind.ValueGenerated.Should().Be(ValueGenerated.Never);
+    }
+
+    /// <summary>Issue #394, G2 R-394-4 and D1: both checks carry the D1 text, built from the converter's constants.</summary>
+    [Fact]
+    public void The_two_kind_checks_carry_the_text_of_the_design_built_from_the_converters_constants()
+    {
+        using var db = NewContext();
+        var checks = Entity(db.GetService<IDesignTimeModel>().Model, "LedgerTransaction").GetCheckConstraints().ToDictionary(c => c.Name!, c => c.Sql);
+
+        checks["ck_transactions_kind"].Should().Be(
+            $"kind IN ('{TransactionKindConverter.Ordinary}', '{TransactionKindConverter.BalanceAdjustment}')");
+        checks["ck_transactions_kind_fields"].Should().Be(
+            $"(kind = '{TransactionKindConverter.Ordinary}' AND payee_id IS NOT NULL) OR (kind = '{TransactionKindConverter.BalanceAdjustment}' AND payee_id IS NULL AND note IS NULL)");
+        TransactionKindConverter.Ordinary.Should().Be("ordinary");
+        TransactionKindConverter.BalanceAdjustment.Should().Be("balance_adjustment");
     }
 
     [Fact]

@@ -148,6 +148,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             ("transactions", "ck_transactions_currency"), ("transactions", "ck_transactions_date"),
             ("transactions", "ck_transactions_note"), ("transactions", "ck_transactions_pending"),
             ("transactions", "ck_transactions_undo_extensions"), ("transactions", "ck_transactions_version"),
+            ("transactions", "ck_transactions_kind"), ("transactions", "ck_transactions_kind_fields"),
             ("transactions", "fk_transactions_account"), ("transactions", "fk_transactions_payee"),
             ("payees", "ck_payees_name"), ("payees", "ak_payees_tenant_id"), ("accounts", "ak_accounts_tenant_id"),
         })
@@ -215,9 +216,9 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             $"INSERT INTO ledger.payees (id, tenant_id, name, created_at) VALUES ('{otherPayee}', '{otherTenant}', 'ACME', now())", ct);
 
         string Insert(string tenantId, string payeeId, string date, string amount, string currency, string note, string actor, string version, string pending) =>
-            "INSERT INTO ledger.transactions (id, tenant_id, account_id, payee_id, occurred_on, amount_minor, currency, note, " +
+            "INSERT INTO ledger.transactions (id, tenant_id, account_id, kind, payee_id, occurred_on, amount_minor, currency, note, " +
             "created_by, last_edited_by, created_at, version, deleted_at, undo_until, undo_extensions) " +
-            $"VALUES (gen_random_uuid(), '{tenantId}', '{account}', '{payeeId}', {date}, {amount}, {currency}, {note}, " +
+            $"VALUES (gen_random_uuid(), '{tenantId}', '{account}', 'ordinary', '{payeeId}', {date}, {amount}, {currency}, {note}, " +
             $"'{actor}', '{actor}', now(), {version}, {pending})";
 
         const string Ok = "'2026-11-02'";
@@ -329,7 +330,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'transactions' ORDER BY column_name", ct))
             .Should().Equal(
-                "account_id", "amount_minor", "created_at", "created_by", "currency", "deleted_at", "id", "last_edited_by",
+                "account_id", "amount_minor", "created_at", "created_by", "currency", "deleted_at", "id", "kind", "last_edited_by",
                 "note", "occurred_on", "payee_id", "tenant_id", "undo_extensions", "undo_until", "version");
     }
 

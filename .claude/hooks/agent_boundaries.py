@@ -588,6 +588,13 @@ def decide_bash(payload: dict, agent: str, config: dict | None = None,
                         "chained command.")
         if way != PROTECTED_WAY:
             way += instead(command)
+            # issue #64 item 4: the two forms that froze agents without saying what to write instead
+            if rule == "allowlist.escape":
+                way += (" Write a path with forward slashes (tests/X), which every command here accepts: a backslash "
+                        "outside single quotes is a shell escape.")
+            elif rule == "allowlist.option" and cls == "option solution":
+                way += (" A full-suite run (--solution) is the main session's: report that the suite needs a run, and "
+                        "run your own test projects with --project.")
         return (rule, f"{agent}: {cls} is outside your declared Bash patterns (tools: line in "
                 f".claude/agents/{agent}.md, plus the grants of the installed packs and of .claude/boundaries.json). "
                 + way, None)

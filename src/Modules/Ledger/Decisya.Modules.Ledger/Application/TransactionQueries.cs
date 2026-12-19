@@ -16,12 +16,13 @@ internal sealed record TransactionRow(
     Guid AccountId,
     LocalDate OccurredOn,
     long AmountMinor,
-    string Payee,
+    string? Payee,
     string? Note,
     PersonId CreatedBy,
     PersonId LastEditedBy,
     long Version,
-    Instant CreatedAt);
+    Instant CreatedAt,
+    TransactionKind Kind);
 
 /// <summary>
 /// The two transaction reads (issue #413, G2 "TransactionQueries"): one live transaction, and one account's register
@@ -50,7 +51,7 @@ internal sealed class TransactionQueries(
                 .Select(t => new
                 {
                     Transaction = t,
-                    Payee = db.Payees.Where(p => p.Id == t.PayeeId).Select(p => p.Name).First(),
+                    Payee = db.Payees.Where(p => p.Id == t.PayeeId).Select(p => (string?)p.Name).FirstOrDefault(),
                 })
                 .SingleOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -145,12 +146,13 @@ internal sealed class TransactionQueries(
                             t.AccountId,
                             t.OccurredOn,
                             t.AmountMinor,
-                            Payee = db.Payees.Where(p => p.Id == t.PayeeId).Select(p => p.Name).First(),
+                            Payee = db.Payees.Where(p => p.Id == t.PayeeId).Select(p => (string?)p.Name).FirstOrDefault(),
                             t.Note,
                             t.CreatedBy,
                             t.LastEditedBy,
                             t.Version,
                             t.CreatedAt,
+                            t.Kind,
                         })
                         .ToList(),
                 })
@@ -170,7 +172,7 @@ internal sealed class TransactionQueries(
             {
                 rows.Add(new TransactionRow(
                     row.Id, row.AccountId, row.OccurredOn, row.AmountMinor, row.Payee, row.Note,
-                    row.CreatedBy, row.LastEditedBy, row.Version, row.CreatedAt));
+                    row.CreatedBy, row.LastEditedBy, row.Version, row.CreatedAt, row.Kind));
             }
 
             var hasNext = rows.Count > pageSize;

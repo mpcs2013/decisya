@@ -9,10 +9,35 @@
 <!-- One paragraph: what this guide explains and for whom (architects, developers, project managers, analysts,
 stakeholders), assuming no knowledge of the code. -->
 
+## Start here
+
+<!-- Two or three plain sentences for a reader who knows nothing of the project: what it is, and what this guide
+answers. No term from the glossary without its meaning. -->
+
+**Choose your path.**
+
+| If you want to | Read |
+| --- | --- |
+| know what the solution does, in five minutes | [1. Executive overview](#1-executive-overview) |
+| see how the parts fit together | [2. Layered architecture](#2-layered-architecture), then [3. Agent hierarchy](#3-agent-hierarchy) |
+| follow one piece of work from request to delivery | [6. One piece of work, end to end](#6-one-piece-of-work-end-to-end) |
+| look up who does what, or a term | [Reference](#reference) |
+| decide whether to adopt it | [<Project> Product Guide](product-guide.md) |
+| install, deploy or update it | [<Project> Delivery Path](delivery-path.md) |
+
+**Quick glossary.** <!-- The five to eight terms the overview cannot be read without, one line each. The full
+glossary is at the end, in section 9. -->
+
+| Term | Meaning |
+| --- | --- |
+| | |
+
 **Legend.** In the diagrams, a dashed outline marks something this project does not have, or that another party owns.
 In the tables, *not in this project* says what does that job instead.
 
 ## Contents
+
+**Overview**
 
 1. [Executive overview](#1-executive-overview)
 2. [Layered architecture](#2-layered-architecture)
@@ -20,13 +45,16 @@ In the tables, *not in this project* says what does that job instead.
 4. [SDLC workflow](#4-sdlc-workflow)
 5. [Data flow](#5-data-flow)
 6. [One piece of work, end to end](#6-one-piece-of-work-end-to-end)
+
+**[Reference](#reference)**
+
 7. [Responsibility matrix](#7-responsibility-matrix)
 8. [Architecture principles](#8-architecture-principles)
 9. [Glossary and further reading](#9-glossary-and-further-reading)
 
-<!-- Every section opens with a one-line takeaway in a "> " callout, then its diagram, then its table. Rename a
-section to the project's own terms when they differ (for example "Component hierarchy" for a project without
-agents), and keep its number. -->
+<!-- Every section opens with a one-line takeaway in a "> " callout, then its diagram and the diagram's "In words."
+paragraph, then its table. Rename a section to the project's own terms when they differ (for example "Component
+hierarchy" for a project without agents), and keep its number. -->
 
 ## 1. Executive overview
 
@@ -78,6 +106,8 @@ flowchart TB
   class O2 absent
 ```
 
+**In words.** <two to five sentences that say what the diagram shows, for a reader who skips it>
+
 | Layer | In this project | Not in this project, and what does that job |
 | --- | --- | --- |
 | People | | |
@@ -100,6 +130,8 @@ flowchart TD
   A1 --- K1["<skills it uses>"]
 ```
 
+**In words.** <two to five sentences that say what the diagram shows, for a reader who skips it>
+
 | Agent | Responsibility | Inputs | Outputs | Write lane | Escalates when |
 | --- | --- | --- | --- | --- | --- |
 | | | | | | |
@@ -119,6 +151,8 @@ flowchart LR
   RQ["Requirements"] --> AN["Analysis"] --> AC["Architecture"] --> DS["Design"] --> DV["Development"] --> TS["Testing"] --> SR["Security review"] --> DP["Deployment"] --> MO["Monitoring"] --> CI["Continuous improvement"]
   classDef absent stroke-dasharray: 5 5
 ```
+
+**In words.** <two to five sentences that say what the diagram shows, for a reader who skips it>
 
 | Stage | Project stage | Responsible | Skill or tool | Artifact | People | Handoff | Verified by |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -141,6 +175,8 @@ flowchart LR
   W -->|"<returns>"| C
 ```
 
+**In words.** <two to five sentences that say what the diagram shows, for a reader who skips it>
+
 ### Artifact flow: what each step reads and writes
 
 ```mermaid
@@ -148,6 +184,8 @@ flowchart LR
   IN["<input>"] --> W["<worker>"]
   W -->|"<writes>"| OUT["<artifact>"]
 ```
+
+**In words.** <two to five sentences that say what the diagram shows, for a reader who skips it>
 
 | Inputs | Outputs | Feedback loops |
 | --- | --- | --- |
@@ -170,6 +208,12 @@ sequenceDiagram
   participant C as <coordinator>
   O->>C: <request>
 ```
+
+**In words.** <two to five sentences that say what the diagram shows, for a reader who skips it>
+
+## Reference
+
+> Detail for looking things up once the overview is read: who does what, the principles, every term.
 
 ## 7. Responsibility matrix
 
@@ -199,6 +243,8 @@ findings. **I** is informed of the result.
 Sources: <path[:line-range], ...>
 
 ## 9. Glossary and further reading
+
+<!-- Every term the documents use, the quick glossary's included, in alphabetical order. -->
 
 | Term | Meaning |
 | --- | --- |

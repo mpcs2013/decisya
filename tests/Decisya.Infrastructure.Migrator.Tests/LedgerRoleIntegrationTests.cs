@@ -329,9 +329,9 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         }
 
         await using (var insert = new NpgsqlCommand(
-            "INSERT INTO ledger.transactions (id, tenant_id, account_id, payee_id, occurred_on, amount_minor, currency, note, " +
+            "INSERT INTO ledger.transactions (id, tenant_id, account_id, kind, payee_id, occurred_on, amount_minor, currency, note, " +
             "created_by, last_edited_by, created_at, version, deleted_at, undo_until, undo_extensions) " +
-            "VALUES (@id, @tenant, @account, @payee, '2026-11-02', -1250, 'EUR', NULL, @person, @person, now(), 1, NULL, NULL, 0)", connection))
+            "VALUES (@id, @tenant, @account, 'ordinary', @payee, '2026-11-02', -1250, 'EUR', NULL, @person, @person, now(), 1, NULL, NULL, 0)", connection))
         {
             insert.Parameters.AddWithValue("id", transactionId);
             insert.Parameters.AddWithValue("tenant", tenantId);
@@ -484,12 +484,12 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         await using var connection = await OpenAsync(provisioned.AsLedger, cancellationToken);
 
         // INSERT works with no RETURNING and no SELECT (all the EF append needs), for each of the three account actions
-        // and the five transaction actions (#413, audit codes 9 to 13).
+        // and the six transaction actions (#413, audit codes 9 to 13, and #394, code 14).
         string[] insertedActions =
         [
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
             "ledger.transaction.create", "ledger.transaction.update", "ledger.transaction.delete",
-            "ledger.transaction.undo", "ledger.transaction.undo_extend",
+            "ledger.transaction.undo", "ledger.transaction.undo_extend", "ledger.transaction.balance_adjustment_create",
         ];
 
         foreach (var action in insertedActions)

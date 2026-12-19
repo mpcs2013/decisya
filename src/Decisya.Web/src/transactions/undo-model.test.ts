@@ -20,7 +20,12 @@ const B = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d02';
 const C = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d03';
 
 function subject(payee: string, date = '2026-12-10', amountText = '45.50 EUR'): UndoSubject {
-  return { payee, date, amountText };
+  return { kind: 'ordinary', payee, date, amountText };
+}
+
+/** A balance adjustment has no payee: the kind is what names it (#394 A16). */
+function adjustment(date = '2026-12-10', amountText = '45.50 EUR'): UndoSubject {
+  return { kind: 'balanceAdjustment', payee: null, date, amountText };
 }
 
 function run(actions: readonly UndoAction[], from: UndoState = INITIAL_UNDO_STATE): UndoState {
@@ -433,6 +438,41 @@ describe('undoLabels (Q9)', () => {
     const labels = labelsOf(subject('ACME'), subject('ACME Ltd'));
     expect(labels.get(A)?.kind).toBe('payee');
     expect(labels.get(B)?.kind).toBe('payee');
+  });
+
+  // #394 (R-W35, O-1): an adjustment has no payee; its label is the fixed words, told apart by date and amount.
+  it('names an adjustment by the kind alone, with no payee', () => {
+    expect(labelsOf(adjustment()).get(A)).toEqual({ kind: 'payee', payee: null });
+  });
+
+  it('gives two adjustments their date and amount, and an ordinal when those are equal too', () => {
+    const apart = labelsOf(adjustment('2026-12-10', '45.50 EUR'), adjustment('2026-12-11', '12.00 EUR'));
+    expect(apart.get(A)).toEqual({ kind: 'details', payee: null, date: '2026-12-10', amountText: '45.50 EUR' });
+    expect(apart.get(B)).toEqual({ kind: 'details', payee: null, date: '2026-12-11', amountText: '12.00 EUR' });
+    const same = labelsOf(adjustment(), adjustment());
+    expect(same.get(A)).toMatchObject({ kind: 'ordinal', position: 1, of: 2 });
+    expect(same.get(B)).toMatchObject({ kind: 'ordinal', position: 2, of: 2 });
+  });
+
+  it('counts an adjustment and an ordinary payee typed "Balance adjustment" as the same subject, so labels never collide', () => {
+    const labels = labelsOf(adjustment('2026-12-10', '45.50 EUR'), subject('Balance adjustment', '2026-12-10', '45.50 EUR'));
+    expect(labels.get(A)?.kind).toBe('ordinal');
+    expect(labels.get(B)?.kind).toBe('ordinal');
+    expect(labels.get(A)).not.toEqual(labels.get(B));
+    const differing = labelsOf(adjustment('2026-12-10', '45.50 EUR'), subject('balance ADJUSTMENT', '2026-12-11', '1.00 EUR'));
+    expect(differing.get(A)).toMatchObject({ kind: 'details', payee: null });
+    expect(differing.get(B)).toMatchObject({ kind: 'details', payee: 'balance ADJUSTMENT' });
+  });
+
+  it('keeps an adjustment apart from another payee', () => {
+    const labels = labelsOf(adjustment(), subject('Albert Heijn'));
+    expect(labels.get(A)?.kind).toBe('payee');
+    expect(labels.get(B)?.kind).toBe('payee');
+  });
+
+  it('keeps the subject of the entry as it was bound when the deletion was confirmed', () => {
+    const state = run([deleted(A, adjustment())]);
+    expect(entry(state, A).subject).toEqual({ kind: 'balanceAdjustment', payee: null, date: '2026-12-10', amountText: '45.50 EUR' });
   });
 });
 

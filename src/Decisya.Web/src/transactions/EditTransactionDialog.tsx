@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement, type SyntheticEvent } from 'react';
 import {
+  editBalanceAdjustment,
   editTransaction,
   getTransaction,
   type Account,
@@ -14,10 +15,17 @@ import { isolatedText } from '../shared/isolated-text';
 import { ProblemAlert } from '../shared/ProblemAlert';
 import { editFailureView, type AlertView } from './alert-view';
 import { focusField, TransactionFields, useFieldRefs } from './TransactionFields';
-import { validateAmount, validateTransaction, type FieldErrors, type TransactionValues } from './form-model';
+import {
+  validateAdjustmentEdit,
+  validateAmount,
+  validateTransaction,
+  type FieldErrors,
+  type TransactionValues,
+} from './form-model';
 import {
   CANCEL_ACTION,
   HEADING_EDIT,
+  HEADING_EDIT_ADJUSTMENT,
   LABEL_ACCOUNT,
   RELOAD_LATEST,
   SUBMIT_SAVE,
@@ -47,7 +55,8 @@ function valuesOf(transaction: Transaction): TransactionValues {
     direction: transaction.direction,
     amount:
       exponent === null ? String(transaction.amount.minor) : minorToMajorText(transaction.amount.minor, exponent),
-    payee: transaction.payee,
+    // A balance adjustment has neither a payee nor a note; its form has no such fields (A16).
+    payee: transaction.payee ?? '',
     note: transaction.note ?? '',
   };
 }
@@ -170,12 +179,27 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
     if (inFlight.current || destination === undefined) {
       return;
     }
-    const validation = validateTransaction(values, { accountId: destination.id, currency });
-    if (!validation.ok) {
-      setErrors(validation.errors);
-      setAlert(null);
-      focusField(refs, validation.first);
-      return;
+    // One route per kind (A17): the line's kind decides which form rules and which call apply.
+    const target = { accountId: destination.id, currency };
+    let send: () => Promise<EditTransactionResult>;
+    if (line.kind === 'balanceAdjustment') {
+      const validation = validateAdjustmentEdit(values, target);
+      if (!validation.ok) {
+        setErrors(validation.errors);
+        setAlert(null);
+        focusField(refs, validation.first);
+        return;
+      }
+      send = () => editBalanceAdjustment(line.id, version, validation.input, deps);
+    } else {
+      const validation = validateTransaction(values, target);
+      if (!validation.ok) {
+        setErrors(validation.errors);
+        setAlert(null);
+        focusField(refs, validation.first);
+        return;
+      }
+      send = () => editTransaction(line.id, version, validation.input, deps);
     }
     setErrors({});
     setAlert(null);
@@ -184,7 +208,7 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
     setBusy(true);
     let result: EditTransactionResult;
     try {
-      result = await editTransaction(line.id, version, validation.input, deps);
+      result = await send();
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -213,9 +237,10 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
       aria-labelledby={titleId}
       onCancel={onDialogCancel}
     >
-      <h2 id={titleId}>{HEADING_EDIT}</h2>
+      <h2 id={titleId}>{line.kind === 'balanceAdjustment' ? HEADING_EDIT_ADJUSTMENT : HEADING_EDIT}</h2>
       <form noValidate onSubmit={onSubmit} className="account-form">
         <TransactionFields
+          kind={line.kind}
           idPrefix={baseId}
           values={values}
           errors={errors}

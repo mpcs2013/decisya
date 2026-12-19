@@ -31,7 +31,8 @@ the conflict is reported to the owner.
 
 ## How a change is made
 - Every change starts from an issue. State its number before writing code; if none matches, ask whether to create one.
-- Conventional Commits, lower-case subject, header at most 100 characters (`.claude/scripts/commitlint.py`).
+- Conventional Commits, lower-case subject, every line of the message (header, body and footer) at most 100
+  characters (`.claude/scripts/commitlint.py`).
 - Tests ship in the same PR as the code they cover.
 - Before every PR: run every test suite in full, with bounded run times, then read `git diff`.
 - When a build, test or check fails, report the exact error and stop. Do not guess a fix that hides the error.

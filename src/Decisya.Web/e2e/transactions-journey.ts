@@ -16,6 +16,10 @@ export type TransactionsJourneyFact =
   | 'move-sentence'
   | 'move-put-200'
   | 'move-listed'
+  /** #394 method 2 on the journey's own EUR account, before its first transaction. */
+  | 'set-balance-opening'
+  /** #394 method 1 later, with X-XSRF-TOKEN observed; the adjustment is then deleted. */
+  | 'set-balance-adjustment'
   | 'delete-request-exact'
   | 'undo-offer-shown'
   | 'undo-restored'
@@ -69,6 +73,8 @@ const ALL_FACTS: readonly TransactionsJourneyFact[] = [
   'move-sentence',
   'move-put-200',
   'move-listed',
+  'set-balance-opening',
+  'set-balance-adjustment',
   'delete-request-exact',
   'undo-offer-shown',
   'undo-restored',
@@ -81,7 +87,10 @@ const ALL_FACTS: readonly TransactionsJourneyFact[] = [
 
 /**
  * The exact set each path must have proved when it ends. The existing-account path creates no
- * account and moves nothing: it has one account only to hold its own transactions.
+ * account and moves nothing: it has one account only to hold its own transactions. It does not set a
+ * balance either: method 2 needs an account that holds no transaction, which only an account the
+ * journey created itself is known to be, and the adjustment is written on that same canary account
+ * only (S393-01, M417-05 b, M394-05 e).
  */
 export const REQUIRED_TRANSACTIONS_FACTS: Readonly<
   Record<TransactionsJourneyPath, readonly TransactionsJourneyFact[]>
@@ -89,7 +98,14 @@ export const REQUIRED_TRANSACTIONS_FACTS: Readonly<
   'own-accounts': ALL_FACTS,
   'existing-account': ALL_FACTS.filter(
     (fact) =>
-      !['accounts-created', 'move-sentence', 'move-put-200', 'move-listed'].includes(fact),
+      ![
+        'accounts-created',
+        'move-sentence',
+        'move-put-200',
+        'move-listed',
+        'set-balance-opening',
+        'set-balance-adjustment',
+      ].includes(fact),
   ),
 };
 

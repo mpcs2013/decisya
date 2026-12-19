@@ -68,6 +68,44 @@ internal static class TransactionInput
         return null;
     }
 
+    /// <summary>A validated balance-adjustment edit body: no payee and no note (issue #394, D7).</summary>
+    internal readonly record struct AdjustmentFields(Guid AccountId, LocalDate Date, TransactionDirection Direction, Money Amount);
+
+    /// <summary>The #413 order without payee and note: account id (body_invalid), direction, currency, amount range, date shape.</summary>
+    public static string? ReadAdjustment(
+        string accountId, string date, string direction, MoneyDto amount, out AdjustmentFields fields)
+    {
+        fields = default;
+
+        if (!Guid.TryParseExact(accountId, "D", out var id) || id == Guid.Empty)
+        {
+            return LedgerErrorCodes.BodyInvalid;
+        }
+
+        if (!TransactionDirectionText.TryParse(direction, out var parsedDirection))
+        {
+            return LedgerErrorCodes.DirectionInvalid;
+        }
+
+        if (!AccountInput.TryReadCurrency(amount.Currency, out var currency))
+        {
+            return LedgerErrorCodes.CurrencyInvalid;
+        }
+
+        if (amount.AmountMinor is < 1 or > TransactionLimits.MaxAmountMinor)
+        {
+            return LedgerErrorCodes.AmountInvalid;
+        }
+
+        if (!AccountInput.TryReadDate(date, out var parsedDate))
+        {
+            return LedgerErrorCodes.TransactionDateInvalid;
+        }
+
+        fields = new AdjustmentFields(id, parsedDate, parsedDirection, Money.FromMinorUnits(amount.AmountMinor, currency));
+        return null;
+    }
+
     /// <summary>The edit's <c>version</c>: <c>^[1-9][0-9]{0,15}$</c>, then a <see cref="long"/>.</summary>
     public static bool TryReadVersion(string? text, out long version)
     {

@@ -50,12 +50,16 @@ export const OPENING_DATE_TOO_FAR_UNNAMED = 'The opening date is too far in the 
 export const FIELD_NAME_EMPTY = 'Enter a name for the account.';
 export const FIELD_NAME_TOO_LONG = 'The name can have at most 80 characters.';
 export const FIELD_CURRENCY_EMPTY = 'Choose a currency.';
-export const FIELD_AMOUNT_NOT_A_NUMBER =
-  'Enter the opening balance as a number, for example 1250.00.';
-export const FIELD_AMOUNT_TOO_LARGE = 'The opening balance is too large.';
-export const FIELD_DATE_NEEDED = 'Enter the opening date for the opening balance.';
-export const FIELD_AMOUNT_NEEDED = 'Enter the opening balance for the opening date.';
-export const FIELD_DATE_FORMAT = 'Enter the date as YYYY-MM-DD, for example 2026-12-01.';
+// The amount and date texts moved to src/shared/messages.ts (#394 D10): one source for the account
+// screen and the set-balance dialog. They are re-exported here so every importer keeps working.
+export {
+  FIELD_AMOUNT_NEEDED,
+  FIELD_AMOUNT_NOT_A_NUMBER,
+  FIELD_AMOUNT_TOO_LARGE,
+  FIELD_DATE_FORMAT,
+  FIELD_DATE_NEEDED,
+  decimalsText,
+} from '../shared/messages';
 
 export const LABEL_NAME = 'Name';
 export const LABEL_CURRENCY = 'Currency';
@@ -112,8 +116,4 @@ export const DELETED_AFTER_NAME = ' was deleted.';
 /** The same text as one string. */
 export function deletedText(name: string): string {
   return `${DELETED_BEFORE_NAME}${name}${DELETED_AFTER_NAME}`;
-}
-
-export function decimalsText(code: string, places: number): string {
-  return `${code} allows at most ${String(places)} decimal places.`;
 }

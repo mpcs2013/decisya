@@ -1,5 +1,6 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import type {
+  WireAccount,
   WireMoney,
   WireTransaction,
   WireTransactionDeletion,
@@ -8,6 +9,7 @@ import type {
 } from '../src/api/ledger';
 import {
   ADD_TIME_ACTION,
+  BALANCE_CHANGED,
   CHANGED,
   CONFIRM_DELETE,
   DELETE_ACTION,
@@ -15,20 +17,30 @@ import {
   EMPTY_LIST,
   ENDED_ENTRY,
   ENDING_SOON,
+  FIELD_BALANCE_EMPTY,
   FIELD_DIRECTION_MISSING,
+  FIELD_METHOD_MISSING,
   HEADING_LIST,
   HISTORY_TAG,
+  LABEL_OPENING_DATE,
   LIMIT_SENTENCE,
+  METHOD_ADJUSTMENT_LABEL,
+  METHOD_OPENING_LABEL,
   NOT_FOUND_HEADING,
+  OPENING_HAS_TRANSACTIONS_REASON,
+  OPENING_OWNER_ONLY_REASON,
   RELOAD_LATEST,
+  SET_BALANCE_ACTION,
   SUBMIT_ADD,
   SUBMIT_SAVE,
+  SUBMIT_SET_BALANCE,
   moveSentence,
+  previewMessage,
 } from '../src/transactions/messages';
 import {
   TRANSACTIONS_MISSING_ACCOUNT_ID,
   TRANSACTIONS_STUB_ACCOUNT_ID,
-  type AuditedState,
+  type TRANSACTIONS_STATES,
 } from './audited-pages';
 import {
   ID_TRAVEL,
@@ -36,9 +48,11 @@ import {
   hasXsrfHeader,
   stubCapabilities,
   stubLedger,
+  stubRole,
   travel,
   type LedgerStub,
   type Outcome,
+  type RoleStub,
 } from './ledger-stubs';
 import { signIn } from './support';
 
@@ -51,12 +65,17 @@ export const ID_COFFEE = '7d1e2f30-4a51-4b62-8c73-9d84ea95fb06';
 export const ID_RENT = '8e2f3041-5b62-4c73-9d84-ea95fb06ac17';
 export const ID_SALARY = '9f304152-6c73-4d84-ae95-fb06ac17bd28';
 export const ID_OLD = 'a0415263-7d84-4e95-bf06-ac17bd28ce39';
+export const ID_ADJUSTMENT = 'b1627485-9fa6-4cb7-81c8-ce39df4ae05c';
+export const ID_ADJUSTMENT_TWO = 'c2738596-a0b7-4dc8-92d9-df4ae05bf16d';
 
 /** The exact accessible label of each stubbed line (payee, date, signed amount). Written by hand, never computed. */
 export const LABEL_COFFEE = 'Coffee House, 2026-12-05, -4.50 EUR';
 export const LABEL_RENT = 'Landlord, 2026-12-03, -800.00 EUR';
 export const LABEL_SALARY = 'Employer, 2026-12-02, +2,500.00 EUR';
 export const LABEL_OLD = 'Library, 2026-11-20, -12.50 EUR';
+/** A balance adjustment says "Balance adjustment" in the place of a payee (#394 A16). */
+export const LABEL_ADJUSTMENT = 'Balance adjustment, 2026-12-13, +245.50 EUR';
+export const LABEL_ADJUSTMENT_TWO = 'Balance adjustment, 2026-12-12, -100.00 EUR';
 
 /** The fixed start of the page clock: local time, so the add form's date prefill is 2026-12-14. */
 export const CLOCK_START = new Date('2026-12-14T09:00:00');
@@ -68,6 +87,7 @@ export function transaction(overrides: Partial<WireTransaction> = {}): WireTrans
     accountId: TRANSACTIONS_STUB_ACCOUNT_ID,
     date: '2026-12-05',
     direction: 'spending',
+    kind: 'ordinary',
     amount: { amountMinor: 450, currency: 'EUR' },
     payee: 'Coffee House',
     note: null,
@@ -76,6 +96,30 @@ export function transaction(overrides: Partial<WireTransaction> = {}): WireTrans
     version: '1',
     ...overrides,
   };
+}
+
+/** A balance adjustment as the server answers it: kind balanceAdjustment, payee and note both null (A16). */
+export function adjustment(overrides: Partial<WireTransaction> = {}): WireTransaction {
+  return transaction({
+    id: ID_ADJUSTMENT,
+    date: '2026-12-13',
+    direction: 'income',
+    kind: 'balanceAdjustment',
+    amount: { amountMinor: 24550, currency: 'EUR' },
+    payee: null,
+    note: null,
+    ...overrides,
+  });
+}
+
+/** A second adjustment, a spending dated the day before: two of them are told apart by date and amount. */
+export function adjustmentTwo(): WireTransaction {
+  return adjustment({
+    id: ID_ADJUSTMENT_TWO,
+    date: '2026-12-12',
+    direction: 'spending',
+    amount: { amountMinor: 10000, currency: 'EUR' },
+  });
 }
 
 export function coffee(): WireTransaction {
@@ -117,6 +161,24 @@ export function stubbedAccount(): ReturnType<typeof account> {
   return account({ id: TRANSACTIONS_STUB_ACCOUNT_ID, name: 'Everyday', currencyLocked: true });
 }
 
+/**
+ * An account that holds no transaction (method 2 of the set-balance dialog is open to its owner):
+ * EUR, the opening balance and the balance both 0. The opening date is the stored one when given.
+ */
+export function emptyAccount(openingDate: string | null = null): ReturnType<typeof account> {
+  return account({
+    id: TRANSACTIONS_STUB_ACCOUNT_ID,
+    name: 'Everyday',
+    openingBalance: { amountMinor: 0, currency: 'EUR' },
+    openingDate,
+    balance: { amountMinor: 0, currency: 'EUR' },
+    currencyLocked: false,
+  });
+}
+
+/** The register's balance of an account that holds no transaction. */
+export const EMPTY_BALANCE: WireMoney = { amountMinor: 0, currency: 'EUR' };
+
 export function problem(status: number, extra: Record<string, unknown> = {}): Outcome {
   return { status, body: { status, title: 'x', traceId: 'x', ...extra } };
 }
@@ -135,6 +197,14 @@ export interface TransactionStub {
   deleteOutcome: Handler<[id: string]>;
   undoOutcome: Handler<[id: string]>;
   extendOutcome: Handler<[id: string]>;
+  /** #394: decides every set-balance write; the default behaves as the server does (stale, unchanged, too large). */
+  adjustOutcome: Handler<[body: unknown]>;
+  /** #394: decides every edit of a balance adjustment. */
+  adjustPutOutcome: Handler<[id: string, body: unknown]>;
+  /** The date the stubbed server gives a new adjustment (its own date, or the opening date when later). */
+  adjustDate: string;
+  /** Milliseconds the default answer of a set-balance write waits, so a test can send a second activation meanwhile. */
+  adjustDelayMs: number;
   /** What a delete answers: the remaining time and the extensions left. */
   deleteRemainingMs: number;
   deleteExtensionsLeft: number;
@@ -152,6 +222,10 @@ export interface TransactionStub {
   }[];
   readonly undos: { readonly id: string; readonly xsrf: boolean }[];
   readonly extensions: { readonly id: string; readonly xsrf: boolean }[];
+  /** Every set-balance write (POST balance-adjustments), with its body as sent and whether it carried X-XSRF-TOKEN. */
+  readonly adjustments: { readonly accountId: string; readonly body: unknown; readonly xsrf: boolean }[];
+  /** Every edit of a balance adjustment (PUT balance-adjustment). */
+  readonly adjustmentPuts: { readonly id: string; readonly body: unknown; readonly xsrf: boolean }[];
 }
 
 function signedMinor(line: WireTransaction): number {
@@ -189,7 +263,8 @@ async function answer(route: Route, outcome: Outcome): Promise<void> {
 let createdCount = 0;
 
 const REGISTER_PATH = /^\/api\/ledger\/accounts\/([0-9a-f-]{36})\/transactions$/;
-const ITEM_PATH = /^\/api\/ledger\/transactions\/([0-9a-f-]{36})(\/undo|\/undo-extension)?$/;
+const ADJUST_PATH = /^\/api\/ledger\/accounts\/([0-9a-f-]{36})\/balance-adjustments$/;
+const ITEM_PATH = /^\/api\/ledger\/transactions\/([0-9a-f-]{36})(\/undo|\/undo-extension|\/balance-adjustment)?$/;
 
 /** Stubs the register, the transaction reads and writes, the undo and the extension of one account. */
 export async function stubTransactions(
@@ -206,6 +281,10 @@ export async function stubTransactions(
     deleteOutcome: null,
     undoOutcome: null,
     extendOutcome: null,
+    adjustOutcome: null,
+    adjustPutOutcome: null,
+    adjustDate: '2026-12-13',
+    adjustDelayMs: 0,
     deleteRemainingMs: 60_000,
     deleteExtensionsLeft: 10,
     extendRemainingMs: 60_000,
@@ -216,6 +295,8 @@ export async function stubTransactions(
     deletes: [],
     undos: [],
     extensions: [],
+    adjustments: [],
+    adjustmentPuts: [],
   };
   const trash = new Map<string, { line: WireTransaction; index: number }>();
   const left = new Map<string, number>();
@@ -229,13 +310,68 @@ export async function stubTransactions(
     };
   }
 
+  /** An edit that stays on the account replaces the line; a move takes it off this register. */
+  function commitEdit(index: number, current: WireTransaction, saved: WireTransaction): void {
+    if (saved.accountId === current.accountId) {
+      stub.lines[index] = saved;
+      stub.balance = { ...stub.balance, amountMinor: stub.balance.amountMinor + signedMinor(saved) - signedMinor(current) };
+    } else {
+      stub.lines.splice(index, 1);
+      stub.balance = { ...stub.balance, amountMinor: stub.balance.amountMinor - signedMinor(current) };
+    }
+  }
+
   await page.route(
-    (url) => REGISTER_PATH.test(url.pathname) || ITEM_PATH.test(url.pathname) || url.pathname === '/api/ledger/transactions',
+    (url) =>
+      REGISTER_PATH.test(url.pathname) ||
+      ADJUST_PATH.test(url.pathname) ||
+      ITEM_PATH.test(url.pathname) ||
+      url.pathname === '/api/ledger/transactions',
     async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       const method = request.method();
       const xsrf = await hasXsrfHeader(request);
+
+      const adjusting = ADJUST_PATH.exec(url.pathname);
+      if (adjusting !== null && method === 'POST') {
+        const accountId = adjusting[1] ?? '';
+        const body = request.postDataJSON() as { newBalance: WireMoney; expectedBalance: WireMoney };
+        stub.adjustments.push({ accountId, body, xsrf });
+        if (stub.adjustOutcome !== null) {
+          await answer(route, await stub.adjustOutcome(body));
+          return;
+        }
+        if (accountId !== TRANSACTIONS_STUB_ACCOUNT_ID) {
+          await answer(route, problem(404));
+          return;
+        }
+        if (stub.adjustDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, stub.adjustDelayMs));
+        }
+        // What the real server does under its lock: a stale view and an unchanged balance are refused.
+        if (body.expectedBalance.amountMinor !== stub.balance.amountMinor) {
+          await answer(route, problem(409, { code: 'ledger.balance_changed' }));
+          return;
+        }
+        if (body.newBalance.amountMinor === stub.balance.amountMinor) {
+          await answer(route, problem(409, { code: 'ledger.balance_unchanged' }));
+          return;
+        }
+        const delta = body.newBalance.amountMinor - stub.balance.amountMinor;
+        createdCount += 1;
+        const made = adjustment({
+          id: `00000000-0000-4000-8000-0000000004${String(createdCount).padStart(2, '0')}`,
+          accountId,
+          date: stub.adjustDate,
+          direction: delta > 0 ? 'income' : 'spending',
+          amount: { amountMinor: delta > 0 ? delta : -delta, currency: body.newBalance.currency },
+        });
+        stub.lines.unshift(made);
+        stub.balance = body.newBalance;
+        await answer(route, { status: 201, body: { transaction: made, balance: body.newBalance } });
+        return;
+      }
 
       const register = REGISTER_PATH.exec(url.pathname);
       if (register !== null && method === 'GET') {
@@ -336,6 +472,11 @@ export async function stubTransactions(
           await answer(route, problem(409, { code: 'ledger.transaction_changed' }));
           return;
         }
+        // The ordinary edit on an adjustment: the kind does not match the route, and nothing changes (A17).
+        if (current.kind === 'balanceAdjustment') {
+          await answer(route, problem(409, { code: 'ledger.transaction_kind_mismatch' }));
+          return;
+        }
         const saved: WireTransaction = {
           ...current,
           accountId: body.accountId,
@@ -346,13 +487,48 @@ export async function stubTransactions(
           note: body.note,
           version: String(Number.parseInt(current.version, 10) + 1),
         };
-        if (body.accountId === current.accountId) {
-          stub.lines[index] = saved;
-          stub.balance = { ...stub.balance, amountMinor: stub.balance.amountMinor + signedMinor(saved) - signedMinor(current) };
-        } else {
-          stub.lines.splice(index, 1);
-          stub.balance = { ...stub.balance, amountMinor: stub.balance.amountMinor - signedMinor(current) };
+        commitEdit(index, current, saved);
+        await answer(route, { status: 200, body: saved });
+        return;
+      }
+
+      if (suffix === '/balance-adjustment' && method === 'PUT') {
+        const body = request.postDataJSON() as {
+          version: string;
+          accountId: string;
+          date: string;
+          direction: 'income' | 'spending';
+          amount: WireMoney;
+        };
+        stub.adjustmentPuts.push({ id, body, xsrf });
+        if (stub.adjustPutOutcome !== null) {
+          await answer(route, await stub.adjustPutOutcome(id, body));
+          return;
         }
+        const index = stub.lines.findIndex((line) => line.id === id);
+        const current = stub.lines[index];
+        if (current === undefined) {
+          await answer(route, problem(404));
+          return;
+        }
+        if (current.version !== body.version) {
+          await answer(route, problem(409, { code: 'ledger.transaction_changed' }));
+          return;
+        }
+        // The adjustment edit on an ordinary transaction would drop its payee: refused, nothing changes.
+        if (current.kind !== 'balanceAdjustment') {
+          await answer(route, problem(409, { code: 'ledger.transaction_kind_mismatch' }));
+          return;
+        }
+        const saved: WireTransaction = {
+          ...current,
+          accountId: body.accountId,
+          date: body.date,
+          direction: body.direction,
+          amount: body.amount,
+          version: String(Number.parseInt(current.version, 10) + 1),
+        };
+        commitEdit(index, current, saved);
         await answer(route, { status: 200, body: saved });
         return;
       }
@@ -477,6 +653,66 @@ export function editDialog(page: Page): ReturnType<Page['getByRole']> {
   return page.getByRole('dialog', { name: 'Edit transaction', exact: true });
 }
 
+/** The edit dialog of a balance adjustment: its heading and accessible name say so (A17). */
+export function editAdjustmentDialog(page: Page): ReturnType<Page['getByRole']> {
+  return page.getByRole('dialog', { name: 'Edit balance adjustment', exact: true });
+}
+
+/** The page's "Set balance" control: its hidden text names the account, so each page's differs. */
+export function setBalanceButton(page: Page, accountName = 'Everyday'): ReturnType<Page['getByRole']> {
+  return page.getByRole('button', { name: `${SET_BALANCE_ACTION} of ${accountName}`, exact: true });
+}
+
+export function setBalanceDialog(page: Page, accountName = 'Everyday'): ReturnType<Page['getByRole']> {
+  return page.getByRole('dialog', { name: `Set the balance of ${accountName}`, exact: true });
+}
+
+export function newBalanceField(page: Page, currency = 'EUR'): ReturnType<Page['getByLabel']> {
+  return setBalanceDialog(page).getByLabel(`New balance in ${currency}`, { exact: true });
+}
+
+export function methodAdjustment(page: Page): ReturnType<Page['getByLabel']> {
+  return setBalanceDialog(page).getByLabel(METHOD_ADJUSTMENT_LABEL, { exact: true });
+}
+
+export function methodOpening(page: Page): ReturnType<Page['getByLabel']> {
+  return setBalanceDialog(page).getByLabel(METHOD_OPENING_LABEL, { exact: true });
+}
+
+export function submitSetBalance(page: Page): ReturnType<Page['getByRole']> {
+  return setBalanceDialog(page).getByRole('button', { name: SUBMIT_SET_BALANCE, exact: true });
+}
+
+/** Opens the set-balance dialog of the page and waits until it is on screen. */
+export async function openSetBalance(page: Page, accountName = 'Everyday'): Promise<ReturnType<Page['getByRole']>> {
+  await setBalanceButton(page, accountName).click();
+  const dialog = setBalanceDialog(page, accountName);
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
+ * Makes the stubbed correction of an opening balance behave as the server does for an account that
+ * holds no transaction: the account list gets the new pair, and so does the register's balance.
+ */
+export function linkOpeningCorrection(stubs: { readonly accounts: LedgerStub; readonly transactions: TransactionStub }): void {
+  stubs.accounts.correctOutcome = (id, body) => {
+    const sent = body as { openingBalance: WireMoney | null; openingDate: string | null };
+    const index = stubs.accounts.accounts.findIndex((candidate) => candidate.id === id);
+    const current = stubs.accounts.accounts[index];
+    if (current === undefined) {
+      return problem(404);
+    }
+    const opening = sent.openingBalance ?? { amountMinor: 0, currency: current.currency };
+    const corrected: WireAccount = { ...current, openingBalance: opening, openingDate: sent.openingDate, balance: opening };
+    stubs.accounts.accounts[index] = corrected;
+    if (id === TRANSACTIONS_STUB_ACCOUNT_ID) {
+      stubs.transactions.balance = opening;
+    }
+    return { status: 200, body: corrected };
+  };
+}
+
 export function deleteDialog(page: Page): ReturnType<Page['getByRole']> {
   return page.getByRole('dialog', { name: 'Delete this transaction?', exact: true });
 }
@@ -517,11 +753,25 @@ export async function installAnnouncementLog(page: Page): Promise<void> {
 export async function stubTransactionsPage(
   page: Page,
   lines: readonly WireTransaction[],
-  options: { readonly transactions?: boolean } = {},
+  options: {
+    readonly transactions?: boolean;
+    /** The account the page shows (#394: an account with no transaction, another currency). */
+    readonly account?: WireAccount;
+    /** The register's balance when it is not the default 1,250.00 EUR. */
+    readonly balance?: WireMoney;
+    /** Stubs the caller's own role (GET /api/tenancy/me); unset leaves the request alone. */
+    readonly role?: RoleStub;
+  } = {},
 ): Promise<{ readonly accounts: LedgerStub; readonly transactions: TransactionStub }> {
   await stubCapabilities(page, options.transactions ?? true);
-  const accounts = await stubLedger(page, { accounts: [stubbedAccount(), travel()], limit: 5 });
-  const transactions = await stubTransactions(page, { lines });
+  if (options.role !== undefined) {
+    await stubRole(page, options.role);
+  }
+  const accounts = await stubLedger(page, { accounts: [options.account ?? stubbedAccount(), travel()], limit: 5 });
+  const transactions = await stubTransactions(page, {
+    lines,
+    ...(options.balance === undefined ? {} : { balance: options.balance }),
+  });
   return { accounts, transactions };
 }
 
@@ -588,14 +838,60 @@ export async function deleteLine(page: Page, deleted: DeletedLine): Promise<void
 // The eleven axe states of the transactions page (G2 D10, R-W29)
 // ---------------------------------------------------------------------------------------------
 
-export type TransactionsAxeState = Extract<AuditedState, `transactions-${string}` | 'alice-transactions-denied'>;
+export type TransactionsAxeState = (typeof TRANSACTIONS_STATES)[number] | 'alice-transactions-denied';
+
+export interface ReachHooks {
+  /**
+   * Called once when a state has two screens to audit: the state `delete-adjustment-undo` first shows
+   * the delete dialog and then, after the confirmation, the undo panel. The caller scans the first
+   * screen here; the second is the state the function returns in.
+   */
+  readonly onFirstScreen?: () => Promise<void>;
+}
+
+type SetBalanceState =
+  | 'set-balance-open'
+  | 'set-balance-adjustment-preview'
+  | 'set-balance-opening-owner'
+  | 'set-balance-opening-has-transactions'
+  | 'set-balance-opening-member'
+  | 'set-balance-errors'
+  | 'set-balance-changed';
+type AdjustmentState = 'transactions-after-adjustment' | 'edit-adjustment' | 'delete-adjustment-undo';
+
+const SET_BALANCE_STATES: readonly string[] = [
+  'set-balance-open',
+  'set-balance-adjustment-preview',
+  'set-balance-opening-owner',
+  'set-balance-opening-has-transactions',
+  'set-balance-opening-member',
+  'set-balance-errors',
+  'set-balance-changed',
+];
+const ADJUSTMENT_STATES: readonly string[] = ['transactions-after-adjustment', 'edit-adjustment', 'delete-adjustment-undo'];
+
+function isSetBalanceState(state: TransactionsAxeState): state is SetBalanceState {
+  return SET_BALANCE_STATES.includes(state);
+}
+function isAdjustmentState(state: TransactionsAxeState): state is AdjustmentState {
+  return ADJUSTMENT_STATES.includes(state);
+}
 
 /** Brings the transactions page into one audited state. Returns once the state is on screen. */
 export async function reachTransactionsState(
   page: Page,
   baseURL: string,
   state: TransactionsAxeState,
+  hooks: ReachHooks = {},
 ): Promise<void> {
+  if (isSetBalanceState(state)) {
+    await reachSetBalanceState(page, baseURL, state);
+    return;
+  }
+  if (isAdjustmentState(state)) {
+    await reachAdjustmentState(page, baseURL, state, hooks);
+    return;
+  }
   if (state === 'alice-transactions-denied') {
     await stubCapabilities(page, false);
     await signIn(page, baseURL, 'dev-alice');
@@ -693,4 +989,132 @@ async function confirmDeleteOf(page: Page, deleted: DeletedLine): Promise<void> 
   await expect(deleteDialog(page)).toBeVisible();
   await confirmDeleteButton(page).click();
   await expect(undoButton(page, deleted.entry)).toBeVisible();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The ten axe states of #394 (G2 D10, R-W40). None installs the page clock (in Firefox an installed
+// clock crashes the page under axe's frame scan): the date the dialog prefills is the real local date.
+// ---------------------------------------------------------------------------------------------
+
+const REGISTER_LINES = (): WireTransaction[] => [coffee(), rent(), salary(), oldEntry()];
+
+/** The dialog states. Each asserts its own state on screen before axe runs, so none passes vacuously. */
+async function reachSetBalanceState(page: Page, baseURL: string, state: SetBalanceState): Promise<void> {
+  switch (state) {
+    case 'set-balance-open': {
+      await stubTransactionsPage(page, REGISTER_LINES(), { role: 'owner' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await expect(dialog.getByText('Current balance: 1,250.00 EUR')).toBeVisible();
+      await expect(newBalanceField(page)).toBeFocused();
+      return;
+    }
+    case 'set-balance-adjustment-preview': {
+      await stubTransactionsPage(page, REGISTER_LINES(), { role: 'owner' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await newBalanceField(page).fill('1500.00');
+      await methodAdjustment(page).check();
+      await expect(dialog.getByText(previewMessage('income', '250.00 EUR', '1,500.00 EUR'))).toBeVisible();
+      return;
+    }
+    case 'set-balance-opening-owner': {
+      // No transaction and no opening date: the dialog asks for the date too.
+      await stubTransactionsPage(page, [], { account: emptyAccount(), balance: EMPTY_BALANCE, role: 'owner' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await newBalanceField(page).fill('980.00');
+      await methodOpening(page).check();
+      await expect(dialog.getByLabel(LABEL_OPENING_DATE, { exact: true })).toBeVisible();
+      return;
+    }
+    case 'set-balance-opening-has-transactions': {
+      await stubTransactionsPage(page, REGISTER_LINES(), { role: 'owner' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await expect(dialog.getByText(OPENING_HAS_TRANSACTIONS_REASON)).toBeVisible();
+      await expect(methodOpening(page)).toBeDisabled();
+      return;
+    }
+    case 'set-balance-opening-member': {
+      await stubTransactionsPage(page, [], { account: emptyAccount(), balance: EMPTY_BALANCE, role: 'member' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await expect(dialog.getByText(OPENING_OWNER_ONLY_REASON)).toBeVisible();
+      await expect(methodOpening(page)).toBeDisabled();
+      await expect(methodAdjustment(page)).toBeEnabled();
+      return;
+    }
+    case 'set-balance-errors': {
+      await stubTransactionsPage(page, REGISTER_LINES(), { role: 'owner' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await submitSetBalance(page).click();
+      await expect(dialog.getByText(FIELD_METHOD_MISSING)).toBeVisible();
+      await expect(dialog.getByText(FIELD_BALANCE_EMPTY)).toBeVisible();
+      await expect(newBalanceField(page)).toHaveAttribute('aria-invalid', 'true');
+      return;
+    }
+    case 'set-balance-changed': {
+      const { transactions } = await stubTransactionsPage(page, REGISTER_LINES(), { role: 'owner' });
+      transactions.adjustOutcome = () => problem(409, { code: 'ledger.balance_changed' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await newBalanceField(page).fill('1500.00');
+      await methodAdjustment(page).check();
+      await submitSetBalance(page).click();
+      await expect(dialog.getByRole('alert')).toHaveText(BALANCE_CHANGED);
+      return;
+    }
+  }
+}
+
+/** The page after an adjustment, the edit form of one, and its delete dialog and undo panel. */
+async function reachAdjustmentState(
+  page: Page,
+  baseURL: string,
+  state: AdjustmentState,
+  hooks: ReachHooks,
+): Promise<void> {
+  const body = page.getByRole('main');
+  switch (state) {
+    case 'transactions-after-adjustment': {
+      await stubTransactionsPage(page, REGISTER_LINES(), { role: 'owner' });
+      await openTransactions(page, baseURL);
+      const dialog = await openSetBalance(page);
+      await newBalanceField(page).fill('1500.00');
+      await methodAdjustment(page).check();
+      await submitSetBalance(page).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('li.transaction').filter({ hasText: 'Balance adjustment' })).toBeVisible();
+      await expect(body.getByText('Balance set to 1,500.00 EUR.')).toBeVisible();
+      return;
+    }
+    case 'edit-adjustment': {
+      await stubTransactionsPage(page, [adjustment(), coffee(), rent()], { role: 'owner' });
+      await openTransactions(page, baseURL);
+      await editButton(page, LABEL_ADJUSTMENT).click();
+      const dialog = editAdjustmentDialog(page);
+      await expect(dialog).toBeVisible();
+      // An adjustment has no payee and no note: the form offers the date, the direction, the amount and the account.
+      await expect(dialog.getByLabel('Payee', { exact: true })).toHaveCount(0);
+      await expect(dialog.getByLabel('Note (optional)', { exact: true })).toHaveCount(0);
+      return;
+    }
+    case 'delete-adjustment-undo': {
+      // Real time, like the four undo states: the stubbed delete answer gives the offer its 60 s.
+      await stubTransactionsPage(page, [adjustment(), coffee(), rent()], { role: 'owner' });
+      await openTransactions(page, baseURL);
+      await deleteLineButton(page, LABEL_ADJUSTMENT).click();
+      await expect(deleteDialog(page)).toBeVisible();
+      await expect(deleteDialog(page)).toContainText('Balance adjustment');
+      // The first screen: the delete dialog. The caller scans it, then the undo panel is reached.
+      await hooks.onFirstScreen?.();
+      await confirmDeleteButton(page).click();
+      await expect(undoButton(page, 'Balance adjustment')).toBeVisible();
+      await expect(undoEntry(page, ID_ADJUSTMENT).getByRole('timer')).toBeVisible();
+      await expect(undoEntry(page, ID_ADJUSTMENT)).toContainText('Balance adjustment');
+      return;
+    }
+  }
 }

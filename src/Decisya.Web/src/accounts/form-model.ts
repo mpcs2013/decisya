@@ -4,18 +4,21 @@
 import type { CreateAccountInput } from '../api/ledger';
 import { exponentOf } from '../money/currencies';
 import { parseMajorToMinor } from '../money/minor-units';
+import { validateBalance } from '../shared/balance-entry';
 import { isValidCalendarDate } from '../shared/calendar-date';
 import {
-  decimalsText,
   FIELD_AMOUNT_NEEDED,
   FIELD_AMOUNT_NOT_A_NUMBER,
-  FIELD_AMOUNT_TOO_LARGE,
   FIELD_CURRENCY_EMPTY,
   FIELD_DATE_FORMAT,
   FIELD_DATE_NEEDED,
   FIELD_NAME_EMPTY,
   FIELD_NAME_TOO_LONG,
 } from './messages';
+
+// validateBalance now lives in src/shared/balance-entry.ts (#394 D10); the screen's callers and
+// tests keep importing it from here.
+export { validateBalance };
 
 export const NAME_MAX_CODE_POINTS = 80;
 
@@ -106,30 +109,6 @@ export function validateCorrection(values: CorrectValues, currency: string): Cor
     return { ok: false, errors, first };
   }
   return { ok: true, opening: minor !== null ? { minor, currency, date: dateText } : null };
-}
-
-/** The error of the typed opening balance in this currency, or null. Empty text is no error. */
-export function validateBalance(text: string, currency: string): string | null {
-  if (text.trim() === '') {
-    return null;
-  }
-  const exponent = exponentOf(currency);
-  if (exponent === null) {
-    // No currency chosen yet: the currency field carries the error.
-    return null;
-  }
-  const parsed = parseMajorToMinor(text, exponent);
-  if (parsed.ok) {
-    return null;
-  }
-  switch (parsed.reason) {
-    case 'too-many-decimals':
-      return decimalsText(currency, exponent);
-    case 'out-of-range':
-      return FIELD_AMOUNT_TOO_LARGE;
-    default:
-      return FIELD_AMOUNT_NOT_A_NUMBER;
-  }
 }
 
 /**

@@ -116,7 +116,7 @@ public sealed class LedgerTransactionIsolationTests(PostgresFixture pg)
         await h.AddOkAsync(Space, Tx(accountA), ct);
         var inB = await h.AddOkAsync(OtherSpace, Tx(accountB), ct);
         var storedBefore = await h.StoredTransactionsAsync(ct);
-        var payeeB = storedBefore.Single(t => t.Id == inB.Id).PayeeId;
+        var payeeB = storedBefore.Single(t => t.Id == inB.Id).PayeeId!.Value;
 
         await using (var contextA = h.Context(Space))
         {
@@ -271,8 +271,8 @@ public sealed class LedgerTransactionIsolationTests(PostgresFixture pg)
         await h.AddOkAsync(Space, Tx(accountA, payee: "Payee A"), ct);
         await h.AddOkAsync(OtherSpace, Tx(accountB, payee: "Payee B"), ct);
         var stored = await h.StoredTransactionsAsync(ct);
-        var payeeA = stored.Single(t => t.TenantId == Space.Value).PayeeId;
-        var payeeB = stored.Single(t => t.TenantId == OtherSpace.Value).PayeeId;
+        var payeeA = stored.Single(t => t.TenantId == Space.Value).PayeeId!.Value;
+        var payeeB = stored.Single(t => t.TenantId == OtherSpace.Value).PayeeId!.Value;
         var account = foreign == "account" ? accountB : accountA;
         var payee = foreign == "payee" ? payeeB : payeeA;
 
@@ -281,9 +281,9 @@ public sealed class LedgerTransactionIsolationTests(PostgresFixture pg)
             await using var connection = new NpgsqlConnection(h.OwnerConnectionString);
             await connection.OpenAsync(ct);
             await using var insert = new NpgsqlCommand(
-                "INSERT INTO ledger.transactions (id, tenant_id, account_id, payee_id, occurred_on, amount_minor, currency, note, " +
+                "INSERT INTO ledger.transactions (id, tenant_id, account_id, kind, payee_id, occurred_on, amount_minor, currency, note, " +
                 "created_by, last_edited_by, created_at, version, deleted_at, undo_until, undo_extensions) " +
-                "VALUES (@id, @tenant, @account, @payee, DATE '2026-12-10', -100, 'EUR', NULL, @actor, @actor, now(), 1, NULL, NULL, 0)",
+                "VALUES (@id, @tenant, @account, 'ordinary', @payee, DATE '2026-12-10', -100, 'EUR', NULL, @actor, @actor, now(), 1, NULL, NULL, 0)",
                 connection);
             insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
             insert.Parameters.AddWithValue("tenant", Space.Value);

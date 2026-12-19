@@ -96,6 +96,12 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
                     $"undo_extensions BETWEEN 0 AND {UndoExtensionLimit.MaxExtensionsBound} AND (deleted_at IS NOT NULL OR undo_extensions = 0)");
                 table.HasCheckConstraint("ck_transactions_version", "version >= 1");
                 table.HasCheckConstraint(
+                    "ck_transactions_kind",
+                    $"kind IN ('{TransactionKindConverter.Ordinary}', '{TransactionKindConverter.BalanceAdjustment}')");
+                table.HasCheckConstraint(
+                    "ck_transactions_kind_fields",
+                    $"(kind = '{TransactionKindConverter.Ordinary}' AND payee_id IS NOT NULL) OR (kind = '{TransactionKindConverter.BalanceAdjustment}' AND payee_id IS NULL AND note IS NULL)");
+                table.HasCheckConstraint(
                     "ck_transactions_actors",
                     "created_by <> '00000000-0000-0000-0000-000000000000'::uuid AND last_edited_by <> '00000000-0000-0000-0000-000000000000'::uuid");
             });
@@ -104,7 +110,12 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
             transaction.Property(t => t.Id).HasColumnName("id").ValueGeneratedNever();
             transaction.Property(t => t.TenantId).HasColumnName("tenant_id");
             transaction.Property(t => t.AccountId).HasColumnName("account_id").IsRequired();
-            transaction.Property(t => t.PayeeId).HasColumnName("payee_id").IsRequired();
+            transaction.Property(t => t.Kind)
+                .HasColumnName("kind")
+                .HasMaxLength(32)
+                .HasConversion<TransactionKindConverter>()
+                .IsRequired();
+            transaction.Property(t => t.PayeeId).HasColumnName("payee_id");
             transaction.Property(t => t.OccurredOn).HasColumnName("occurred_on").IsRequired();
             transaction.Property(t => t.AmountMinor).HasColumnName("amount_minor").IsRequired();
             transaction.Property(t => t.Currency).HasColumnName("currency").HasColumnType("char(3)").IsRequired();

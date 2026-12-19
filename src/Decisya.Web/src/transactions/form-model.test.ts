@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FIELD_ORDER,
+  validateAdjustmentEdit,
   validateAmount,
   validateDate,
   validateNote,
@@ -242,5 +243,56 @@ describe('validateTransaction', () => {
     if (!result.ok) {
       expect(result.errors.amount).toBe(FIELD_AMOUNT_TOO_LARGE);
     }
+  });
+});
+
+// #394 A17: the edit of a balance adjustment has the rules of the date, the direction and the amount,
+// and no payee and no note to check or to send.
+describe('validateAdjustmentEdit', () => {
+  it('converts a valid edit to exactly the four members of the adjustment edit', () => {
+    const result = validateAdjustmentEdit(values({ direction: 'income', amount: '245.50', payee: '', note: '' }), EUR);
+    expect(result).toEqual({
+      ok: true,
+      input: {
+        accountId: ACCOUNT,
+        date: '2026-12-10',
+        direction: 'income',
+        amount: { minor: 24550n, currency: 'EUR' },
+      },
+    });
+    expect(result.ok && Object.keys(result.input).sort()).toEqual(['accountId', 'amount', 'date', 'direction']);
+  });
+
+  it('ignores whatever a payee or a note field would hold: an adjustment has neither', () => {
+    const typed = validateAdjustmentEdit(values({ payee: 'x'.repeat(200), note: 'y'.repeat(900) }), EUR);
+    expect(typed.ok).toBe(true);
+    expect(typed.ok && 'payee' in typed.input).toBe(false);
+    expect(typed.ok && 'note' in typed.input).toBe(false);
+  });
+
+  it('reports the date, the direction and the amount, never a payee or a note error', () => {
+    const result = validateAdjustmentEdit({ date: '2026-02-30', direction: '', amount: '0', payee: '', note: '' }, EUR);
+    expect(result).toEqual({
+      ok: false,
+      errors: { date: FIELD_DATE_FORMAT, direction: FIELD_DIRECTION_MISSING, amount: FIELD_AMOUNT_ZERO },
+      first: 'date',
+    });
+  });
+
+  it('refuses a signed amount and an amount in the wrong exponent, with the same words as the ordinary edit', () => {
+    expect(validateAdjustmentEdit(values({ amount: '-5' }), EUR)).toEqual({
+      ok: false,
+      errors: { amount: FIELD_AMOUNT_SIGNED },
+      first: 'amount',
+    });
+    const yen = validateAdjustmentEdit(values({ amount: '45.50' }), { accountId: OTHER_ACCOUNT, currency: 'JPY' });
+    expect(yen.ok).toBe(false);
+    expect(!yen.ok && yen.errors.amount).toBe('JPY allows at most 0 decimal places.');
+  });
+
+  it('reads the currency of the account it is sent to, so a move to another currency re-converts', () => {
+    const whole = validateAdjustmentEdit(values({ amount: '4550' }), { accountId: OTHER_ACCOUNT, currency: 'JPY' });
+    expect(whole.ok && whole.input.accountId).toBe(OTHER_ACCOUNT);
+    expect(whole.ok && whole.input.amount).toEqual({ minor: 4550n, currency: 'JPY' });
   });
 });

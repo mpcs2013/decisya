@@ -9,16 +9,24 @@ namespace Decisya.Modules.Ledger.Application;
 internal sealed record CreateTransaction(
     Guid AccountId, LocalDate Date, TransactionDirection Direction, Money Amount, PayeeName Payee, TransactionNote Note);
 
-/// <summary>The validated input of an edit (a move included).</summary>
+/// <summary>
+/// The validated input of an edit (a move included). <paramref name="ExpectedKind"/> is the kind the route serves: the
+/// ordinary edit sends <see cref="TransactionKind.Ordinary"/> with a payee, the adjustment edit sends
+/// <see cref="TransactionKind.BalanceAdjustment"/> with no payee and no note (issue #394, D7).
+/// </summary>
 internal sealed record EditTransaction(
     Guid TransactionId,
     long Version,
+    TransactionKind ExpectedKind,
     Guid AccountId,
     LocalDate Date,
     TransactionDirection Direction,
     Money Amount,
-    PayeeName Payee,
+    PayeeName? Payee,
     TransactionNote Note);
+
+/// <summary>The validated input of a set-balance write (issue #394, D6). Both amounts are the request's Money.</summary>
+internal sealed record CreateBalanceAdjustment(Guid AccountId, Money NewBalance, Money ExpectedBalance);
 
 /// <summary>The input of a delete (the endpoint has already checked the confirmation).</summary>
 internal sealed record DeleteTransaction(Guid TransactionId);
@@ -42,6 +50,10 @@ internal enum TransactionOutcome
     BalanceOutOfRange = 8,
     UndoExpired = 9,
     UndoExtensionLimit = 10,
+    BalanceChanged = 11,
+    BalanceUnchanged = 12,
+    AdjustmentOutOfRange = 13,
+    TransactionKindMismatch = 14,
 }
 
 /// <summary>
@@ -54,4 +66,13 @@ internal readonly record struct TransactionCommandResult(
     TransactionOutcome Outcome,
     TransactionDto? Transaction = null,
     TransactionDeletionDto? Deletion = null,
+    Guid? TransactionId = null);
+
+/// <summary>
+/// A set-balance write's outcome and, on success, its answer. <paramref name="TransactionId"/> travels separately for
+/// the log line (NFR-87), like <see cref="TransactionCommandResult"/>.
+/// </summary>
+internal readonly record struct BalanceAdjustmentCommandResult(
+    TransactionOutcome Outcome,
+    BalanceAdjustmentDto? Adjustment = null,
     Guid? TransactionId = null);

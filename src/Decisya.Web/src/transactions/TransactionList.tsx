@@ -14,6 +14,7 @@ import {
   SHOW_MORE,
 } from './messages';
 import { amountText, directionLabel, isHistory, signedAmountText, type RegisterView } from './register-model';
+import { TransactionSubject } from './TransactionSubject';
 
 export interface TransactionListProps {
   readonly register: RegisterView;
@@ -120,7 +121,7 @@ export function TransactionList(props: TransactionListProps): ReactElement {
               >
                 <p className="transaction-date">{line.date}</p>
                 <p className="transaction-payee">
-                  <bdi>{line.payee}</bdi>
+                  <TransactionSubject subject={line} />
                 </p>
                 <p>
                   {directionLabel(line.direction)} {signed}
@@ -153,7 +154,7 @@ export function TransactionList(props: TransactionListProps): ReactElement {
                     {EDIT_ACTION}
                     <span className="visually-hidden">
                       {' '}
-                      <bdi>{line.payee}</bdi>
+                      <TransactionSubject subject={line} />
                       {`, ${line.date}, ${signed}`}
                     </span>
                   </button>
@@ -170,7 +171,7 @@ export function TransactionList(props: TransactionListProps): ReactElement {
                     {DELETE_ACTION}
                     <span className="visually-hidden">
                       {' '}
-                      <bdi>{line.payee}</bdi>
+                      <TransactionSubject subject={line} />
                       {`, ${line.date}, ${signed}`}
                     </span>
                   </button>

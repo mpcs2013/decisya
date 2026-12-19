@@ -96,10 +96,28 @@ describe('the audited list covers the accounts screen in every state (#342, R-W1
   });
 });
 
-describe('the audited list covers the transactions page in every state (#417, R-W29)', () => {
-  it('names eleven distinct states', () => {
-    expect(TRANSACTIONS_STATES).toHaveLength(11);
-    expect(new Set(TRANSACTIONS_STATES).size).toBe(11);
+describe('the audited list covers the transactions page in every state (#417, R-W29; #394, R-W40)', () => {
+  it('names twenty-one distinct states: the eleven of #417 and the ten of #394', () => {
+    expect(TRANSACTIONS_STATES).toHaveLength(21);
+    expect(new Set(TRANSACTIONS_STATES).size).toBe(21);
+  });
+
+  it('names the ten states of #394 D10, in the fixed names of the interface (R-W40)', () => {
+    for (const state of [
+      'set-balance-open',
+      'set-balance-adjustment-preview',
+      'set-balance-opening-owner',
+      'set-balance-opening-has-transactions',
+      'set-balance-opening-member',
+      'set-balance-errors',
+      'set-balance-changed',
+      'transactions-after-adjustment',
+      'edit-adjustment',
+      'delete-adjustment-undo',
+    ] as const) {
+      expect(TRANSACTIONS_STATES, state).toContain(state);
+    }
+    expect(TRANSACTIONS_STATES.slice(11)).toHaveLength(10);
   });
 
   it('names the states of D10', () => {

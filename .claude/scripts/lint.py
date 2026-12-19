@@ -28,16 +28,21 @@ Exit 1 with one "path:line: message" per problem. Checks:
  17. Every glob a routing.G4 row gives to main-session is covered by the shared deny list.
  18. Each reference folder (secret_guard.reference_folders, ADR 0012) has its Edit ask rule in settings.json and
      `<folder>/**` in the shared deny list, and, when it exists, is a folder git ignores that does not lead to the
-     repository.
+     repository; whether or not it exists, git tracks no file under its name (a forced add).
  19. A "not a bash lookup" marker counts only outside the string it would exempt (in a `#` comment or a docstring's
      prose); a bash or wsl lookup by name fails otherwise.
  20. The intake and planning packs are not both installed: a project has one plan source (ADR 0013).
+ 21. No raw invisible or bidirectional control character (a zero-width space, a direction mark or override, a soft
+     hyphen, a byte-order mark after the start, a tag character, a variation selector, a control character other
+     than tab and line ends, a letter that shows nothing) in a file under .claude/ or CLAUDE.md, or in a text file
+     under a path `lint_invisible_paths` in project.json lists: it can hide text from a reviewer. Code writes it as a
+     \\u escape.
 Warnings, printed but never counted: an installed pack's build-logic files that the shared deny list lacks
 (bootstrap's list for that pack); an installed pack's plan folder that the shared deny list lacks (docs/intake/** for
 the intake pack, docs/plan/** for the planning pack); an agent lane over the signers, revoked-keys or notice-signers
 file; an expiring signer line; a lock.py verify call in a workflow that disagrees with lock.revoked_file; a core agent's
 lane beyond the area its text names by default; an own agent whose file states no deny rule or no tool rule; a Bash,
-PowerShell or Monitor settings rule that names a reference folder.
+PowerShell or Monitor settings rule that names a reference folder; a `prereqs` key that names no skill in .claude/skills.
 """
 from __future__ import annotations
 
@@ -406,6 +411,76 @@ def _glob_regex(pattern: str) -> re.Pattern[str]:
     return re.compile(f"^{out}$")
 
 
+def check_invisible(path: Path) -> None:
+    """Check 21 by _claudecfg.invisible_at's rule (the security review of issue #64 widened it to every format and
+    control character, the variation selectors, the tag characters and the letters that show nothing)."""
+    text = path.read_text(encoding="utf-8")
+    # split on line feeds only: splitlines() also breaks at U+2028, U+0085 and form feed, which would hide them
+    for i, line in enumerate(text.split("\n"), start=1):
+        start = 1 if i == 1 and line.startswith("\ufeff") else 0  # a byte-order mark at the start of the file
+        while (found := _claudecfg.invisible_at(line[start:])) is not None:
+            point = ord(line[start + found])
+            report(path, i, f"raw invisible or bidirectional control character U+{point:04X}; write it as an escape "
+                            f"(\\u{point:04x}) in code, or remove it from text")
+            start += found + 1
+
+
+INVISIBLE_EXTRA_SUFFIXES = {".md", ".json", ".py", ".cs", ".csproj", ".yml", ".yaml", ".txt"}
+
+
+def _linked(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def invisible_extra_files(entries: list[str], blocked: list[str],
+                          references: list[str]) -> tuple[list[Path], list[str]]:
+    """Check 21's extra files (issue #68 item 6): the text files at or under each `lint_invisible_paths` entry, walked
+    without following a link or a junction, and never into `.git`, a folder the secret guard blocks or a reference
+    folder, at any depth (the security review of issue #68). An entry that does not exist, that is or passes through
+    a link, or that does not resolve to a path strictly inside the repository, is a warning and is not read."""
+    files: list[Path] = []
+    warnings: list[str] = []
+    root = ROOT.resolve()
+    skipped = {name.lower() for name in references} | {".git"}
+
+    def walked(name: str) -> bool:
+        return name != "__pycache__" and name.lower() not in skipped and not _claudecfg.guard_blocks(name, blocked)
+
+    for i, entry in enumerate(entries):
+        where = f"{PROJECT_REL}: warning: lint_invisible_paths[{i}] ({entry})"
+        parts = entry.split("/")
+        if any(_linked(ROOT.joinpath(*parts[:n])) for n in range(1, len(parts) + 1)):
+            warnings.append(f"{where} is or passes through a link or junction; check 21 does not read it")
+            continue
+        target = ROOT.joinpath(*parts)
+        if not target.exists():
+            warnings.append(f"{where} does not exist; check 21 found nothing to read there")
+            continue
+        resolved = target.resolve()
+        inside = resolved != root and root in resolved.parents
+        if not inside or not all(walked(part) for part in resolved.relative_to(root).parts):
+            warnings.append(f"{where} does not resolve to a path inside the repository that check 21 may read; it is "
+                            "not read")
+            continue
+        if target.is_file():
+            if target.suffix.lower() in INVISIBLE_EXTRA_SUFFIXES:
+                files.append(target)
+            else:
+                warnings.append(f"{where} is not a file check 21 reads (it reads "
+                                f"{', '.join(sorted(INVISIBLE_EXTRA_SUFFIXES))})")
+            continue
+        if not target.is_dir():
+            warnings.append(f"{where} is neither a file nor a folder; check 21 does not read it")
+            continue
+        for folder, dirs, names in os.walk(target):  # never follows a link to a folder
+            here = Path(folder)
+            dirs[:] = sorted(d for d in dirs if walked(d) and not _linked(here / d))
+            files += [here / name for name in sorted(names)
+                      if Path(name).suffix.lower() in INVISIBLE_EXTRA_SUFFIXES and not _linked(here / name)
+                      and (here / name).is_file()]
+    return files, warnings
+
+
 def check_roster() -> None:
     """the generated blocks match the config. A stale block and any exception each become one
     problem (exception class only) so lint never passes silently."""
@@ -553,7 +628,8 @@ def capture_deny_problem(folder: str, deny: list[str]) -> str | None:
 
 def reference_folder_problems(names: list[str], deny: list[str] | None, settings: dict | None) -> list[str]:
     """ADR 0012: each reference folder needs an `ask` rule for the file tools in settings.json, `<folder>/**` in the
-    shared deny (no listed agent writes there), and, when it exists in this checkout, git ignoring it as a folder."""
+    shared deny (no listed agent writes there), when it exists in this checkout, git ignoring it as a folder, and, in a
+    git checkout whether or not it exists, git tracking no file under its name."""
     out = []
     permissions = settings.get("permissions") if isinstance(settings, dict) else None
     ask = permissions.get("ask") if isinstance(permissions, dict) else None
@@ -591,7 +667,31 @@ def reference_folder_problems(names: list[str], deny: list[str] | None, settings
             elif code != 0:
                 out.append(f"{PROJECT_REL}:1: reference folder {name} exists and git could not be asked whether it "
                            "ignores it")
+            if code in (0, 1) and not place.is_symlink():
+                out += tracked_reference_problems(name)
+        elif os.path.lexists(ROOT / ".git"):
+            # no folder here, or one under another case on a case-sensitive checkout: files git tracks under the name
+            # are published all the same (issue #64, security review); the query reads only the index
+            out += tracked_reference_problems(name)
     return out
+
+
+def tracked_reference_problems(name: str) -> list[str]:
+    """An ignore rule does not stop `git add -f`, so a file can be tracked under an ignored reference folder and leave
+    the machine with the next push (issue #64 item 29). Compared without case, as the guard matches the folder; the
+    message gives a count, never a file name."""
+    try:
+        result = subprocess.run([_claudecfg.trusted_program("git", ROOT), "ls-files", "-z", "--",
+                                 f":(icase,literal){name}/"], cwd=ROOT, capture_output=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        result = None
+    if result is None or result.returncode != 0:
+        return [f"{PROJECT_REL}:1: reference folder {name}: git could not be asked which files it tracks under it"]
+    count = sum(1 for path in result.stdout.split(b"\0") if path)
+    if not count:
+        return []
+    return [f"{PROJECT_REL}:1: reference folder {name} has {count} file(s) git tracks, which the next push would "
+            f"publish; remove them from the index (git rm -r --cached {name}) and keep the folder ignored"]
 
 
 def reference_shell_rule_warnings(names: list[str], settings: dict | None) -> list[str]:
@@ -841,8 +941,8 @@ def notice_signers_problems(lock_section: dict) -> list[str]:
     so every change of the signer lines updates it in the same pull request. A missing file is a problem once the
     installed release is 0.5.0 or later. A signers file `lock.py` refuses gives none: `lock.py verify` reports it.
     The working-tree copy is compared with CRLF read as LF (a Windows checkout converts it); the committed file
-    itself must hold LF, which the notice check compares exactly, so a project keeps it LF (`-text` in its
-    .gitattributes). Messages name the setting, never its value."""
+    itself must hold LF, which the notice check compares exactly, so a project keeps it LF (`-text` or `text eol=lf`
+    for it in its .gitattributes; both store LF). Messages name the setting, never its value."""
     lock = _load("_norma_lock", SELF.parent / "lock.py")
     where = f"{PROJECT_REL}:1: lock.notice_signers_file"
     try:
@@ -976,6 +1076,9 @@ def main() -> int:
                 if not (skill_dir / m.group(1)).exists():
                     report(skill_md, i, f"references {m.group(1)}, which does not exist in {skill_dir.name}/")
 
+    for path in sorted(set(text_files) | set(claude_md) | {a for a in agents} | {d / "SKILL.md" for d in skill_dirs}):
+        if path not in unreadable:
+            check_invisible(path)
     check_boundaries(CLAUDE / "boundaries.json", agent_names)
     check_roster()
     pack_patterns: list = []
@@ -1011,6 +1114,11 @@ def main() -> int:
                                              "lock.notice_signers_file")
             warnings += lane_beyond_default_warnings(config.get("agents", {}))
             warnings += own_agent_rule_warnings(agent_names, config.get("agents", {}))
+        # a prereqs key no installed skill has: `prereqs.py <skill>` would say no checks are configured for the
+        # skill the key meant (the security review of issue #68)
+        warnings += [f"{PROJECT_REL}: warning: prereqs lists '{name}', which names no skill in .claude/skills; check "
+                     "its spelling, or `prereqs.py` finds no checks for the skill it meant"
+                     for name in project["prereqs"] if name not in skills]
         warnings += signer_expiry_warnings(project["lock"]["signers_file"])
         problems.extend(notice_signers_problems(project["lock"]))
         revoked_problems, revoked_warnings = revoked_ci_findings(project["lock"].get("revoked_file"))
@@ -1024,6 +1132,15 @@ def main() -> int:
                 settings = None  # floors.py reports an unreadable settings.json
             problems.extend(reference_folder_problems(references, deny, settings))
             warnings += reference_shell_rule_warnings(references, settings)
+        extra_files, extra_warnings = invisible_extra_files(project.get("lint_invisible_paths", []),
+                                                            project["secret_guard"]["blocked_folders"],
+                                                            project["secret_guard"].get("reference_folders", []))
+        warnings += extra_warnings
+        extra_files = [p for p in dict.fromkeys(extra_files) if p not in unreadable]
+        unreadable |= unreadable_files(extra_files)
+        for path in extra_files:
+            if path not in unreadable:
+                check_invisible(path)
 
     for path in sorted(text_files) + claude_md:
         if path in unreadable:
