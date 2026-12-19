@@ -3,7 +3,7 @@
 
 Usage (from the repository root, by the main session; never by a listed agent):
   python .claude/scripts/capture.py start <n> --where this-machine|sandbox
-  python .claude/scripts/capture.py finish <n> [--other-accounts]
+  python .claude/scripts/capture.py finish <n> [--other-accounts] [--no-start]
 
 `start` (at G0) records the issue's start time and where it runs, as start-<n>.json in the capture folder
 (usage.capture_folder in .claude/project.json). `finish` (after the owner confirms the merge) reads Claude Code's
@@ -24,10 +24,16 @@ A capture is linked into place and never overwritten. A gap is a `partial` or `m
 zero. The capture folder sits in the main checkout, shared by every worktree, and must be ignored by git as a folder;
 the script writes nothing otherwise. Session records live per user account: when another account worked on the issue,
 --other-accounts marks the capture `partial`, and the same finish under that account captures its share.
+A number with no start record and no usage on its branch is refused and no capture is written: a mistyped number or a
+finish before its start would otherwise leave a permanent `missing` capture (issue #64 item 30). --no-start records
+that gap as a `missing` capture anyway, for an issue whose start was forgotten and whose records are gone.
 
-Each worktree a start or finish sees is remembered (worktrees.json), so its records are still read after it is
-removed; a worktree made and removed between the start and the finish is seen only if a start ran in it. A remembered
-path that exists again and is not one of this repository's roots is dropped, and the capture is partial.
+Each worktree a start or finish sees is remembered (worktrees.json), and its records are read while git still lists it
+as a worktree of this repository: a worktree deleted without `git worktree remove` stays listed until git prunes it.
+A remembered path git no longer lists is dropped, since nothing else on disk ties it to this repository, and the
+capture is partial. A project folder is opened only if every session file in it gives a `cwd` of this repository: one
+that holds another path's session (a removed path that gave the same name), or a session whose `cwd` cannot be read,
+stays closed, and the capture is partial.
 
 Exit 0 = done; 1 = stopped, with the reason: git could not be run; there is no main checkout, or the folder is not a
 plain folder or not git-ignored as a folder; another capture is running; a capture name exists; the folder cannot hold
@@ -44,6 +50,7 @@ if sys.version_info < (3, 12):  # an older interpreter stops here with a clear m
     sys.exit(2)
 
 import argparse
+import codecs
 import contextlib
 import importlib.util
 import json
@@ -211,15 +218,49 @@ def short_form(path: str | os.PathLike) -> str | None:
     return buffer.value if 0 < size < len(buffer) else None
 
 
-def repository_roots() -> list[str]:
-    """This repository's root and its worktrees, as the paths a session's `cwd` would hold: resolved, as given, and
-    in their 8.3 short form, since a session started through a short path records that form."""
+def still_ours(worktree: Path, common: Path) -> bool:
+    """Whether an existing worktree git lists is still one of this repository's: its `.git` is a plain file (no link)
+    whose `gitdir:` names a folder in this repository's `worktrees` folder. Only that one small file is read; git
+    never runs there (issue #64, security review)."""
+    dotgit = worktree / ".git"
+    if not plain(dotgit, "file"):
+        return False
+    try:
+        with open(dotgit, "rb") as fh:
+            raw = fh.read(4097)
+        text = raw.decode("utf-8").strip() if len(raw) <= 4096 else ""
+        if not text.startswith("gitdir:"):
+            return False
+        gitdir = Path(text[len("gitdir:"):].splitlines()[0].strip())
+        gitdir = gitdir if gitdir.is_absolute() else worktree / gitdir
+        return same_path(os.path.realpath(gitdir.parent)) == same_path(os.path.realpath(common / "worktrees"))
+    except (OSError, UnicodeDecodeError, ValueError, IndexError):
+        return False
+
+
+def root_forms() -> tuple[set[str], set[str]]:
+    """This repository's root and every worktree git lists, as the paths a session's `cwd` would hold: (the long
+    forms, resolved and as given; the 8.3 short forms of those that exist, since a session started through a short
+    path records that form). A short form cannot be worked out once its folder is gone, so only long forms are
+    remembered."""
     roots = [ROOT]
     listing = git("worktree", "list", "--porcelain").stdout
-    roots += [Path(line[len("worktree "):]) for line in listing.splitlines() if line.startswith("worktree ")]
+    listed = [Path(line[len("worktree "):]) for line in listing.splitlines() if line.startswith("worktree ")]
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    # the first listed is the main checkout; a linked worktree that exists counts only while it is still this
+    # repository's: another repository made at a deleted worktree's path is listed again, without its prunable mark
+    roots += [path for i, path in enumerate(listed)
+              if i == 0 or not os.path.lexists(path) or (common and still_ours(path, Path(common)))]
     forms = {form for root in roots for form in (str(root), os.path.realpath(root))}
-    forms |= {short for form in list(forms) if (short := short_form(form))}
-    return sorted({same_path(form) for form in forms})
+    shorts = {short for form in forms if (short := short_form(form))}
+    long = {same_path(form) for form in forms}
+    return long, {same_path(short) for short in shorts} - long
+
+
+def repository_roots() -> list[str]:
+    """Every form of this repository's roots (root_forms)."""
+    long, short = root_forms()
+    return sorted(long | short)
 
 
 def belongs_here(cwd: object, roots: list[str]) -> bool:
@@ -329,7 +370,11 @@ def name_search(name: str, start: Path, blocked: list[str], limit: int,
                 continue
             if exact and kind in ("dir", "link"):
                 found.append((path, kind))
-            if deeper and kind == "link":
+            if deeper and kind in ("dir", "link") and len(child_prefix(path)) > MAX_FOLDER_NAME:
+                # past the part of a name Claude Code keeps, every folder below would fit: the name no longer leads,
+                # so the walk stops here and says so (issue #64 item 15)
+                reasons.add(f"the {what} cannot follow a name past {MAX_FOLDER_NAME} characters")
+            elif deeper and kind == "link":
                 reasons.add(f"the {what} never follows a link or junction")
             elif deeper and kind == "dir" and not walk(path):
                 return False
@@ -428,22 +473,103 @@ def lines(fh, budget: int | None = None):
             return
 
 
+# The pieces of a record as json.loads takes them, each matched at a known position, so a scan is linear in the line
+# whatever it holds (the security review of issue #68): white space; a whole string with only the escapes JSON
+# defines and no raw control character (the unrolled form, which also fails in linear time when it does not close);
+# a number or literal, NaN and Infinity included, as json.loads accepts them.
+_WS = re.compile(rb"[ \t\r\n]*")
+_STRING = re.compile(rb'"[^\x00-\x1f"\\]*(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})[^\x00-\x1f"\\]*)*"')
+_SCALAR = re.compile(rb"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null|NaN|-?Infinity")
+# a line nested deeper counts as no record: Claude Code's records nest a few levels; json.loads, which the scan
+# replaced, stopped only near Python's recursion limit, so a record between the two depths now gives no `cwd`
+_MAX_DEPTH = 500
+_NO_CWD = object()
+
+
+def top_level_cwd(raw: bytes) -> object:
+    """The top-level `cwd` of one record line, or _NO_CWD when the line has none or is not a whole JSON object. The
+    line is checked against JSON's grammar piece by piece, but only the top-level key names and the `cwd` value are
+    decoded: every other value, the message first, is stepped over, never built (issue #68 item 2). A repeated key
+    counts its last value, as json.loads does; a `cwd` that is not a string gives None. One difference from
+    json.loads, on purpose: bytes that are not UTF-8 inside another value are not decoded, so they do not hide the
+    `cwd`; in a top-level key or the `cwd` itself they make the line no record."""
+    raw = raw.removeprefix(codecs.BOM_UTF8)
+    pos = _WS.match(raw).end()
+    if raw[pos:pos + 1] != b"{":
+        return _NO_CWD
+    found, stack, expect, cwd_next = _NO_CWD, [], "value", False
+    while True:
+        pos = _WS.match(raw, pos).end()
+        char = raw[pos:pos + 1]
+        if not char:
+            return _NO_CWD  # cut off
+        if expect in ("value", "value or ]"):
+            is_cwd, cwd_next = cwd_next, False
+            if char == b"]" and expect == "value or ]":
+                stack.pop()
+                pos, expect = pos + 1, "after"
+            elif char in (b"{", b"["):
+                if len(stack) >= _MAX_DEPTH:
+                    return _NO_CWD
+                found = None if is_cwd else found  # an object or array: not a path
+                stack.append(char)
+                pos, expect = pos + 1, ("key or }" if char == b"{" else "value or ]")
+            elif char == b'"':
+                if (match := _STRING.match(raw, pos)) is None:
+                    return _NO_CWD
+                if is_cwd:
+                    try:
+                        found = json.loads(match.group())
+                    except ValueError:  # not UTF-8: no path
+                        return _NO_CWD
+                pos, expect = match.end(), "after"
+            elif (match := _SCALAR.match(raw, pos)) is not None:
+                found = None if is_cwd else found  # a number or literal: not a path
+                pos, expect = match.end(), "after"
+            else:
+                return _NO_CWD
+        elif expect in ("key", "key or }"):
+            if char == b"}" and expect == "key or }":
+                stack.pop()
+                pos, expect = pos + 1, "after"
+            elif char == b'"' and (match := _STRING.match(raw, pos)) is not None:
+                # only a top-level key is decoded; the keys inside the message are stepped over
+                try:
+                    cwd_next = len(stack) == 1 and json.loads(match.group()) == "cwd"
+                except ValueError:  # not UTF-8: not a record
+                    return _NO_CWD
+                pos, expect = match.end(), ":"
+            else:
+                return _NO_CWD
+        elif expect == ":":
+            if char != b":":
+                return _NO_CWD
+            pos, expect = pos + 1, "value"
+        elif char == b",":  # after a value
+            pos, expect = pos + 1, ("key" if stack[-1] == b"{" else "value")
+        elif char == (b"}" if stack[-1] == b"{" else b"]"):
+            stack.pop()
+            pos, expect = pos + 1, "after"
+        else:
+            return _NO_CWD
+        if not stack and expect == "after":
+            break
+    return found if _WS.match(raw, pos).end() == len(raw) else _NO_CWD  # nothing may follow the record
+
+
 def first_cwd(path: Path) -> object:
-    """The `cwd` of the first record that has one, reading at most the first 200 lines or MAX_HEAD_BYTES of a session
-    file, whatever its size: an oversized file of this repository is still found, and reported as a gap."""
+    """The `cwd` of the first record that has one at its top level, reading at most the first 200 lines or
+    MAX_HEAD_BYTES of a session file, whatever its size: an oversized file of this repository is still found, and
+    reported as a gap. Of another path's file only the top-level key names and the `cwd` are decoded (top_level_cwd)."""
     try:
         with path.open("rb") as fh:
             for count, raw in enumerate(lines(fh, MAX_HEAD_BYTES)):
                 if count >= 200:
                     break
                 if raw is None or b'"cwd"' not in raw:
-                    continue
-                try:
-                    record = json.loads(raw)
-                except (ValueError, RecursionError):
-                    continue
-                if isinstance(record, dict) and "cwd" in record:
-                    return record["cwd"]
+                    continue  # a key spelled with an escape is passed over, as no record of Claude Code's has one
+                if (cwd := top_level_cwd(raw)) is not _NO_CWD:
+                    return cwd
     except OSError:
         return None
     return None
@@ -453,8 +579,10 @@ def record_files(config: Path, roots: list[str], limits: set[str] | None = None,
                  blocked: list[str] | tuple[str, ...]) -> list[tuple[Path, str | None]]:
     """The session record files of this repository, each with its subagent role, if any. Only a folder whose name is
     a root's (may_belong) or an existing subfolder's (subfolder_match), and that no other existing path names
-    (shared_name), is opened; each session in it is still taken by its own `cwd`, and a subagent's file by its own or
-    by its session's. Only plain folders and files are listed; a link or junction anywhere is passed over."""
+    (shared_name), is a candidate. It is opened only if every session file in it gives a `cwd` of this repository: a
+    removed path can have given the same name, and nothing else on disk tells its sessions apart (issue #64 item 14).
+    A subagent's file is taken by its session's or its own `cwd`. Only plain folders and files are listed; a link or
+    junction anywhere is passed over."""
     files = []
     names = folder_names(roots)
     limits = set() if limits is None else limits
@@ -463,8 +591,12 @@ def record_files(config: Path, roots: list[str], limits: set[str] | None = None,
             continue
         if shared_name(folder.name, roots, limits, blocked=blocked):
             continue
-        sessions = {f.name[:-len(".jsonl")] for f in listed(folder, "file", SESSION_FILE)
-                    if belongs_here(first_cwd(f), roots)}
+        session_files = listed(folder, "file", SESSION_FILE)
+        if not all(belongs_here(first_cwd(f), roots) for f in session_files):
+            limits.add("a project folder of this repository was not opened: a session in it is another path's, or "
+                       "its path cannot be read")
+            continue
+        sessions = {f.name[:-len(".jsonl")] for f in session_files}
         files += [(folder / f"{name}.jsonl", None) for name in sorted(sessions)]
         for session in listed(folder, "dir", ANY_NAME):
             for path in listed(session / "subagents", "file", AGENT_FILE):
@@ -638,6 +770,26 @@ def write_capture(folder: Path, project_id: str, issue: int | None, entries: lis
     return name, status
 
 
+CAPTURE_FILE = re.compile(r"capture-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.json")
+
+
+def earlier_captures(folder: Path, issue: int) -> list[str]:
+    """The names of the capture files in the folder that hold usage for `issue` (complete or partial), oldest first.
+    Only this script's own files are read, each within MAX_META_BYTES; an unreadable one is passed over."""
+    names = []
+    for path in listed(folder, "file", CAPTURE_FILE):
+        try:
+            if path.stat().st_size > MAX_META_BYTES:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            continue
+        if isinstance(data, dict) and data.get("issue") == issue and type(data.get("issue")) is int \
+                and isinstance(data.get("usage"), dict) and data["usage"].get("status") in ("complete", "partial"):
+            names.append(path.name)
+    return names
+
+
 def read_ledger(folder: Path) -> set[str]:
     ledger = folder / "ledger.jsonl"
     if not ledger.is_file():
@@ -692,30 +844,14 @@ def add_to_ledger(folder: Path, ids: list[str]) -> None:
 WORKTREES = "worktrees.json"  # every worktree root seen at a start or finish; local, never copied
 
 
-def gone(text: str) -> bool:
-    """Whether a local path no longer exists, checked part by part from its drive, never through a link or junction
-    on the way (one could lead to a share): False when it exists, when a part on the way is not a plain folder or
-    cannot be checked, or for a network path, so only a path known to be gone counts."""
-    if not on_local_disk(text):
-        return False
-    path = Path(text)
-    current = Path(path.anchor)
-    for part in path.parts[1:]:
-        current = current / part
-        kind = path_kind(current)
-        if kind is None:
-            return True
-        if kind != "dir":
-            return False
-    return False
-
-
 def known_roots(folder: Path, dropped: list[str] | None = None) -> list[str]:
-    """This repository's roots now, and every one a start or finish saw before: a worktree removed before the finish
-    still has its records read. A remembered root is kept only while it is one of this repository's roots or no
-    longer exists (issue #53 item 2): one that exists and is not, never one or now another project's, is dropped and
-    named in `dropped`. git never runs inside a remembered root, since git in another repository can run that
-    repository's configured commands. The list is kept up to date as a side effect."""
+    """This repository's roots: the main checkout and every worktree git lists (root_forms), so a worktree deleted
+    without `git worktree remove` keeps its records read until git prunes it. worktrees.json remembers the roots a
+    start or finish saw; one git no longer lists is dropped and named in `dropped`, so the capture says its records
+    are not read, whether the path exists (never a worktree, or now another project's; issue #53 item 2) or not
+    (nothing on disk ties a removed path to this repository; issue #64 item 13). No path of a remembered root is ever
+    checked, and git never runs inside one, since git in another repository can run that repository's configured
+    commands. The list is kept up to date as a side effect."""
     path = folder / WORKTREES
     seen: set[str] = set()
     try:
@@ -725,16 +861,16 @@ def known_roots(folder: Path, dropped: list[str] | None = None) -> list[str]:
     if isinstance(data, list):
         seen = {same_path(r) for r in data if isinstance(r, str) and 0 < len(r) <= 4096 and "\x00" not in r
                 and os.path.isabs(r)}
-    current = set(repository_roots())
-    kept = {root for root in seen if root in current or gone(root)}
-    if dropped is not None:
-        dropped.extend(sorted(seen - kept))
-    roots = sorted(kept | current)
-    if roots != sorted(seen):
+    long, short = root_forms()
+    if dropped is not None:  # a short form an earlier release remembered is not dropped while its folder exists
+        dropped.extend(sorted(seen - long - short))
+    remembered = sorted(long)  # every listed root is current, so nothing else is kept
+    roots = sorted(long | short)
+    if remembered != sorted(seen):
         temporary = folder / f"tmp-worktrees-{secrets.token_hex(4)}.json"
         try:
             with open(temporary, "x", encoding="utf-8", newline="\n") as fh:
-                fh.write(json.dumps(roots, indent=2) + "\n")
+                fh.write(json.dumps(remembered, indent=2) + "\n")
             os.replace(temporary, path)
         except OSError:
             with contextlib.suppress(OSError):
@@ -770,7 +906,7 @@ def issue_start(folder: Path, issue: int) -> tuple[datetime | None, str | None]:
     return parse_time(data.get("started_at")), where
 
 
-def finish(project: dict, issue: int, config: Path, other_accounts: bool = False) -> None:
+def finish(project: dict, issue: int, config: Path, other_accounts: bool = False, no_start: bool = False) -> None:
     if project["usage"].get("finish", "run") == "hold":
         # held by one reviewed line in project.json (issue #32 item 8): a later finish takes the held usage, while its
         # records are still on the machine
@@ -785,13 +921,13 @@ def finish(project: dict, issue: int, config: Path, other_accounts: bool = False
         raise CaptureError("another capture is running; if none is, remove capture.lock from the capture folder") from None
     try:
         _finish(folder, project["usage"]["project_id"], issue, config, other_accounts,
-                blocked=project["secret_guard"]["blocked_folders"])
+                blocked=project["secret_guard"]["blocked_folders"], no_start=no_start)
     finally:
         lock.unlink()
 
 
 def _finish(folder: Path, project_id: str, issue: int, config: Path, other_accounts: bool, *,
-            blocked: list[str] | tuple[str, ...]) -> None:
+            blocked: list[str] | tuple[str, ...], no_start: bool = False) -> None:
     problems: set[tuple[object, str]] = set()
     limits: set[str] = set()
     dropped: list[str] = []
@@ -803,6 +939,11 @@ def _finish(folder: Path, project_id: str, issue: int, config: Path, other_accou
     counted = read_ledger(folder)
     fresh = [e for e in entries.values() if e["id"] not in counted]
     started, where = issue_start(folder, issue)
+    if started is None and not no_start and not any(e["issue"] == issue for e in entries.values()):
+        # a mistyped number, or a finish before its start, would leave a permanent `missing` capture (item 30)
+        raise CaptureError(f"issue #{issue} has no start record and no usage on its branch, so no capture was written; "
+                           f"run `capture.py start {issue}` first, or `finish {issue} --no-start` to record the gap as a "
+                           "missing capture")
     # records are taken by the issue's branch, not by time, so work before a late start is counted while its records
     # are still on the machine; the retention check therefore uses the earlier of the start and the first record
     first = min((e["time"] for e in entries.values() if e["issue"] == issue and e.get("time")), default=None)
@@ -822,11 +963,30 @@ def _finish(folder: Path, project_id: str, issue: int, config: Path, other_accou
         found |= {e["problem"] for e in chosen if e.get("skip")}
         if scope is None and not chosen:
             continue  # no new usage outside an issue: no capture for it
+        counted_before = sum(1 for e in entries.values() if e["issue"] == scope and e["id"] in counted
+                             and not e.get("skip"))
+        if scope is not None and not chosen and counted_before and not found:
+            # a second finish for an issue an earlier one captured (issue #64 item 11): nothing is new, so no capture
+            # says "missing" for usage that is already counted. When a record could not be read, new usage may be in
+            # it, so a capture with no messages records that, `missing` with the reason (issue #64, security review).
+            earlier = earlier_captures(folder, scope)
+            where = ", ".join(earlier) if earlier else "a capture no longer in the capture folder"
+            print(f"capture: issue #{issue}: already captured, {counted_before} messages in {where}; no new usage, "
+                  "no capture written", flush=True)
+            continue
         name, status = write_capture(folder, project_id, scope, chosen, scope_reasons, found)
         label = f"issue #{issue}" if scope else "no issue"
         # printed at once, so a stop at the next capture still names this one
         print(f"capture: {label}: {status}, {sum(1 for e in chosen if not e.get('skip'))} messages -> {name}",
               flush=True)
+        if scope is not None and not chosen and counted_before:
+            # a later finish with nothing new but a record it could not read: the capture is `missing` with 0
+            # messages, which alone reads as lost usage; say what an earlier capture already counted (issue #68 item 3)
+            earlier = earlier_captures(folder, scope)
+            where = ", ".join(earlier) if earlier else "a capture no longer in the capture folder"
+            print(f"capture: issue #{issue}: {counted_before} messages were already captured in {where}; this capture "
+                  "adds none and records only that a session record could not be read (its missing_reason)",
+                  flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -838,6 +998,7 @@ def main(argv: list[str] | None = None) -> int:
     end = sub.add_parser("finish")
     end.add_argument("issue", type=int)
     end.add_argument("--other-accounts", dest="other_accounts", action="store_true")
+    end.add_argument("--no-start", dest="no_start", action="store_true")  # record a gap for a number never started
     args = parser.parse_args(argv)
     if args.issue < 1:
         print("capture: the issue number must be 1 or more", file=sys.stderr)
@@ -852,7 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "start":
             print(start(project, args.issue, args.where))
         else:
-            finish(project, args.issue, config, args.other_accounts)
+            finish(project, args.issue, config, args.other_accounts, args.no_start)
     except CaptureError as exc:
         print(f"capture: {exc}", file=sys.stderr)
         return 1

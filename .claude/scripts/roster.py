@@ -62,7 +62,7 @@ GATE_TITLES = {  # fixed template text (never taken from config)
     "G0": "G0 branch, manifest", "G1": "G1 requirements", "G2": "G2 architecture", "G3": "G3 threat model",
     "G4": "G4 code and tests", "G5": "G5 traceability", "G6": "G6 diff review", "G7": "G7 PR body",
 }
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩﻿]")
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 _MERMAID_LABEL = re.compile(r"[A-Za-z0-9 ,.()*+_-]{1,60}")
 
 
@@ -75,7 +75,7 @@ class RosterError(Exception):
 def md_cell(text: str, source: str) -> str:
     """The one Markdown table-cell encoder: control, zero-width and bidi characters
     are refused; `|`, `<` and `>` are escaped so the cell cannot end early or open HTML."""
-    if _UNSAFE.search(text):
+    if _UNSAFE.search(text) or claudecfg.invisible_at(text) is not None:
         raise RosterError(f"roster: {source} has a character that cannot be rendered safely", 2)
     return text.replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;")
 

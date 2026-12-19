@@ -12,6 +12,7 @@ import json
 import os
 import re
 import stat
+import unicodedata
 from pathlib import Path
 
 SKILL_REF = re.compile(r"`([a-z0-9][a-z0-9-]*)` skill|\bskill `([a-z0-9][a-z0-9-]*)`|\bthe `([a-z0-9][a-z0-9-]*)`\s+skill")
@@ -127,23 +128,157 @@ def inside_repository(path: Path, repo: Path) -> bool:
     return False
 
 
+# Characters a reviewer cannot see, or that reorder what is shown (issue #64 item 20 and its security review): every
+# format (Cf: zero-width, bidirectional controls, tag characters) and control (Cc) character but tab, line feed and
+# carriage return, the line and paragraph separators, private-use characters (Co), the variation selectors (the
+# Mongolian ones too), and the letters that show nothing (combining grapheme joiner, the Hangul fillers, the Khmer
+# inherent vowels). Unassigned code points are left to the packs: Python's Unicode data lags behind, so a newly
+# assigned character in a project's own text would read as unassigned. Code points, so no such character is written
+# in this file.
+_INVISIBLE_POINTS = frozenset((0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180F, 0x3164, 0xFFA0))
+_INVISIBLE_RANGES = ((0x180B, 0x180D), (0xFE00, 0xFE0F), (0xE0000, 0xE007F), (0xE0100, 0xE01EF))
+
+
+def invisible_at(text: str) -> int | None:
+    """The index of the first character in `text` a reviewer cannot see, or None. Lint and roster use it. The intake,
+    status and planning packs keep their own, stricter rule for the text values they read (unassigned and surrogate
+    code points refused too), with this function's added code points copied in."""
+    for index, ch in enumerate(text):
+        if ch in "\t\n\r":
+            continue
+        point = ord(ch)
+        if (unicodedata.category(ch) in ("Cf", "Cc", "Co", "Zl", "Zp") or point in _INVISIBLE_POINTS
+                or any(low <= point <= high for low, high in _INVISIBLE_RANGES)):
+            return index
+    return None
+
+
+# a Windows PATH entry is taken only when it names its drive and its root, `C:\...`: `\tools` (rooted, no drive) means
+# that folder on whatever drive is current, and Python 3.12's os.path.isabs accepts it (issue #64 item 17)
+_DRIVE_ROOTED = re.compile(r"[A-Za-z]:[\\/]")
+_GIT_FILE_BYTES = 4096  # git's own pointer files (.git, commondir, worktrees/*/gitdir) hold one path
+_GIT_CONFIG_BYTES = 65536
+
+
+def _git_file(path: Path) -> str | None:
+    """The first line of one of git's small pointer files, or None when it cannot be read as one."""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(_GIT_FILE_BYTES + 1)
+        if len(raw) > _GIT_FILE_BYTES:
+            return None
+        text = raw.decode("utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text.splitlines()[0].strip() if text else None
+
+
+def _git_core_setting(common: Path, key: str) -> str | None:
+    """`core.<key>` from a repository's own config file (the last value, as git takes it, quotes removed), or None when
+    the file cannot be read or does not set it. Included files are not read."""
+    try:
+        with open(common / "config", "rb") as fh:
+            raw = fh.read(_GIT_CONFIG_BYTES + 1)
+        if len(raw) > _GIT_CONFIG_BYTES:
+            return None
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    section, value = None, None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line[1:line.find("]")].strip().lower() if "]" in line else None
+        elif section == "core" and "=" in line:
+            name, _, setting = line.partition("=")
+            if name.strip().lower() == key:
+                value = setting.strip().strip('"')
+    return value
+
+
+def worktree_roots(root: Path | str) -> list[Path] | None:
+    """`root` and every other checkout of the same repository: the main checkout and each linked worktree, read from
+    git's own files (`.git`, `commondir`, `worktrees/*/gitdir`, the repository's config), never by running git, since
+    this decides which git may run (issue #64 item 18). A relative path in one of them is taken from that file's own
+    folder, as git takes it. None when a checkout cannot be told, so the caller refuses: a pointer file that cannot be
+    read, or a linked worktree whose main checkout is neither the parent of a `.git` folder, nor named by
+    core.worktree, nor absent (core.bare). Outside a git checkout, `root` alone."""
+    root = Path(root)
+    roots = [root]
+    dotgit = root / ".git"
+    try:
+        if dotgit.is_dir():
+            common, main_known = dotgit.resolve(), True
+        elif dotgit.is_file():
+            pointer = _git_file(dotgit)
+            target = pointer[len("gitdir:"):].strip() if pointer and pointer.startswith("gitdir:") else ""
+            if not target:  # no pointer, or an empty one, which would name the checkout itself
+                return None
+            gitdir = Path(target)
+            gitdir = (gitdir if gitdir.is_absolute() else root / gitdir).resolve()
+            if os.path.lexists(gitdir / "commondir"):  # a linked worktree
+                common_rel = _git_file(gitdir / "commondir")
+                if not common_rel:
+                    return None
+                common = Path(common_rel)
+                common, main_known = (common if common.is_absolute() else gitdir / common).resolve(), False
+            else:  # the main checkout of a repository kept elsewhere (a separate git folder, a submodule)
+                common, main_known = gitdir, True
+        elif os.path.lexists(dotgit):
+            return None
+        else:
+            return roots
+        if not main_known:
+            if common.name == ".git":
+                roots.append(common.parent)
+            elif (_git_core_setting(common, "bare") or "").lower() != "true":
+                tree = _git_core_setting(common, "worktree")
+                if not tree:
+                    return None
+                roots.append((Path(tree) if Path(tree).is_absolute() else common / tree).resolve())
+        worktrees = common / "worktrees"
+        if worktrees.is_dir():
+            for entry in sorted(worktrees.iterdir()):
+                pointer = _git_file(entry / "gitdir")
+                if not pointer:
+                    return None
+                path = Path(pointer)
+                path = (path if path.is_absolute() else entry / path).resolve()
+                if path.name != ".git":
+                    return None
+                roots.append(path.parent)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    unique: list[Path] = []
+    for item in roots:
+        if item not in unique:
+            unique.append(item)
+    return unique
+
+
 def trusted_program(name: str, root: Path | str | None = None, *, windows_suffixes: tuple[str, ...] = (".exe",)) -> str:
     """The absolute path of `name` on PATH, never one the repository can supply (issue #61, item 2.1).
 
     On Windows a bare program name is looked up in the current folder before PATH, and a script's current folder is
     the repository: a `git.exe` committed at its root would run instead of git. The search here takes PATH entries in
-    order and leaves out every entry that is not absolute ('' or '.', the current folder), on Windows every `\\\\`
-    form (UNC, `\\\\?\\`), and every program inside `root`, the repository. On Windows it takes only `<name>.exe`:
+    order and leaves out every entry that is not absolute ('' or '.', the current folder), on Windows every entry
+    without a drive and its root (`\\tools`) and every `\\\\` form (UNC, `\\\\?\\`), and every program inside `root`
+    or any other checkout of the same repository (worktree_roots). On Windows it takes only `<name>.exe`:
     a `.cmd` or `.bat` of the same name would run through cmd.exe, which reads `&` in an argument as a second command.
     It also sets NoDefaultCurrentDirectoryInExePath for this process and the programs it starts. Raises
-    ProgramNotFound when none is left.
+    ProgramNotFound when none is left, or when the checkouts cannot be told (worktree_roots).
 
     `windows_suffixes` widens the Windows file names only for a caller whose arguments are all constants (prereqs.py's
     version probes): cmd.exe then reads nothing a repository or a user controls. Every other caller keeps `.exe`."""
     windows = os.name == "nt"
     if windows:
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
-    repo = Path(root).resolve() if root is not None else None
+    roots = worktree_roots(root) if root is not None else []
+    if roots is None:
+        raise ProgramNotFound(f"{name} is not looked up: the checkouts of this repository cannot be read from its git "
+                              "files; run `git worktree prune` (or `git worktree repair`), then run again; with a git "
+                              "folder kept apart from the checkout, run from the main checkout")
+    repos = [r.resolve() for r in roots]
     if not windows:
         filenames = [name]
     elif name.lower().endswith(tuple(s.lower() for s in windows_suffixes)):
@@ -152,13 +287,14 @@ def trusted_program(name: str, root: Path | str | None = None, *, windows_suffix
         filenames = [f"{name}{suffix}" for suffix in windows_suffixes]
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         entry = entry.strip().strip('"')
-        if not entry or not os.path.isabs(entry) or windows and entry.replace("/", "\\").startswith("\\\\"):
+        if not entry or not os.path.isabs(entry) or windows and (entry.replace("/", "\\").startswith("\\\\")
+                                                                 or not _DRIVE_ROOTED.match(entry)):
             continue
         for filename in filenames:  # in order, as Windows tries PATHEXT within one folder
             candidate = Path(entry) / filename
             if not candidate.is_file() or not windows and not os.access(candidate, os.X_OK):
                 continue
-            if repo is not None and inside_repository(candidate, repo):
+            if any(inside_repository(candidate, repo) for repo in repos):
                 continue
             return str(candidate)
     raise ProgramNotFound(f"{name} was not found on PATH outside the repository")
@@ -256,7 +392,8 @@ def parse_project(text: str, packs_dir: Path | None = None) -> dict:
         raise ProjectConfigError("wrong-type", f"has a wrong type: the top level must be an object, not {_type_name(data)}")
     _check_characters(data)
     _keys(data, ["schema", "repository", "packs", "agent_boundaries", "secret_guard", "gates", "prepush", "prereqs",
-                 "lock", "templates", "usage"], "", optional={"$comment", "lint_patterns", "labels"})
+                 "lock", "templates", "usage"], "",
+          optional={"$comment", "lint_patterns", "lint_invisible_paths", "labels"})
     if "$comment" in data:
         _string(data["$comment"], "$comment", 1, 2000)
     if _integer(data["schema"], "schema") != 1:
@@ -393,6 +530,9 @@ def _rel_path(value: str, path: str) -> None:
     _match(value, _REL_PATH, path, "a repository-relative path")
     if any(segment in (".", "..") for segment in value.split("/")):
         _invalid(path, "must not have a '.' or '..' segment")
+    # Windows drops a name's trailing dots: `...` is the folder itself and `.git.` is `.git`, past every name check
+    if any(segment.endswith(".") for segment in value.split("/")):
+        _invalid(path, "must not have a segment that ends in '.' (Windows drops it, so the path names another one)")
 
 
 # A project's repository identity (ADR 0014, #61 scope item 3): the canonical form of the URL git contacts. Only
@@ -643,6 +783,26 @@ def _project_sections(data: dict) -> None:
             for key in ("pattern", "allowed_if"):
                 if key in item:
                     _pattern(_string(item[key], f"{where}.{key}", 1, 300), f"{where}.{key}")
+
+    # extra files and folders that lint check 21 covers beside .claude/ and CLAUDE.md (issue #68 item 6): they only
+    # add, and never reach into a folder the secret guard blocks or a reference folder, which lint must not read
+    if "lint_invisible_paths" in data:
+        blocked = data["secret_guard"]["blocked_folders"]
+        references = {name.lower() for name in data["secret_guard"].get("reference_folders", [])}
+        entries = _strings(data["lint_invisible_paths"], "lint_invisible_paths", 1, LINT_INVISIBLE_PATHS_MAX,
+                           unique=True, length=100)
+        if len({entry.lower() for entry in entries}) != len(entries):
+            _invalid("lint_invisible_paths", "each path may appear once, compared without case")
+        for i, entry in enumerate(entries):
+            where = f"lint_invisible_paths[{i}]"
+            _rel_path(entry, where)
+            parts = entry.split("/")
+            if parts[0].lower() in {".claude", ".git"}:
+                _invalid(where, "must be outside .claude/ and .git/ (check 21 covers .claude/ already)")
+            if any(guard_blocks(part, blocked) for part in parts):
+                _invalid(where, "must not be or lie in a folder the secret guard blocks")
+            if any(part.lower() in references for part in parts):
+                _invalid(where, "must not be or lie in a reference folder (secret_guard.reference_folders)")
 
     section = _object(data["lock"], "lock")
     _keys(section, ["signers_file"], "lock",
@@ -948,6 +1108,7 @@ REVIEWED_OPTIONS = {"dotnet": frozenset({
 # No -v/--version: npm reads a following true/false as that flag's value and the next word as the command.
 REVIEWED_VERBS = {"npm": frozenset({"run", "run-script", "test", "ls", "outdated", "audit"})}
 LINT_PATTERNS_MAX = 30
+LINT_INVISIBLE_PATHS_MAX = 20
 _LINT_MESSAGE = re.compile(r"[ -~]{1,200}")
 
 

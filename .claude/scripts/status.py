@@ -92,6 +92,10 @@ MAX_ITEMS = 50
 # a free-text value is one line of visible text: no control, format (zero-width, bidi), surrogate, private-use or
 # unassigned character, and no line or paragraph separator
 BAD_CATEGORIES = {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
+# and, as _claudecfg.invisible_at has them (issue #64, security review), the variation selectors and the letters that
+# show nothing; code points, so no such character is written in this file
+INVISIBLE_POINTS = frozenset((0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180F, 0x3164, 0xFFA0))
+INVISIBLE_RANGES = ((0x180B, 0x180D), (0xFE00, 0xFE0F), (0xE0000, 0xE007F), (0xE0100, 0xE01EF))
 
 # The delivery report format 1.0.0, as the accepted format contract gives it (JSON Schema draft 2020-12, closed). Only
 # the title differs: it names no participant. The contract names the draft in words, so this copy has no $schema link.
@@ -405,7 +409,8 @@ def free_text(value: object, where: str, probes: list[str]) -> str:
     """One line of visible delivery text that literals.py finds nothing in: the report leaves the repository."""
     if not isinstance(value, str) or not 1 <= len(value) <= MAX_TEXT or value != value.strip():
         raise StatusError(f"{where} must be 1 to {MAX_TEXT} characters, with no space at either end")
-    if any(unicodedata.category(c) in BAD_CATEGORIES for c in value):
+    if any(unicodedata.category(c) in BAD_CATEGORIES or ord(c) in INVISIBLE_POINTS
+           or any(low <= ord(c) <= high for low, high in INVISIBLE_RANGES) for c in value):
         raise StatusError(f"{where} holds a control, invisible or line-break character")
     found = literals.scan_text(value, probes)
     if found:

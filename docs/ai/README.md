@@ -200,7 +200,7 @@ flowchart LR
 | `asvs-checklist` | security-reviewer | Evaluates a diff or a component against OWASP ASVS 5.0 Level 2 controls and records pass/fail/n-a with evidence |
 | `bootstrap` | you (`/bootstrap`) | Sets up a new project from a Norma release bundle (project layer, install, checks), or adds a pack to a project that already has Norma |
 | `ef-migration` | backend-dev | Creates an Entity Framework Core migration scoped to one context, generates the idempotent SQL script, and documents rollback |
-| `intake` | you (`/intake`) | Takes one handoff version from the exchange in as data: checks it against its manifest and contract version, writes the project's plan to docs/intake/&lt;slug&gt;.md and drafts the intake acknowledgement for the owner |
+| `intake` | you (`/intake`) | Takes one handoff version in as data, from the folder its handoff thread names: checks it against its manifest and contract version, writes the project's plan to docs/intake/&lt;slug&gt;.md and drafts the intake acknowledgement for the owner |
 | `isolation-test` | — | Writes the two-tenant isolation tests for a module or entity: tenant A can neither read nor change tenant B's rows |
 | `issue` | security-reviewer | Runs the per-issue pipeline for one GitHub issue: creates or resumes the branch and the pipeline manifest, delegates each gate to its owner agent in order, and checks every gate with .claude/scripts/gates.py |
 | `keycloak` | platform-dev, identity-dev | Rules and known behaviour of Decisya's Keycloak 26 setup: the decisya realm file, secret placeholders, the decisya-bff client, tenant_id, the dev issuer, the admin console, and how to test logins |
@@ -212,7 +212,7 @@ flowchart LR
 | `solution-overview` | you (`/solution-overview`) | Writes or updates the project's three solution-overview documents (Architecture Guide, Product Guide, Delivery Path) in .local.docs/overview/, with a version and revision, the previous revision kept in _archive/, and an HTML rendering only when the owner asks |
 | `testcontainers` | backend-dev, platform-dev, identity-dev | How to write Testcontainers integration tests with xUnit v3: traits and the CI project list, lazy assembly fixtures, canary secrets, pinned images, bounded waits and container hygiene |
 | `threat-model` | security-reviewer | Produces a STRIDE threat model with trust boundaries and mitigations mapped to OWASP ASVS 5.0 control ids for a component, an endpoint group, a hook, the CI or the release path |
-| `traceability` | test-engineer | Maps every Gherkin acceptance criterion of an issue to the tests that prove it and records the result for gate G5 |
+| `traceability` | test-engineer | Maps every Gherkin acceptance criterion of an issue, and every test its G3 review and its ADRs require, to the tests that prove it and records the result for gate G5 |
 
 <!-- roster:end -->
 

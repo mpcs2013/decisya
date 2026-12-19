@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Commit-message check: Conventional Commits, the rules of commitlint 19.2.1 with
-@commitlint/config-conventional 19.1.0 (lower-case subject, header at most 100 characters).
+@commitlint/config-conventional 19.1.0 (lower-case subject; header, body and footer lines at most 100 characters).
 
 Golden outputs from the real commitlint pin its behaviour. Here it is the check itself:
 the commit-msg hook and CI's commitlint job both run this script, so there is no second

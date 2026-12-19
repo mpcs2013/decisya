@@ -388,23 +388,131 @@ def _inside(path: Path, repo: Path) -> bool:
     return False
 
 
+# the same rules as _claudecfg's _DRIVE_ROOTED and worktree_roots (issue #64 items 17 and 18)
+_DRIVE_ROOTED = re.compile(r"[A-Za-z]:[\\/]")
+_GIT_FILE_BYTES = 4096
+_GIT_CONFIG_BYTES = 65536
+
+
+def _git_file(path: Path) -> str | None:
+    """The first line of one of git's small pointer files, or None when it cannot be read as one."""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(_GIT_FILE_BYTES + 1)
+        if len(raw) > _GIT_FILE_BYTES:
+            return None
+        text = raw.decode("utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text.splitlines()[0].strip() if text else None
+
+
+def _git_core_setting(common: Path, key: str) -> str | None:
+    """`core.<key>` from a repository's own config file (the last value, as git takes it, quotes removed), or None when
+    the file cannot be read or does not set it. Included files are not read."""
+    try:
+        with open(common / "config", "rb") as fh:
+            raw = fh.read(_GIT_CONFIG_BYTES + 1)
+        if len(raw) > _GIT_CONFIG_BYTES:
+            return None
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    section, value = None, None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line[1:line.find("]")].strip().lower() if "]" in line else None
+        elif section == "core" and "=" in line:
+            name, _, setting = line.partition("=")
+            if name.strip().lower() == key:
+                value = setting.strip().strip('"')
+    return value
+
+
+def worktree_roots(root: Path) -> list[Path] | None:
+    """`root` and every other checkout of the same repository: the main checkout and each linked worktree, read from
+    git's own files (`.git`, `commondir`, `worktrees/*/gitdir`, the repository's config), never by running git, since
+    this decides which git may run (issue #64 item 18). A relative path in one of them is taken from that file's own
+    folder, as git takes it. None when a checkout cannot be told, so the caller refuses: a pointer
+    file that cannot be read, or a linked worktree whose main checkout is neither the parent of a `.git` folder, nor
+    named by core.worktree, nor absent (core.bare). Outside a git checkout, `root` alone."""
+    roots = [root]
+    dotgit = root / ".git"
+    try:
+        if dotgit.is_dir():
+            common, main_known = dotgit.resolve(), True
+        elif dotgit.is_file():
+            pointer = _git_file(dotgit)
+            target = pointer[len("gitdir:"):].strip() if pointer and pointer.startswith("gitdir:") else ""
+            if not target:  # no pointer, or an empty one, which would name the checkout itself
+                return None
+            gitdir = Path(target)
+            gitdir = (gitdir if gitdir.is_absolute() else root / gitdir).resolve()
+            if os.path.lexists(gitdir / "commondir"):  # a linked worktree
+                common_rel = _git_file(gitdir / "commondir")
+                if not common_rel:
+                    return None
+                common = Path(common_rel)
+                common, main_known = (common if common.is_absolute() else gitdir / common).resolve(), False
+            else:  # the main checkout of a repository kept elsewhere (a separate git folder, a submodule)
+                common, main_known = gitdir, True
+        elif os.path.lexists(dotgit):
+            return None
+        else:
+            return roots
+        if not main_known:
+            if common.name == ".git":
+                roots.append(common.parent)
+            elif (_git_core_setting(common, "bare") or "").lower() != "true":
+                tree = _git_core_setting(common, "worktree")
+                if not tree:
+                    return None
+                roots.append((Path(tree) if Path(tree).is_absolute() else common / tree).resolve())
+        worktrees = common / "worktrees"
+        if worktrees.is_dir():
+            for entry in sorted(worktrees.iterdir()):
+                pointer = _git_file(entry / "gitdir")
+                if not pointer:
+                    return None
+                path = Path(pointer)
+                path = (path if path.is_absolute() else entry / path).resolve()
+                if path.name != ".git":
+                    return None
+                roots.append(path.parent)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    unique: list[Path] = []
+    for item in roots:
+        if item not in unique:
+            unique.append(item)
+    return unique
+
+
 def trusted_program(name: str, root: Path | None = None) -> str | None:
     """The absolute path of `name` on PATH, never one the repository can supply: PATH entries in order, leaving out
-    every entry that is not absolute, on Windows every `\\\\` form, and every program inside `root`; on Windows only
-    `<name>.exe`, never a `.cmd` or `.bat`. The same rule as _claudecfg.trusted_program; lock.py keeps its own copy,
-    since the locked checker imports no other script."""
+    every entry that is not absolute, on Windows every entry without a drive and its root and every `\\\\` form, and
+    every program inside `root` or another checkout of the same repository; on Windows only `<name>.exe`, never a
+    `.cmd` or `.bat`. Refuses when the checkouts cannot be told. The same rule as _claudecfg.trusted_program; lock.py
+    keeps its own copy, since the locked checker imports no other script."""
     no_cwd_lookup()
     windows = os.name == "nt"
-    repo = root.resolve() if root is not None else None
+    roots = worktree_roots(root) if root is not None else []
+    if roots is None:
+        raise LockError("program", f"{name} is not looked up: the checkouts of this repository cannot be read from its "
+                                   "git files; run `git worktree prune` (or `git worktree repair`), then run again; "
+                                   "with a git folder kept apart from the checkout, run from the main checkout")
+    repos = [r.resolve() for r in roots]
     filename = f"{name}.exe" if windows else name
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         entry = entry.strip().strip('"')
-        if not entry or not os.path.isabs(entry) or windows and entry.replace("/", "\\").startswith("\\\\"):
+        if not entry or not os.path.isabs(entry) or windows and (entry.replace("/", "\\").startswith("\\\\")
+                                                                 or not _DRIVE_ROOTED.match(entry)):
             continue
         candidate = Path(entry) / filename
         if not candidate.is_file() or not windows and not os.access(candidate, os.X_OK):
             continue
-        if repo is not None and _inside(candidate, repo):
+        if any(_inside(candidate, repo) for repo in repos):
             continue
         return str(candidate)
     return None
@@ -1194,17 +1302,62 @@ def parse_notice(data: bytes, version: str) -> dict:
     return {**fields, "units": units, "files": files}
 
 
-def check_status_record(data: bytes, own_sha256: str, today: date) -> str:
+STATUS_KEYS = frozenset({"schema", "issued", "valid_until", "current_fixed_checkers", "retired_fixed_checkers",
+                         "retired_lock_py"})
+WITHDRAWN_KEYS = frozenset({"version", "tag_object", "reason", "replacement"})
+
+
+def status_withdrawn(record) -> list[dict]:
+    """The form of a status record (ADR 0014, amendment of 2026-11-21): schema 1 holds exactly STATUS_KEYS; schema 2
+    adds `withdrawn_releases`, one entry per withdrawn release with its version, tag object, a printable ASCII reason
+    of 1 to 300 characters and the version that replaces it. Returns the withdrawn entries (none in schema 1); raises
+    LockError otherwise."""
+    if not isinstance(record, dict) or type(record.get("schema")) is not int or record["schema"] not in (1, 2) \
+            or set(record) != STATUS_KEYS | ({"withdrawn_releases"} if record["schema"] == 2 else set()):
+        raise LockError("status record", "it is not a schema 1 or schema 2 status record")
+    withdrawn = record.get("withdrawn_releases", [])
+    form = isinstance(withdrawn, list) and all(
+        isinstance(x, dict) and set(x) == WITHDRAWN_KEYS and all(isinstance(v, str) for v in x.values())
+        and VERSION_RE.fullmatch(x["version"]) and VERSION_RE.fullmatch(x["replacement"])
+        and OBJECT_ID.fullmatch(x["tag_object"])
+        and 1 <= len(x["reason"]) <= 300 and x["reason"].isascii() and x["reason"].isprintable()
+        for x in withdrawn)
+    if not form:
+        raise LockError("status record", "a withdrawn release entry is not in the record's form")
+    versions = [version_tuple(x["version"]) for x in withdrawn]
+    if len(set(versions)) != len(versions) or any(version_tuple(x["replacement"]) in versions for x in withdrawn):
+        raise LockError("status record", "a release is withdrawn twice, or its replacement is withdrawn too")
+    return withdrawn
+
+
+def refuse_withdrawn(withdrawn: list[dict], header: dict) -> None:
+    """A release the status record lists as withdrawn, by version or by tag object, is never installed: not at a first
+    install, a bump or a rollback (issue #64 item 26)."""
+    for x in withdrawn:
+        if version_tuple(x["version"]) == version_tuple(header["version"]) or x["tag_object"] == header["tag-object"]:
+            raise LockError("notice", f"release v{x['version']} is withdrawn ({safe(x['reason'])}); install "
+                                      f"{x['replacement']} instead")
+
+
+def check_status_record(data: bytes, own_sha256: str, today: date) -> tuple[str, list[dict]]:
     """The status record from the independent source: issued at most 30 days before its valid-until date, current
-    today, and not naming this lock.py as retired. Returns its issue date; raises LockError otherwise."""
+    today, and not naming this lock.py as retired. Returns its issue date and its withdrawn releases; raises LockError
+    otherwise."""
+    issued, withdrawn, retired = read_status_record(data, own_sha256, today)
+    if retired:
+        raise LockError("status record", "this lock.py is retired; check the notice with the current fixed checker "
+                                         "against the same snapshot, then install the release that replaces it")
+    return issued, withdrawn
+
+
+def read_status_record(data: bytes, own_sha256: str, today: date) -> tuple[str, list[dict], bool]:
+    """A status record in its form and current today: its issue date, its withdrawn releases, and whether it lists
+    this lock.py (by `own_sha256`) as retired. Raises LockError when the record is not usable."""
     try:
         record = json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicates)
     except (ValueError, RecursionError):
         raise LockError("status record", "it is not valid JSON or has a duplicate key") from None
-    keys = {"schema", "issued", "valid_until", "current_fixed_checkers", "retired_fixed_checkers", "retired_lock_py"}
-    if not isinstance(record, dict) or set(record) != keys or type(record["schema"]) is not int \
-            or record["schema"] != 1:
-        raise LockError("status record", "it is not a schema 1 status record")
+    withdrawn = status_withdrawn(record)
     try:
         if not all(isinstance(record[k], str) and ISO_DATE.fullmatch(record[k]) for k in ("issued", "valid_until")):
             raise ValueError
@@ -1222,10 +1375,7 @@ def check_status_record(data: bytes, own_sha256: str, today: date) -> str:
             and isinstance(record["retired_fixed_checkers"], list)
             and all(isinstance(x, str) and HEX64.fullmatch(x) for x in record["retired_fixed_checkers"])):
         raise LockError("status record", "a checker entry is not in the record's form")
-    if own_sha256 in {x["sha256"] for x in record["retired_lock_py"]}:
-        raise LockError("status record", "this lock.py is retired; check the notice with the current fixed checker "
-                                         "against the same snapshot, then install the release that replaces it")
-    return record["issued"]
+    return record["issued"], withdrawn, own_sha256 in {x["sha256"] for x in record["retired_lock_py"]}
 
 
 def snapshot_env(tmp: Path) -> dict[str, str]:
@@ -1242,14 +1392,15 @@ def snapshot_env(tmp: Path) -> dict[str, str]:
     return env
 
 
-def snapshot_git(root: Path, env: dict[str, str], *args: str, timeout: int = 120) -> bytes:
+def snapshot_git(root: Path, env: dict[str, str], *args: str, timeout: int = 120, stdin_data: bytes | None = None) -> bytes:
     program = trusted_program("git", root)
     if not program:
         raise LockError("snapshot", "git could not be run (not found on PATH outside the repository)")
+    feed = {"input": stdin_data} if stdin_data is not None else {"stdin": subprocess.DEVNULL}
     try:
         run = subprocess.run([program, "-C", str(root), "--no-replace-objects", "-c", "core.commitGraph=false",
                               "-c", "core.autocrlf=false", "-c", "core.eol=lf", *args], capture_output=True, env=env,
-                             timeout=timeout, stdin=subprocess.DEVNULL)
+                             timeout=timeout, **feed)
     except (OSError, subprocess.TimeoutExpired):
         raise LockError("snapshot", "git could not be run to completion") from None
     if run.returncode != 0:
@@ -1282,18 +1433,21 @@ def remote_tip(root: Path, env: dict[str, str], branch: str) -> list[str]:
 
 def snapshot_read(root: Path, env: dict[str, str], commit: str, rel: str, cap: int = MAX_FILE_BYTES) -> bytes | None:
     """The bytes of a regular file in the snapshot commit, or None when it is absent; a link or folder is refused."""
-    out = snapshot_git(root, env, "ls-tree", "-z", commit, "--", rel)
+    # `ls-tree -l` gives the mode, type, object id and size in one run, so a read takes two git runs (issue #64 item 27)
+    out = snapshot_git(root, env, "ls-tree", "-l", "-z", commit, "--", rel)
     if not out:
         return None
     meta, _, name = out.rstrip(b"\0").partition(b"\t")
-    if name.decode("utf-8", "replace") != rel or meta.split(b" ")[0] not in (b"100644", b"100755"):
+    fields = meta.split()
+    if name.decode("utf-8", "replace") != rel or len(fields) != 4 or fields[0] not in (b"100644", b"100755") \
+            or fields[1] != b"blob":
         raise LockError("snapshot", f"{safe(rel)} is not a regular file in the snapshot")
-    size = snapshot_git(root, env, "cat-file", "-s", f"{commit}:{rel}").strip()
-    if not size.isdigit():
+    object_id, size = fields[2].decode("ascii", "replace"), fields[3]
+    if not OBJECT_ID.fullmatch(object_id) or not size.isdigit():
         raise LockError("snapshot", f"the size of {safe(rel)} cannot be read")
     if int(size) > cap:  # the size first: a blob over the cap is never read whole
         raise LockError("snapshot", f"{safe(rel)} is too large")
-    blob = snapshot_git(root, env, "cat-file", "blob", f"{commit}:{rel}")
+    blob = snapshot_git(root, env, "cat-file", "blob", object_id)
     if len(blob) > cap:
         raise LockError("snapshot", f"{safe(rel)} is too large")
     return blob
@@ -1417,11 +1571,12 @@ def check_notice(root: Path, version: str, release_folder: Path, expected_url: s
             if stored != entries:
                 raise LockError("snapshot", "the notice-signers file differs from the one derived from the "
                                             "signers file")
-    issued = check_status_record(record, hashlib.sha256(own).hexdigest(), today)
+    issued, withdrawn = check_status_record(record, hashlib.sha256(own).hexdigest(), today)
     header = parse_notice(notice, version)
     fingerprint = verify_notice(notice, signature, entries, revoked, root)
     if fingerprint != header["signing-key-fingerprint"]:
         raise LockError("notice", "the key that signed the notice is not the key its signing-key field names")
+    refuse_withdrawn(withdrawn, header)
     marker = None
     if downgrade is not None and version_tuple(version) >= version_tuple(installed):
         raise LockError("notice", "--downgrade is only for a version lower than the installed one")
@@ -1495,9 +1650,19 @@ KEY_CHANGE_KINDS = ("planned-rotation", "complete", "abandon", "extend", "restor
                     "setup-0.5.0", "revert-0.5.0", "enroll", "identity-change")
 KC_STATEMENT_KINDS = ("abandon", "extend", "restore")
 KC_STATEMENT_DAYS = 30
+# a planned rotation's statement (Norma issue #58, scope item 4; adopted by the owner on 2026-11-21 for issue #64
+# item 23): ASCII, LF, no byte-order mark, these five lines in this order, signed by the old key under
+# norma-key-rotation
+KEY_ROTATION_NAMESPACE = "norma-key-rotation"
+ROTATION_FIRST_LINE = "Norma key-rotation statement"
+ROTATION_FIELDS = ("old-fingerprint", "new-fingerprint", "new-signer-line", "date")
+GOOD_KEY_ROTATION = re.compile(rb'Good "norma-key-rotation" signature for norma-release with (\S+) key '
+                               rb'(SHA256:[A-Za-z0-9+/]{43})')
 KC_MAX_STATEMENT_BYTES = 16384
 KC_SERIAL_MAX = 2 ** 53 - 1
-KC_MAX_WALK = 5000  # first-parent commits the history walks read at most; a longer history fails closed
+# the history walks have no length limit (issue #64 item 25): one rev-list and one diff-tree run read the whole
+# first-parent history, and files are read only where they change; these bound the two runs in time
+KC_HISTORY_TIMEOUT = 600
 KC_EXTEND_DAYS = (60, MAX_VALID_DAYS)  # an extended date: at least 60 days and at most one year ahead
 KC_RESTORE_DAYS = (60, 90)  # a restored former key returns as the expiring line, 60 to 90 days ahead
 KC_FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
@@ -1511,6 +1676,7 @@ REVOKED_LINE = re.compile(rf"(?:(?P<options>\S*\"[^\"]*\"\S*|(?!{KEYTYPE}\s)\S+)
                           rf"(?P<type>{KEYTYPE})\s+(?P<key>[A-Za-z0-9+/]+={{0,2}})(?:\s.*)?")
 # the fields each kind may change; every other field of both sides stays byte-identical
 KC_CHANGES = {
+    "planned-rotation": {"signers file"},
     "complete": {"signers file"},
     "abandon": {"signers file", "lock.key_change_serial"},
     "extend": {"signers file", "lock.key_change_serial"},
@@ -1524,6 +1690,7 @@ KC_CHANGES = {
 }
 # the inputs each kind takes: (required, optional)
 KC_INPUTS = {
+    "planned-rotation": ({"statement", "statement_sig", "new_key", "release_folder"}, set()),
     "complete": (set(), set()),
     "abandon": ({"statement", "statement_sig"}, set()),
     "extend": ({"statement", "statement_sig"}, set()),
@@ -1671,19 +1838,49 @@ def _kc_no_partial_clone(root: Path, env: dict[str, str]) -> None:
 
 
 def _kc_first_parents(root: Path, env: dict[str, str], commit: str) -> list[str]:
-    """The first-parent history from a commit back, newest first; a shallow clone or a history longer than the walk
-    reads fails closed."""
+    """The whole first-parent history from a commit back, newest first; a shallow clone fails closed."""
     if snapshot_git(root, env, "rev-parse", "--is-shallow-repository").strip() != b"false":
         raise LockError("history", "the clone is shallow; fetch the full history of the default branch")
-    out = snapshot_git(root, env, "rev-list", "--first-parent", f"--max-count={KC_MAX_WALK + 1}", commit, "--")
+    out = snapshot_git(root, env, "rev-list", "--first-parent", commit, "--", timeout=KC_HISTORY_TIMEOUT)
     commits = out.decode("ascii", "replace").split()
-    if not commits or not all(OBJECT_ID.fullmatch(c) for c in commits):
+    if not commits or not all(OBJECT_ID.fullmatch(c) for c in commits) or len(set(commits)) != len(commits):
         raise LockError("history", "the first-parent history cannot be read")
-    if len(commits) > KC_MAX_WALK:  # owner's decision of 2026-11-16: no bypass
-        raise LockError("history", f"history limit exceeded: the default branch has more than {KC_MAX_WALK} "
-                                   "first-parent commits; this check has no bypass, and such a project waits for "
-                                   "the follow-up history walk recorded in #61's follow-ups")
     return commits
+
+
+def _kc_changes(root: Path, env: dict[str, str], commits: list[str]) -> dict[str, set[str]]:
+    """For each commit of a first-parent chain (newest first) but the oldest, the paths in which it differs from its
+    first parent, from one `git diff-tree --stdin` run over `<commit> <first parent>` pairs; a commit absent from the
+    result changes nothing. A merge is compared with its first parent only, so what it merged is its change, as a
+    walk over the commits' own trees reads it. Anything this cannot parse fails closed."""
+    if len(commits) < 2:
+        return {}
+    pairs = "".join(f"{commits[i]} {commits[i + 1]}\n" for i in range(len(commits) - 1)).encode("ascii")
+    out = snapshot_git(root, env, "diff-tree", "--stdin", "-r", "--no-renames", "-z", timeout=KC_HISTORY_TIMEOUT,
+                       stdin_data=pairs)
+    expected = set(commits[:-1])
+    changes: dict[str, set[str]] = {}
+    current: str | None = None
+    tokens = out.split(b"\0")
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if not token.strip():
+            i += 1
+            continue
+        if token.startswith(b":"):  # `:<old mode> <new mode> <old id> <new id> <status>`, then its one path
+            if current is None or i + 1 >= len(tokens) or not tokens[i + 1]:
+                raise LockError("history", "the history's changes cannot be read")
+            changes[current].add(tokens[i + 1].decode("utf-8", "replace"))
+            i += 2
+            continue
+        name = token.strip().decode("ascii", "replace")
+        if name not in expected or name in changes:
+            raise LockError("history", "the history's changes cannot be read")
+        current = name
+        changes[current] = set()
+        i += 1
+    return changes
 
 
 # a `lock.py verify` call in a workflow and its `--revoked <file>`: the same reading as lint.py's
@@ -1780,8 +1977,15 @@ def _kc_pre_rotation(root: Path, env: dict[str, str], snapshot: str, incoming: s
                      today: date) -> tuple[str, bytes]:
     """(commit, signers bytes) of the first-parent parent of the commit that first made the signers file rotating:
     walk back from the snapshot while the file rotates from the outgoing to the incoming key (its date may have been
-    extended); the first commit that does not rotate must trust exactly the outgoing key. Anything else is refused."""
-    for commit in _kc_first_parents(root, env, snapshot):
+    extended); the first commit that does not rotate must trust exactly the outgoing key. Anything else is refused.
+    A commit is read only when the newer one changed project.json or the signers file against it: otherwise it holds
+    the same file, which rotated (issue #64 item 25)."""
+    commits = _kc_first_parents(root, env, snapshot)
+    changes = _kc_changes(root, env, commits)
+    paths: dict[str, str | None] = {}
+    for index, commit in enumerate(commits):
+        if index and not changes.get(commits[index - 1], set()) & {PROJECT_REL, paths["signers_file"]}:
+            continue
         paths = _kc_history_paths(root, env, commit)
         try:
             side = _kc_signers(root, env, commit, paths["signers_file"], today)
@@ -1806,7 +2010,9 @@ def _kc_never_revoked(root: Path, env: dict[str, str], snapshot: str, former_com
     first-parent commit of the whole history up to the snapshot held the key in its revoked-keys file, read at the
     path each commit's lock.revoked_file names (renames followed; a merge commit's tree holds what it merged). A
     commit without a project.json, or whose project.json has no lock section, holds no revoked keys; anything else
-    that cannot be read fails closed. Returns the number of commits read."""
+    that cannot be read fails closed. Every first-parent commit counts, with no length limit; a commit is read only
+    when the newer one changed project.json or its revoked-keys file against it, since otherwise it holds the same
+    file (issue #64 item 25). Returns the number of first-parent commits covered."""
     commits = _kc_first_parents(root, env, snapshot)
     if former_commit not in commits:
         raise LockError("history", "--former-commit is not a first-parent commit of the snapshot")
@@ -1817,7 +2023,12 @@ def _kc_never_revoked(root: Path, env: dict[str, str], snapshot: str, former_com
         raise LockError("history", f"commit {former_commit}: {exc}") from None
     if fingerprint not in [f for f, _ in trusted]:
         raise LockError("history", "the former commit's signers file does not trust the former key")
-    for commit in commits:
+    changes = _kc_changes(root, env, commits)
+    revoked_path: str | None = None  # the revoked-keys file of the commit read last
+    for index, commit in enumerate(commits):
+        if index and not changes.get(commits[index - 1], set()) & {PROJECT_REL, revoked_path}:
+            continue
+        revoked_path = None
         try:
             raw_project = snapshot_read(root, env, commit, PROJECT_REL)
             if raw_project is None:
@@ -1828,6 +2039,7 @@ def _kc_never_revoked(root: Path, env: dict[str, str], snapshot: str, former_com
             if "lock" not in parsed:
                 continue  # before the lock section existed
             paths = lock_paths(raw_project)
+            revoked_path = paths["revoked_file"]
             revoked = snapshot_read(root, env, commit, paths["revoked_file"]) if paths["revoked_file"] else None
             if paths["revoked_file"] and revoked is None:
                 raise LockError("revoked", "lock.revoked_file names a file the commit does not hold")
@@ -1839,6 +2051,62 @@ def _kc_never_revoked(root: Path, env: dict[str, str], snapshot: str, former_com
         if fingerprint in revoked_set:
             raise LockError("history", f"the former key was in the revoked-keys file at commit {commit}; a revoked "
                                        "key is never restored")
+    return len(commits)
+
+
+def _kc_key_fingerprints(data: bytes) -> set[str]:
+    """The fingerprint of every key a signers file holds, whatever its line's options, dates or form: each word that
+    is valid base64 and starts as an SSH public key blob does."""
+    found = set()
+    for word in data.decode("utf-8", "replace").split():
+        if word.startswith("AAAA"):
+            try:
+                found.add(key_fingerprint(word))
+            except LockError:
+                continue
+    return found
+
+
+def _kc_never_trusted(root: Path, env: dict[str, str], snapshot: str, fingerprint: str) -> int:
+    """A planned rotation's new key was in no signers file of any first-parent commit up to the snapshot, read at the
+    path each commit's lock.signers_file names: a rotation that was applied and then abandoned is never applied again
+    with the same statement and notice, which carry no serial (issue #64, security review). A commit without a
+    project.json or a lock section holds no signers file; one whose lock.signers_file git does not hold at exactly
+    that path, and anything else that cannot be read, fails closed. A commit is
+    read only when the newer one changed project.json or its signers file, as in the other walks. Returns the number
+    of first-parent commits covered."""
+    commits = _kc_first_parents(root, env, snapshot)
+    changes = _kc_changes(root, env, commits)
+    signers_path: str | None = None  # the signers file of the commit read last
+    for index, commit in enumerate(commits):
+        if index and not changes.get(commits[index - 1], set()) & {PROJECT_REL, signers_path}:
+            continue
+        signers_path = None
+        try:
+            raw_project = snapshot_read(root, env, commit, PROJECT_REL)
+            if raw_project is None:
+                continue  # before the project file existed: no signers file can exist there
+            parsed = json.loads(raw_project.decode("utf-8-sig"), object_pairs_hook=_no_duplicates)
+            if not isinstance(parsed, dict):
+                raise LockError("history", "a historic project.json is not a JSON object")
+            if "lock" not in parsed:
+                continue  # before the lock section existed
+            signers_path = lock_paths(raw_project)["signers_file"]
+            data = snapshot_read(root, env, commit, signers_path)
+        except LockError as exc:
+            raise LockError("history", f"commit {commit}: {exc}") from None
+        except (ValueError, TypeError, RecursionError):
+            raise LockError("history", f"commit {commit}: .claude/project.json cannot be read") from None
+        if data is None:
+            # never read as "no keys": on a case-insensitive file system a path that differs from the tracked one only
+            # in case still found the file, and its keys were trusted then (issue #64, specialist review)
+            raise LockError("history", f"commit {commit}: lock.signers_file names a file the commit does not hold at "
+                                       "exactly that path, so the keys it trusted cannot be read; a revocation to the "
+                                       "new key does not walk the history")
+        if fingerprint in _kc_key_fingerprints(data):
+            raise LockError("history", f"the new key was already in the signers file at commit {commit}: a key once "
+                                       "trusted, or rotated to and abandoned, is never rotated to again; the owner "
+                                       "issues a new key and a new announcing release")
     return len(commits)
 
 
@@ -1961,6 +2229,93 @@ def verify_key_change_statement(statement: bytes, signature: bytes, entry: tuple
     return fingerprint
 
 
+def parse_rotation_statement(data: bytes) -> dict:
+    """A planned rotation's statement in its exact form (Norma issue #58, scope item 4): ASCII, LF line ends, no BOM,
+    first line `Norma key-rotation statement`, then old-fingerprint, new-fingerprint, new-signer-line and date, in that
+    order, and nothing else. Any other form is refused."""
+    if len(data) > KC_MAX_STATEMENT_BYTES:
+        raise LockError("rotation statement", "it is too large")
+    if b"\r" in data or not data.endswith(b"\n"):
+        raise LockError("rotation statement", "it must use LF line ends and end with a line feed")
+    try:
+        lines = data.decode("ascii").split("\n")[:-1]
+    except UnicodeDecodeError:
+        raise LockError("rotation statement", "it is not ASCII text (a byte-order mark included)") from None
+    if len(lines) != 1 + len(ROTATION_FIELDS) or lines[0] != ROTATION_FIRST_LINE:
+        raise LockError("rotation statement", f"it is not '{ROTATION_FIRST_LINE}' followed by exactly its four fields")
+    fields: dict = {}
+    for name, line in zip(ROTATION_FIELDS, lines[1:]):
+        key, sep, value = line.partition(": ")
+        if key != name or not sep or not value or value != value.strip() or not value.isprintable():
+            raise LockError("rotation statement", "its fields are missing, unknown or out of order")
+        fields[name] = value
+    if not (KC_FINGERPRINT.fullmatch(fields["old-fingerprint"]) and KC_FINGERPRINT.fullmatch(fields["new-fingerprint"])) \
+            or fields["old-fingerprint"] == fields["new-fingerprint"]:
+        raise LockError("rotation statement", "its old and new fingerprints are not two different fingerprints")
+    line = fields["new-signer-line"]
+    m = SIGNER_LINE.fullmatch(line)
+    if not m or m.group("principals") != PRINCIPAL or (m.group("options") or "") != OPEN_OPTIONS \
+            or line != f"{PRINCIPAL} {OPEN_OPTIONS} {m.group('type')} {m.group('key')}":
+        raise LockError("rotation statement", f"its new-signer-line is not exactly '{PRINCIPAL} {OPEN_OPTIONS} <key "
+                                              "type> <key>'")
+    new_key = m.group("key")
+    try:
+        new_fingerprint = key_fingerprint(new_key)
+    except LockError:
+        raise LockError("rotation statement", "its new-signer-line's key is not valid base64") from None
+    if new_fingerprint != fields["new-fingerprint"]:
+        raise LockError("rotation statement", "its new-signer-line's key does not have its new-fingerprint")
+    try:
+        if not ISO_DATE.fullmatch(fields["date"]):
+            raise ValueError
+        when = date.fromisoformat(fields["date"])
+    except ValueError:
+        raise LockError("rotation statement", "its date is not a real YYYY-MM-DD date") from None
+    return {"old": fields["old-fingerprint"], "new": fields["new-fingerprint"], "line": fields["new-signer-line"],
+            "key_type": m.group("type"), "key": new_key, "date": when}
+
+
+def verify_rotation_statement(statement: bytes, signature: bytes, entry: tuple[str, str, str | None],
+                              revoked_data: bytes | None, root: Path) -> str:
+    """ssh-keygen -Y verify under norma-key-rotation against the old key's line, with the snapshot's revoked keys, at
+    the current time (the same steps as verify_key_change_statement, under the rotation's own namespace). Returns the
+    fingerprint of the exact Good line."""
+    if not signature.startswith(BEGIN) or not signature.rstrip(b"\n").endswith(END):
+        raise LockError("rotation statement", "its signature file is not an SSH signature block")
+    key_type, key, ends = entry
+    binary = ssh_keygen(root)
+    if ends:  # the old key of a stable snapshot is open-ended; kept as verify_key_change_statement has it
+        found = openssh_version(binary)
+        if found is None or found < OPENSSH_MIN:
+            raise LockError("rotation statement", f"an expiring signer line needs OpenSSH {OPENSSH_MIN[0]}."
+                                                  f"{OPENSSH_MIN[1]} or later for ssh-keygen")
+    options = f'namespaces="{KEY_ROTATION_NAMESPACE}"' + (f',valid-before="{ends}"' if ends else "")
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp_path = Path(tmp).resolve()
+            line = f"{PRINCIPAL} {options} {key_type} {key}\n"
+            (tmp_path / "rotation.signers").write_bytes(line.encode("ascii"))
+            (tmp_path / "rotation.sig").write_bytes(signature)
+            argv = [binary, "-Y", "verify", "-f", str(tmp_path / "rotation.signers"), "-I", PRINCIPAL,
+                    "-n", KEY_ROTATION_NAMESPACE, "-s", str(tmp_path / "rotation.sig")]
+            if revoked_data is not None:
+                (tmp_path / "revoked").write_bytes(revoked_data)
+                argv += ["-r", str(tmp_path / "revoked")]
+            run = subprocess.run(argv, input=statement, capture_output=True, cwd=tmp_path, env=ssh_env(),
+                                 timeout=SSH_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        raise LockError("rotation statement", "ssh-keygen could not run to completion, or its private folder cannot "
+                                              "be written") from None
+    good = GOOD_KEY_ROTATION.fullmatch(run.stdout.strip())
+    if run.returncode != 0 or not good:
+        raise LockError("rotation statement", "its signature does not verify under norma-key-rotation against the "
+                                              "snapshot's open-ended key")
+    fingerprint = good.group(2).decode("ascii")
+    if fingerprint != key_fingerprint(key):
+        raise LockError("rotation statement", "the signing key is not the snapshot's open-ended key")
+    return fingerprint
+
+
 def _kc_statement_checks(st: dict, kind: str, s: dict, h: dict, snap: dict, today: date) -> list[str]:
     if st["kind"] != kind:
         raise LockError("statement", f"it is a statement of kind {st['kind']}, not {kind}")
@@ -2014,22 +2369,82 @@ def _kc_same_other_lines(s: dict, h: dict) -> str:
     return "checked: the signers file's other lines are unchanged"
 
 
+def _kc_planned_rotation(s: dict, h: dict, today: date, root: Path, new_key: str, release_folder: Path,
+                         notice_data: bytes, notice_sig: bytes, st_data: bytes, sig_data: bytes,
+                         inputs: list[str]) -> list[str]:
+    """A planned rotation (ADR 0014's table; Norma issue #58, scope items 3 and 4): from a stable snapshot whose
+    installed release is signed by its open-ended key, which is the announcing release; its notice passes the
+    signature check under norma-notice and names the next key; the rotation statement, signed by the old key under
+    norma-key-rotation, names the snapshot's key as the old key; the new key's fingerprint is the notice's, the
+    statement's and the independent one, and is not revoked; the head is rotating, the old line's valid-before 60
+    days to one year ahead."""
+    kind = "planned-rotation"
+    if len(s["config"]) != 1:
+        raise LockError(kind, "the snapshot is not stable (one open-ended line)")
+    old = s["config"][0][0]
+    if s["signer"] != old:
+        raise LockError(kind, "the snapshot's installed release is not signed by its open-ended key")
+    if release_folder.name != f"v{s['installed']}":
+        raise LockError(kind, f"the release folder is not v{s['installed']}: the announcing release is the snapshot's "
+                              "installed release")
+    header = parse_notice(notice_data, s["installed"])
+    signed = verify_notice(notice_data, notice_sig, notice_signer_lines(s["text"], today), s["revoked"], root)
+    if signed != old or header["signing-key-fingerprint"] != old:
+        raise LockError(kind, "the announcing release's notice is not signed by the snapshot's open-ended key")
+    if header.get("next-key-fingerprint") != new_key:
+        raise LockError(kind, "the announcing release's notice names no next key, or another key than --new-key")
+    rotation = parse_rotation_statement(st_data)
+    fingerprint = verify_rotation_statement(st_data, sig_data, s["entries"][0], s["revoked"], root)
+    if rotation["old"] != old:
+        raise LockError("rotation statement", "its old-fingerprint is not the snapshot's open-ended key")
+    if rotation["new"] != new_key:
+        raise LockError("rotation statement", "its new-fingerprint is not --new-key, the independently confirmed key")
+    if not 0 <= (today - rotation["date"]).days <= KC_STATEMENT_DAYS:
+        raise LockError("rotation statement", f"its date is in the future or more than {KC_STATEMENT_DAYS} days old")
+    if new_key in s["revoked_set"] or new_key in h["revoked_set"]:
+        raise LockError(kind, "the new key is revoked")
+    if len(h["config"]) != 2 or h["config"][0] != (new_key, "open") or h["config"][1][0] != old:
+        raise LockError(kind, "the head is not rotating from the old key to the new one (the new key's open-ended "
+                              "line, then the old key's expiring line)")
+    new_type, new_blob, _ = h["entries"][0]
+    if (new_type, new_blob) != (rotation["key_type"], rotation["key"]):
+        raise LockError(kind, "the head's new line is not the statement's new-signer-line")
+    days = _kc_days(h["config"][1][1], today)
+    if not KC_EXTEND_DAYS[0] <= days <= KC_EXTEND_DAYS[1]:
+        raise LockError(kind, "the old line's valid-before must be 60 days to one year ahead")
+    inputs += [f"input: announcing release v{s['installed']}, notice signed by {signed}, next key {new_key}",
+               f"input: rotation statement dated {rotation['date']}, signed by {fingerprint}",
+               f"input: new key {new_key}, from the independent source"]
+    return [f"checked: the snapshot is stable, and its installed release v{s['installed']} is signed by {old}",
+            "checked: the announcing release's notice verifies under norma-notice against the snapshot's keys and "
+            "names the next key",
+            f"checked: the rotation statement verifies under {KEY_ROTATION_NAMESPACE} with the old key and names it",
+            "checked: the new key's fingerprint is the notice's, the statement's and the independent one, and is not "
+            "revoked",
+            f"checked: the head rotates to the new key; the old line's valid-before is {h['config'][1][1]}",
+            _kc_same_other_lines(s, h)]
+
+
 def key_change_check(root: Path, expected_url: str, branch: str, head: str, kind: str, *,
                      statement: Path | None = None, statement_sig: Path | None = None,
                      former_commit: str | None = None, revoke: list[str] | None = None, new_key: str | None = None,
                      ci_revoked: str | None = None, record_project_id: str | None = None,
-                     record_url: str | None = None, today: date | None = None) -> dict:
-    """`lock.py key-change-check`: check one key change of kind `kind` from the snapshot to the head commit."""
+                     record_url: str | None = None, release_folder: Path | None = None,
+                     status_record: Path | None = None, today: date | None = None) -> dict:
+    """`lock.py key-change-check`: check one key change of kind `kind` from the snapshot to the head commit. Every kind
+    needs a current status record; a lock.py it lists as retired checks only a revocation (issue #64, security
+    review), since a project bumps to the replacing release with the fixed checker first."""
     today = today or date.today()
-    if kind == "planned-rotation":
-        raise LockError("kind", "a planned rotation waits until the rotation-statement format of #58 is approved; "
-                                "check it by the runbook")
     if kind not in KC_INPUTS:
         raise LockError("kind", f"--kind is one of {', '.join(KEY_CHANGE_KINDS)}")
+    if status_record is None:
+        raise LockError("inputs", "every kind takes --status-record, a current status record from the independent "
+                                  "source")
+    record = read_once(no_link_on_path(status_record, "status record"), MAX_STATUS_BYTES, "status record")
     given = {name for name, value in (("statement", statement), ("statement_sig", statement_sig),
                                       ("former_commit", former_commit), ("revoke", revoke), ("new_key", new_key),
                                       ("ci_revoked", ci_revoked), ("record_project_id", record_project_id),
-                                      ("record_url", record_url)) if value}
+                                      ("record_url", record_url), ("release_folder", release_folder)) if value}
     required, optional = KC_INPUTS[kind]
     flag = lambda name: "--" + name.replace("_", "-")  # noqa: E731
     if required - given or given - required - optional:
@@ -2040,6 +2455,12 @@ def key_change_check(root: Path, expected_url: str, branch: str, head: str, kind
         st_data = read_once(no_link_on_path(statement, "statement"), KC_MAX_STATEMENT_BYTES, "statement")
         sig_data = read_once(no_link_on_path(statement_sig, "statement signature"), MAX_NOTICE_SIG_BYTES,
                              "statement signature")
+    notice_data = notice_sig = None
+    if release_folder is not None:  # a planned rotation's announcing release: read once, as `lock.py notice` reads it
+        folder = no_link_on_path(release_folder, "release folder")
+        notice_data = read_once(no_link_on_path(folder / NOTICE_FILE, "NOTICE.md"), MAX_NOTICE_BYTES, "NOTICE.md")
+        notice_sig = read_once(no_link_on_path(folder / NOTICE_SIG, "NOTICE.md.sig"), MAX_NOTICE_SIG_BYTES,
+                               "NOTICE.md.sig")
     named = sorted(set(revoke or ()))
     if any(not KC_FINGERPRINT.fullmatch(f) for f in named) or (new_key and not KC_FINGERPRINT.fullmatch(new_key)):
         raise LockError("inputs", "--revoke and --new-key are SHA256 key fingerprints")
@@ -2055,7 +2476,15 @@ def key_change_check(root: Path, expected_url: str, branch: str, head: str, kind
         own = Path(__file__).read_bytes()
     except OSError:
         raise LockError("checker", "this checker cannot be read") from None
-    inputs: list[str] = []
+    issued, _, retired = read_status_record(record, hashlib.sha256(own).hexdigest(), today)
+    if retired and kind != "revoke":
+        raise LockError("status record", "this lock.py is retired: a key change other than a revocation waits until "
+                                         "the project has bumped to the release that replaces it, checked with the "
+                                         "current fixed checker")
+    inputs: list[str] = [f"input: status record issued {issued}"]
+    if retired:
+        inputs.append("note: the status record lists this lock.py as retired; it checks this revocation only, and the "
+                      "project bumps to the release that replaces it next")
     checked: list[str] = []
     try:
         private = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -2129,7 +2558,13 @@ def key_change_check(root: Path, expected_url: str, branch: str, head: str, kind
                            f"names, {fingerprint}")
             checked += _kc_statement_checks(st, kind, s, h, snap, today)
 
-        if kind == "complete":
+        if kind == "planned-rotation":
+            checked += _kc_planned_rotation(s, h, today, root, new_key, release_folder, notice_data, notice_sig,
+                                            st_data, sig_data, inputs)
+            walked = _kc_never_trusted(root, env, snap["commit"], new_key)
+            checked.append(f"checked: the new key was in no signers file in the {walked} first-parent commits up to "
+                           "the snapshot")
+        elif kind == "complete":
             if len(s["config"]) != 2:
                 raise LockError(kind, "the snapshot is not rotating (one open-ended and one expiring line)")
             if h["config"] != s["config"][:1]:
@@ -2353,6 +2788,8 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--ci-revoked", dest="ci_revoked", default=None)
     k.add_argument("--record-project-id", dest="record_project_id", default=None)
     k.add_argument("--record-url", dest="record_url", default=None)
+    k.add_argument("--release-folder", dest="release_folder", default=None)  # a planned rotation's announcing release
+    k.add_argument("--status-record", dest="status_record", required=True)  # every kind
     args = parser.parse_args(argv)
     revoked = Path(args.revoked) if getattr(args, "revoked", None) else None
     try:
@@ -2363,7 +2800,9 @@ def main(argv: list[str] | None = None) -> int:
                     statement=Path(args.statement) if args.statement else None,
                     statement_sig=Path(args.statement_sig) if args.statement_sig else None,
                     former_commit=args.former_commit, revoke=args.revoke, new_key=args.new_key,
-                    ci_revoked=args.ci_revoked, record_project_id=args.record_project_id, record_url=args.record_url)
+                    ci_revoked=args.ci_revoked, record_project_id=args.record_project_id, record_url=args.record_url,
+                    release_folder=Path(args.release_folder) if args.release_folder else None,
+                    status_record=Path(args.status_record))
             except OSError:
                 raise LockError("key-change-check", "a file or folder cannot be read or written") from None
             for line in key_change_lines(result):
