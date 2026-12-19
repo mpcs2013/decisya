@@ -7,9 +7,9 @@ Usage:  python .claude/scripts/prereqs.py <skill> [--phase <name>]
         python .claude/scripts/prereqs.py interpreter (each core hook's interpreter runs and is Python 3.12+; git 2.31+)
         python .claude/scripts/prereqs.py github     (what GitHub Pro includes for this repository's visibility)
         python .claude/scripts/prereqs.py github --actual "$VISIBILITY"   (CI: repository.visibility still matches)
-Exit 0 when every prerequisite is present; exit 1 and list each missing one with
-the GitHub issue expected to provide it; exit 2 on a usage error or when .claude/project.json
-cannot be used. Run from the repository root.
+Exit 0 when every prerequisite is present, or when project.json lists no checks for the skill (it says so); exit 1
+and list each missing one with the GitHub issue expected to provide it; exit 2 on a usage error or when
+.claude/project.json cannot be used. Run from the repository root.
 """
 from __future__ import annotations
 
@@ -354,6 +354,12 @@ def main(argv: list[str]) -> int:
         return github_report()
     if argv[:1] == ["interpreter"]:
         return check_interpreter()
+    if len(argv) == 1 and argv[0] not in CHECKS and claudecfg._NAME.fullmatch(argv[0]):
+        # a skill name project.json lists no checks for: say so, rather than a usage error that reads as a wrong
+        # command (issue #68, from a consuming project's report)
+        print(f"{argv[0]}: no checks configured (.claude/project.json lists no prereqs for this skill); nothing to "
+              "check.")
+        return 0
     if not argv or argv[0] not in CHECKS:
         print(f"usage: prereqs.py <{'|'.join(CHECKS)}|hooks|interpreter|github> [--phase <name>]", file=sys.stderr)
         return 2

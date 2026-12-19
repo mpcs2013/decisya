@@ -6,8 +6,10 @@ Usage (from the repository root, by the main session through the `intake` skill;
   python .claude/scripts/intake.py plan <handoff folder> [--replace]
   python .claude/scripts/intake.py ack <handoff folder>
 
-The handoff folder is one version folder of the exchange, `handoffs/<slug>/v<N>/`, outside this repository. It must
-hold exactly handoff.json, PRD.md and MANIFEST.sha256, as plain files. `check` verifies both files against the
+The handoff folder is the version folder the handoff thread names, normally `handoffs/<slug>/v<N>/`, or a flat copy of
+it. It must hold exactly handoff.json, PRD.md and MANIFEST.sha256, as plain files. The
+slug and version come from handoff.json's `product.slug` and `product.version`, checked against the folder when it
+has the `handoffs/<slug>/v<N>/` layout; a handoff without them is read only from a folder with that layout. `check` verifies both files against the
 manifest (sha256sum text form: two lines, handoff.json then PRD.md), accepts contract major version 1 and stops on
 any other, and reads only the fields a project may take; it prints counts, never handoff text. `plan` writes
 docs/intake/<slug>.md, the project's plan rewritten from those fields; it never replaces an existing plan unless
@@ -63,8 +65,16 @@ IMPACTS = {"Constraint", "N/A"}
 # tag characters), surrogate, private use, unassigned, and line or paragraph separators: invisible text never
 # reaches the plan, the terminal or a reason
 BAD_CATEGORIES = {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
+# and, as _claudecfg.invisible_at has them (issue #64, security review), the variation selectors and the letters that
+# show nothing; code points, so no such character is written in this file
+INVISIBLE_POINTS = frozenset((0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180F, 0x3164, 0xFFA0))
+INVISIBLE_RANGES = ((0x180B, 0x180D), (0xFE00, 0xFE0F), (0xE0000, 0xE007F), (0xE0100, 0xE01EF))
+# the slug names files (<slug>.md, <slug>.json): a Windows device name with any extension is no file there
+RESERVED = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 MAX_TEXT = 4000
 MAX_ITEMS = 500
+MAX_SLUG = 100  # the slug names docs/intake/<slug>.md and .json
+MAX_PRODUCT_VERSION = 9999  # as the folder form v<N> allows
 
 
 class IntakeError(Exception):
@@ -171,7 +181,8 @@ def _str(value: object, where: str, pattern: re.Pattern[str] | None = None) -> s
         raise IntakeError(f"{where} is null; an absent field is left out, never set to null")
     if not isinstance(value, str) or not value.strip() or len(value) > MAX_TEXT:
         raise IntakeError(f"{where} must be a non-empty string of at most {MAX_TEXT} characters")
-    if any(ch not in "\t\n" and unicodedata.category(ch) in BAD_CATEGORIES for ch in value):
+    if any(ch not in "\t\n" and (unicodedata.category(ch) in BAD_CATEGORIES or ord(ch) in INVISIBLE_POINTS
+                                 or any(low <= ord(ch) <= high for low, high in INVISIBLE_RANGES)) for ch in value):
         raise IntakeError(f"{where} holds a control, format, surrogate, private-use, unassigned or separator character")
     if pattern is not None and not pattern.fullmatch(value):
         raise IntakeError(f"{where} does not have its form")
@@ -229,6 +240,19 @@ def read_fields(doc: dict) -> dict:
     product = _object(_field(doc, "product", "handoff"), "handoff.product")
     out = {"contract_version": version,
            "project_id": _text(product, "project_id", "handoff.product", pattern=PROJECT_ID)}
+    # the handoff's own name and version (issue #64 item 8): a staged copy outside handoffs/<slug>/v<N>/ is read too
+    slug = _text(product, "slug", "handoff.product", required=False, pattern=SLUG)
+    if slug is not None and len(slug) > MAX_SLUG:
+        raise IntakeError(f"handoff.product.slug is longer than {MAX_SLUG} characters")
+    if slug is not None and RESERVED.fullmatch(slug):
+        raise IntakeError("handoff.product.slug is a Windows device name, which names no file")
+    product_version = _field(product, "version", "handoff.product", required=False)
+    if product_version is not None and (type(product_version) is not int
+                                        or not 1 <= product_version <= MAX_PRODUCT_VERSION):
+        raise IntakeError(f"handoff.product.version must be a whole number from 1 to {MAX_PRODUCT_VERSION}")
+    if (slug is None) != (product_version is None):
+        raise IntakeError("handoff.product.slug and handoff.product.version are given together, or both left out")
+    out.update(slug=slug, product_version=product_version)
 
     actors = []
     for i, item in enumerate(_list(doc, "actors", "handoff", low=1)):
@@ -351,13 +375,30 @@ def load(folder: Path) -> tuple[dict, dict[str, str]]:
     return read_fields(parse(data["handoff.json"])), hashes
 
 
-def slug_of(folder: Path) -> str:
-    """`<slug>` of a `handoffs/<slug>/v<N>/` folder."""
+def layout_of(folder: Path) -> tuple[str, str] | None:
+    """(`<slug>`, `v<N>`) of a `handoffs/<slug>/v<N>/` folder, or None when the folder does not have that layout."""
     version, slug = folder.name, folder.parent.name
-    if not re.fullmatch(r"v[1-9][0-9]{0,3}", version) or not SLUG.fullmatch(slug) \
+    if not re.fullmatch(r"v[1-9][0-9]{0,3}", version) or not SLUG.fullmatch(slug) or RESERVED.fullmatch(slug) \
             or folder.parent.parent.name != "handoffs":
-        raise IntakeError("the handoff folder must be handoffs/<slug>/v<N>/ (slug: lower-case letters, digits, hyphens)")
-    return slug
+        return None
+    return slug, version
+
+
+def identity(folder: Path, fields: dict) -> tuple[str, str]:
+    """(slug, version folder `v<N>`): from handoff.json's product.slug and product.version, checked against the folder
+    when it has the handoffs/<slug>/v<N>/ layout; from the layout alone when handoff.json gives neither. The message
+    names no value, since the slug is handoff text."""
+    layout = layout_of(folder)
+    if fields["slug"] is None:
+        if layout is None:
+            raise IntakeError("the handoff folder must be handoffs/<slug>/v<N>/ (slug: lower-case letters, digits, "
+                              "hyphens), or handoff.json must give product.slug and product.version")
+        return layout
+    given = (fields["slug"], f"v{fields['product_version']}")
+    if layout is not None and layout != given:
+        raise IntakeError("the handoff folder handoffs/<slug>/v<N>/ names another slug or version than "
+                          "handoff.product.slug and handoff.product.version")
+    return given
 
 
 def md(text: str) -> str:
@@ -458,8 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         return record_mapping(args.slug, args.pairs, args.thread)
     folder = Path(args.folder)
     try:
-        slug = slug_of(folder)
         fields, hashes = load(folder)
+        slug, version_folder = identity(folder, fields)
     except IntakeError as exc:
         print(f"intake: {exc}", file=sys.stderr)
         return 1
@@ -469,22 +510,22 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(fields['conditions'])} conditions)")
         return 0
     if args.cmd == "ack":
-        sys.stdout.write(render_ack(fields, slug, folder.name, hashes))
+        sys.stdout.write(render_ack(fields, slug, version_folder, hashes))
         return 0
     for name in (f"{slug}.md", f"{slug}.json"):  # both files or neither: an existing plan stops both
         problem = target_problem(name, args.replace)
         if problem:
             print(f"intake: {problem}", file=sys.stderr)
             return 2
-    data = json.dumps(plan_data(fields, folder.name, hashes), indent=2, ensure_ascii=True) + "\n"
-    return write_files([(f"{slug}.md", render_plan(fields, slug, folder.name, hashes)), (f"{slug}.json", data)])
+    data = json.dumps(plan_data(fields, version_folder, hashes), indent=2, ensure_ascii=True) + "\n"
+    return write_files([(f"{slug}.md", render_plan(fields, slug, version_folder, hashes)), (f"{slug}.json", data)])
 
 
 def record_mapping(slug: str, pairs: list[str], thread: str | None) -> int:
     """`map <slug> EP-nn=<milestone> ... [--thread G-nnn]`: after the owner approves the intake acknowledgement, the
     accepted epic to milestone mapping and the handoff thread, recorded in docs/intake/<slug>.json."""
-    if not SLUG.fullmatch(slug):
-        print("intake: the slug is lower-case letters, digits and hyphens", file=sys.stderr)
+    if not SLUG.fullmatch(slug) or RESERVED.fullmatch(slug):
+        print("intake: the slug is lower-case letters, digits and hyphens, and not a Windows device name", file=sys.stderr)
         return 2
     if not pairs and thread is None:
         print("intake: give at least one EP-nn=<milestone> pair or --thread", file=sys.stderr)

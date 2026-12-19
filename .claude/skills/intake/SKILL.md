@@ -1,7 +1,7 @@
 ---
 name: intake
-description: "Takes one handoff version from the exchange in as data: checks it against its manifest and contract version, writes the project's plan to docs/intake/<slug>.md and drafts the intake acknowledgement for the owner. Invoked by the owner as /intake <handoff folder>, once per handoff version."
-argument-hint: "<path to handoffs/<slug>/v<N>/ in the exchange>"
+description: "Takes one handoff version in as data, from the folder its handoff thread names: checks it against its manifest and contract version, writes the project's plan to docs/intake/<slug>.md and drafts the intake acknowledgement for the owner. Invoked by the owner as /intake <handoff folder>, once per handoff version."
+argument-hint: "<path to the handoff version folder the handoff thread names>"
 disable-model-invocation: true
 ---
 # intake
@@ -17,12 +17,15 @@ the version rule, the field list or the owner's approval in this file. Where the
 main session reports the conflict.
 
 ## Steps
-1. Ask the owner for the handoff version folder in the exchange (`handoffs/<slug>/v<N>/`) and the handoff thread
-   that names it. Use the path exactly as given; never copy the folder into the repository.
+1. Ask the owner for the handoff thread and the handoff version folder it names (normally ending in
+   `handoffs/<slug>/v<N>/`), or the project's own checked copy of it. Use the path exactly as given; never copy the
+   folder into the repository. The slug and version come from `handoff.json` (`product.slug`, `product.version`), checked against
+   the folder when it has the `handoffs/<slug>/v<N>/` layout.
 2. Check it: `python .claude/scripts/intake.py check <folder>`. It checks that the folder holds exactly
    `handoff.json`, `PRD.md` and `MANIFEST.sha256`, that both files match the manifest, that the contract is major
-   version 1, and the field rules (no `null`, real `YYYY-MM-DD` dates, ids and references). It prints counts only. On
-   exit 1, report the reason to the owner and stop; never edit the handoff.
+   version 1, and the field rules (no `null`, real `YYYY-MM-DD` dates, ids and references, every text field at most
+   4,000 characters). It prints counts only. On exit 1, report the reason to the owner and stop; never edit the
+   handoff. A field over a limit is the handoff's to fix, in a new version from delivery tracking.
 3. Compare the two SHA-256 values `ack` will print with the ones the handoff thread lists. A difference stops the
    intake: report it to the owner.
 4. Write the plan: `python .claude/scripts/intake.py plan <folder>`. It writes `docs/intake/<slug>.md` from the

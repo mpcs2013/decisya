@@ -216,8 +216,14 @@ def _expand_braces(word: str) -> list[str]:
 def blocked_reason(project: dict) -> str:
     names = ["a .env file", "user-secrets", *(f"{f}/" for f in project["secret_guard"]["blocked_folders"])]
     listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    # issue #64 item 10: a check that only names a blocked name in a pattern (to prove nothing local is staged) is
+    # refused too, by design; the message says so, so the next try is a check that does not name it. The exempt
+    # positions are documented in the consumer guide, not listed here, so a deny never reads as a list of ways around
+    # it (issue #64, security review).
     return (f"Blocked: this command touches {listed} (CLAUDE.md security principles). "
-            "Ask the owner for the value's name, never its content.")
+            "Ask the owner for the value's name, never its content. A blocked name counts anywhere in a command, "
+            "a search pattern included, even when nothing under it is read. A check that nothing local is staged "
+            "lists the staged files instead.")
 
 
 def _project_patterns() -> list[tuple[str, re.Pattern[str]]]:

@@ -275,6 +275,11 @@ def check_gate(n: int, gate: str, row: dict[str, str] | None) -> tuple[bool, str
         return False, "no row in manifest"
     status, artifact, note = row["status"], row["artifact"], row["note"]
     if status == "skipped":
+        if gate == "G7":  # a skip would pass a key change without its evidence (issue #64, security review)
+            changed, failure, _ = is_key_change()
+            if failure or changed:
+                return False, ("G7 cannot be skipped on a branch that makes a key change, or where one cannot be ruled "
+                               f"out{f' ({failure})' if failure else ''}")
         if REASON_FIELD.search(note) and approved_by_a_listed_approver(note):
             return True, f"skipped ({note})"
         return False, (
@@ -284,7 +289,7 @@ def check_gate(n: int, gate: str, row: dict[str, str] | None) -> tuple[bool, str
     if gate in ORCHESTRATOR_GATES:
         if status == "passed" and note:
             if gate == "G7":
-                problem = g7_docs_problem(n)
+                problem = g7_docs_problem(n) or g7_key_change_problem(n)
                 if problem:
                     return False, problem
             return True, note
@@ -394,6 +399,11 @@ def findings_problem(text: str) -> str | None:
 # are unaffected.
 DOCS_LINE_FROM = PROJECT["gates"]["docs_line_from"]
 G7_HEADING = "## G7 PR body draft"
+# a manifest's own sections are its gate sections (`## G4 evidence`, `## G7 PR body draft`); the PR body draft keeps any
+# other `## ` heading, such as a project template's `## Summary`, and ends only at the next gate section (issue #64
+# item 6)
+MANIFEST_SECTION = re.compile(r"^## G\d+(?:\s|$)")
+DOCS_PLACEHOLDER = "<files touched, or none: reason>"
 DOCS_LINE = re.compile(r"^(?:\*\*)?Docs:(?:\*\*)?\s+(.+?)\s*$")
 DOCS_PATH = re.compile(r"[A-Za-z0-9._/@+-]+")
 
@@ -445,16 +455,21 @@ def docs_line_problem(text: str) -> str | None:
         if "<!--" in line:  # a comment opening anywhere on the line, indented or mid-line
             in_comment = _opens_comment(line)
             continue
-        if line.startswith("## "):
+        if MANIFEST_SECTION.match(line):
             break
         m = DOCS_LINE.match(line)
         if m:
             found.append(m.group(1))
     if not found:
         return "G7: PR body draft has no 'Docs:' line (files touched, or 'none: <reason>')"
-    if len(found) > 1:
+    # a draft written above the template's unchanged line keeps its own; the template line is ignored (issue #64 item 7)
+    written = [value for value in found if value != DOCS_PLACEHOLDER]
+    if not written:
+        return (f"G7: the 'Docs:' line is still the template placeholder 'Docs: {DOCS_PLACEHOLDER}'; replace it with "
+                "the docs this change updated, or 'none: <reason>'")
+    if len(written) > 1:
         return "G7: PR body draft has more than one 'Docs:' line"
-    value = found[0]
+    value = written[0]
     if value.startswith("<"):
         return "G7: the 'Docs:' line is still the template placeholder"
     if value.startswith("none:"):
@@ -466,6 +481,34 @@ def docs_line_problem(text: str) -> str | None:
     return None
 
 
+def g7_shown_lines(text: str) -> tuple[list[str], str | None]:
+    """The lines of the one G7 PR body draft section that the rendered PR body shows, as docs_line_problem finds the
+    section: its heading outside any fence, the section ending at the next `## G<n>` heading outside a fence. Lines in
+    an HTML comment are left out; fenced lines stay, since the Key-change evidence record is pasted in a fence (issue
+    #64, security review). Returns (lines, problem)."""
+    lines, fence, headings = text.splitlines(), None, []
+    for i, line in enumerate(lines):
+        fence, is_fence = _fence_step(line, fence)
+        if not is_fence and fence is None and line.rstrip() == G7_HEADING:
+            headings.append(i)
+    if len(headings) != 1:
+        return [], f"G7: {'duplicate' if headings else 'no'} '{G7_HEADING}' section"
+    shown, fence, in_comment = [], None, False
+    for line in lines[headings[0] + 1:]:
+        if in_comment:
+            in_comment = _comment_after_close(line)
+            continue
+        fence, is_fence = _fence_step(line, fence)
+        if fence is None and not is_fence:
+            if "<!--" in line:  # the whole line is left out: a record line may not share it with a comment
+                in_comment = _opens_comment(line)
+                continue
+            if MANIFEST_SECTION.match(line):
+                break
+        shown.append(line)
+    return shown, None
+
+
 def g7_docs_problem(n: int) -> str | None:
     required, failure = docs_required(n)
     if failure:
@@ -473,6 +516,127 @@ def g7_docs_problem(n: int) -> str | None:
     if not required:
         return None
     return docs_line_problem(manifest_path(n).read_text(encoding="utf-8-sig"))
+
+
+# issue #64 item 24: a key change's pull request body carries a current Key-change evidence record (ADR 0014,
+# "Key changes"): the output of `lock.py key-change-check`, whose head is the final head or one whose trust files are
+# the final head's. gates.py checks the record's form and that it is current, not the transition itself.
+KEY_CHANGE_LOCK_KEYS = ("signers_file", "revoked_file", "notice_signers_file", "repository_url", "key_change_serial")
+KC_OK_LINE = re.compile(r"^\s*key-change-check: ok \([a-z0-9.-]{1,40}\)\s*$")
+KC_SNAPSHOT_LINE = re.compile(r"^\s*snapshot: ([0-9a-f]{40}|[0-9a-f]{64}) \S")
+KC_HEAD_LINE = re.compile(r"^\s*head: ([0-9a-f]{40}|[0-9a-f]{64})\s*$")
+PROJECT_REL_PATH = ".claude/project.json"
+CORE_LOCK_PATH = ".claude/core.lock.json"
+
+
+def _project_at(rev: str | None) -> dict | None | str:
+    """`.claude/project.json` at a revision (None: the working tree), parsed: a dict, None when absent, or the string
+    "unreadable"."""
+    if rev is None:
+        path = ROOT / PROJECT_REL_PATH
+        if not path.is_file():
+            return None
+        raw = path.read_bytes()
+    else:
+        try:
+            run = subprocess.run([GIT(), "show", f"{rev}:{PROJECT_REL_PATH}"], cwd=ROOT, capture_output=True,
+                                 check=False, stdin=subprocess.DEVNULL, env=git_env(), timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return "unreadable"
+        if run.returncode != 0:
+            return None if git_rc("cat-file", "-e", f"{rev}:{PROJECT_REL_PATH}") != 0 else "unreadable"
+        raw = run.stdout
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return "unreadable"
+    return data if isinstance(data, dict) else "unreadable"
+
+
+def trust_paths(project: dict | None) -> set[str]:
+    """The signers, revoked-keys and notice-signers files a project.json names; none without a lock section."""
+    lock = project.get("lock") if isinstance(project, dict) else None
+    if not isinstance(lock, dict) or not isinstance(lock.get("signers_file"), str):
+        return set()
+    paths = {lock["signers_file"], claudecfg.notice_signers_path(lock)}
+    if isinstance(lock.get("revoked_file"), str):
+        paths.add(lock["revoked_file"])
+    return {p for p in paths if isinstance(p, str)}
+
+
+def _key_facts(project: dict | None) -> tuple:
+    lock = project.get("lock") if isinstance(project, dict) else None
+    usage = project.get("usage") if isinstance(project, dict) else None
+    return (tuple(json.dumps(lock.get(k), sort_keys=True) if isinstance(lock, dict) else None
+                  for k in KEY_CHANGE_LOCK_KEYS),
+            usage.get("project_id") if isinstance(usage, dict) else None)
+
+
+def is_key_change() -> tuple[bool | None, str | None, set[str]]:
+    """(whether this branch makes a key change, why it cannot be told, the trust files at the head). A key change
+    changes the signers, revoked-keys or notice-signers file (at either side's path), a lock key that selects or binds
+    them, or usage.project_id, against the merge base with origin/main. Fails closed when that cannot be told."""
+    if git_rc("rev-parse", "--verify", "--quiet", "origin/main^{commit}") != 0:
+        return None, "origin/main is not available, so a key change cannot be ruled out; run `git fetch origin`", set()
+    if not fetched_origin():
+        return None, ("origin could not be fetched, so origin/main may be older than the default branch and a key "
+                      "change cannot be ruled out; fetch, then run the gates again"), set()
+    files = changed_files()  # first: it fetches, and the merge base below must come from the same origin/main
+    if files is None:
+        return None, "the changed files cannot be listed, so a key change cannot be ruled out", set()
+    base = git("merge-base", "origin/main", "HEAD")
+    old, new = _project_at(base) if base else "unreadable", _project_at(None)
+    if old == "unreadable" or new == "unreadable":
+        return None, ".claude/project.json cannot be read on both sides, so a key change cannot be ruled out", set()
+    paths = trust_paths(old) | trust_paths(new)
+    changed = _key_facts(old) != _key_facts(new) or bool(paths & set(files))
+    return changed, None, trust_paths(new)
+
+
+def g7_key_change_problem(n: int) -> str | None:
+    """A key change's G7 PR body draft must hold one Key-change evidence record that is current (item 24)."""
+    changed, failure, paths = is_key_change()
+    if failure:
+        return f"G7: {failure}"
+    if not changed:
+        return None
+    section, problem = g7_shown_lines(manifest_path(n).read_text(encoding="utf-8-sig"))
+    if problem:
+        return problem
+    oks = [line for line in section if KC_OK_LINE.match(line)]
+    snapshots = [m.group(1) for line in section if (m := KC_SNAPSHOT_LINE.match(line))]
+    heads = [m.group(1) for line in section if (m := KC_HEAD_LINE.match(line))]
+    if not (oks and snapshots and heads):
+        return ("G7: this branch makes a key change, and the PR body draft has no Key-change evidence record: paste "
+                "the full output of lock.py key-change-check (its 'key-change-check: ok', 'snapshot:' and 'head:' "
+                "lines) into the draft")
+    if len(oks) > 1 or len(snapshots) > 1 or len(heads) > 1:
+        return "G7: the PR body draft has more than one Key-change evidence record; keep only the latest run"
+    # the snapshot must still be the default branch's tip (ADR 0014, T-24); a fetch that fails would leave an older
+    # origin/main to compare with, so it fails closed (fetched_origin)
+    if not fetched_origin():
+        return ("G7: origin could not be fetched, so the Key-change evidence's snapshot cannot be compared with the "
+                "default branch's tip; fetch, then run the gates again")
+    if snapshots[0] != git("rev-parse", "origin/main"):
+        return ("G7: the Key-change evidence's snapshot is not the default branch's tip (origin/main); the branch "
+                "moved since the check: run key-change-check again")
+    trust = sorted(paths | {PROJECT_REL_PATH, CORE_LOCK_PATH})
+    if heads[0] != git("rev-parse", "HEAD"):
+        if git_rc("merge-base", "--is-ancestor", heads[0], "HEAD") != 0:
+            return "G7: the Key-change evidence names a head that is not on this branch; run key-change-check again"
+        rc = git_rc("diff", "--quiet", heads[0], "HEAD", "--", *trust)
+        if rc == 1:
+            return ("G7: a trust file changed after the head the Key-change evidence names; run key-change-check "
+                    "again on the final head")
+        if rc != 0:
+            return "G7: git could not compare the trust files with the head the Key-change evidence names"
+    pending = git_paths("ls-files", "-z", "--others", "--exclude-standard", "--", *trust)
+    rc = git_rc("diff", "--quiet", "HEAD", "--", *trust)
+    if pending or rc == 1:
+        return "G7: a trust file has uncommitted changes; commit them and run key-change-check on the final head"
+    if pending is None or rc != 0:
+        return "G7: git could not tell whether a trust file has uncommitted changes"
+    return None
 
 
 KNOWN_VERDICTS = {"PASS", "PASS-WITH-NOTES", "N/A", "BLOCK"}
@@ -560,14 +724,20 @@ def check(n: int, next_only: bool) -> int:
         print("done")
         return 0
     branch = current_branch()
-    if not branch.startswith(f"issue/{n}-"):
+    if not branch:
+        # git failed or ran past its time limit: an unknown branch never skips the review-required check
+        # (issue #64, specialist review)
+        print("FAIL  the current branch cannot be read (git failed or ran past its time limit)")
+        failures += 1
+    elif not branch.startswith(f"issue/{n}-"):
         #: in CI a mismatch fails; it would skip the review-required check.
         print(f"{'FAIL' if in_ci() else 'WARN'}  branch '{safe(branch)}' is not issue/{n}-<slug>")
         failures += in_ci()
     else:
         files = changed_files()
         if files is None:
-            problem = "cannot list the changed files (git diff origin/main...HEAD failed)"
+            problem = ("cannot list the changed files (git diff origin/main...HEAD failed, or, outside CI, origin "
+                       "could not be fetched)")
         else:
             problem = review_required_problem(files, rows) or new_package_problem(n, files, rows)
         if problem:
@@ -750,8 +920,8 @@ def added_packages(files: list[str]) -> list[str] | None:
     for path in paths:
         try:
             old = subprocess.run([GIT(), "cat-file", "blob", f"{base}:{path}"], cwd=ROOT, capture_output=True,
-                                 check=False)
-        except OSError:
+                                 check=False, stdin=subprocess.DEVNULL, env=git_env(), timeout=GIT_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired):
             return None
         if old.returncode == 0:
             before |= declared_packages(path, old.stdout) or set()  # unreadable at the base: every name counts
@@ -801,15 +971,32 @@ def safe(text: str) -> str:
     return "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in text)
 
 
+GIT_TIMEOUT = 120  # seconds for one git run; a run past it counts as failed (issue #64, specialist review)
+
+
+def git_env() -> dict[str, str]:
+    """The environment for every git run of the gates: git never prompts on the terminal and Git Credential Manager
+    never opens its sign-in window, so a remote that asks for credentials fails the run at once instead of holding it
+    until GIT_TIMEOUT; with stdin closed as well (issue #68 item 4 and its security review). SSH is left to the
+    user's own configuration: a key the fetch needs is loaded in the SSH agent (docs/consumer-guide.md)."""
+    return dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+
+
 def git(*args: str) -> str:
-    return subprocess.run([GIT(), *args], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+    """git's output, stripped; empty when git runs past GIT_TIMEOUT."""
+    try:
+        return subprocess.run([GIT(), *args], cwd=ROOT, capture_output=True, text=True, check=False,
+                              stdin=subprocess.DEVNULL, env=git_env(), timeout=GIT_TIMEOUT).stdout.strip()
+    except subprocess.TimeoutExpired:
+        return ""
 
 
 def git_rc(*args: str) -> int:
-    """The exit code, which git() drops. 128 when git itself cannot run."""
+    """The exit code, which git() drops. 128 when git itself cannot run or runs past GIT_TIMEOUT."""
     try:
-        return subprocess.run([GIT(), *args], cwd=ROOT, capture_output=True, text=True, check=False).returncode
-    except OSError:
+        return subprocess.run([GIT(), *args], cwd=ROOT, capture_output=True, text=True, check=False,
+                              stdin=subprocess.DEVNULL, env=git_env(), timeout=GIT_TIMEOUT).returncode
+    except (OSError, subprocess.TimeoutExpired):
         return 128
 
 
@@ -817,10 +1004,21 @@ def in_ci() -> bool:
     return os.environ.get("GITHUB_ACTIONS") == "true"
 
 
+def fetched_origin() -> bool:
+    """Whether origin/main may be taken as the default branch's tip: a fetch of origin succeeded, or the gates run in
+    CI, whose checkout fetched the remote just before (a CI checkout may keep no credentials for a second fetch).
+    Outside CI a failed fetch leaves an origin/main of unknown age, which could hide a key change (issue #64,
+    specialist review)."""
+    return git_rc("fetch", "--quiet", "origin") == 0 or in_ci()
+
+
 def changed_files() -> list[str] | None:
     """None when the diff cannot be computed (a shallow clone or a missing
-    origin/main must not pass the review-required check vacuously)."""
-    git("fetch", "--quiet", "origin")
+    origin/main must not pass the review-required check vacuously), and, outside CI, when origin
+    cannot be fetched (fetched_origin): an older origin/main could leave a review-required path out of
+    the diff (issue #64, specialist review)."""
+    if not fetched_origin():
+        return None
     if git_rc("diff", "--quiet", "origin/main...HEAD") not in (0, 1):
         return None
     # committed, uncommitted and untracked files by name, as prepush.py lists them.
@@ -844,8 +1042,9 @@ def git_paths(*args: str) -> list[str] | None:
     git fails or cannot run."""
     try:
         run = subprocess.run([GIT(), *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", check=False)
-    except OSError:
+                             errors="replace", check=False, stdin=subprocess.DEVNULL, env=git_env(),
+                             timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
         return None
     if run.returncode != 0:
         return None
@@ -927,7 +1126,7 @@ def init(n: int, title: str, cls: str, kind: str = "", phase: str = "", epic: st
             lines.append(f"| {gate} | {owner} | required | | |")
         else:
             lines.append(f"| {gate} | {owner} | skipped | | reason: class {cls}; approved: PENDING |")
-    lines += ["", "## G4 evidence", "", G7_HEADING, "", "Docs: <files touched, or none: reason>", ""]
+    lines += ["", "## G4 evidence", "", G7_HEADING, "", f"Docs: {DOCS_PLACEHOLDER}", ""]
     PIPELINE.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"created {path.relative_to(ROOT)}")
