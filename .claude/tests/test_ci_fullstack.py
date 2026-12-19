@@ -414,7 +414,7 @@ class PersistedParameterTests(unittest.TestCase):
         if data is not None or raw is not None:
             self.store.mkdir(parents=True)
             text = raw if raw is not None else json.dumps(data)
-            (self.store / "secrets.json").write_text("﻿" + text, encoding="utf-8")  # .NET writes a BOM
+            (self.store / "secrets.json").write_text("\ufeff" + text, encoding="utf-8")  # .NET writes a BOM
         out = io.StringIO()
         with mock.patch.object(self.h.Path, "home", return_value=self.home), contextlib.redirect_stdout(out):
             self.h.report_persisted_parameters()
