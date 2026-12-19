@@ -3,7 +3,14 @@
 #nullable disable
 
 namespace Decisya.Modules.Ledger.Infrastructure.Migrations;
-/// <inheritdoc />
+
+/// <summary>
+/// Issue #394. Adds <c>ledger.transactions.kind</c> (<c>ordinary</c> or <c>balance_adjustment</c>), makes
+/// <c>payee_id</c> nullable, and adds the checks <c>ck_transactions_kind</c> and <c>ck_transactions_kind_fields</c>.
+/// Rollback note: <see cref="Down"/> drops kind and both checks and makes payee_id required again. It fails once any
+/// balance adjustment exists, because its payee_id is null. Dump schema ledger first (pg_dump -n ledger). Roll forward.
+/// Never delete or rewrite transactions to make a rollback pass. The migrator never runs <c>Down</c>.
+/// </summary>
 public partial class AddTransactionKind : Migration
 {
     /// <inheritdoc />

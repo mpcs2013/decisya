@@ -3,7 +3,16 @@ using Microsoft.EntityFrameworkCore.Migrations;
 #nullable disable
 
 namespace Decisya.Modules.Audit.Infrastructure.Migrations;
-/// <inheritdoc />
+
+/// <summary>
+/// Issue #394. Replaces <c>ck_audit_records_action</c> with the fourteen action codes (adds
+/// <c>ledger.transaction.balance_adjustment_create</c>) and <c>ck_audit_records_subject</c> with the eleven ledger
+/// actions that carry a subject id. Each check is dropped and re-added in the migration's one transaction. Existing rows
+/// satisfy both new checks.
+/// Rollback note: <see cref="Down"/> restores the 13-code and 10-code checks and is not supported once any record of
+/// the new action exists. Roll forward. Never delete or update audit records to make a rollback pass (ADR-0013). The
+/// migrator never runs <c>Down</c>.
+/// </summary>
 public partial class AddLedgerBalanceAdjustmentAction : Migration
 {
     /// <inheritdoc />
