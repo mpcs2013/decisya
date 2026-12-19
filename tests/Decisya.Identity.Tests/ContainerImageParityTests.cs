@@ -105,17 +105,18 @@ public class ContainerImageParityTests
     }
 
     /// <summary>
-    /// #384, G3 M-1: the collector is pinned to 0.166.0 (configgrpc and confighttp v1.72.0, go1.27.4),
-    /// which fixes GHSA-vf52-ppm4-c35w, so it needs and carries no exception. The sandbox list and the
-    /// committed Compose file carry the same pin. Earlier pin (#142): 0.163.1.
+    /// #428, G3 M-1: the collector is pinned to 0.167.0 (Go stdlib go1.27.5, golang.org/x/net v0.64.0,
+    /// configgrpc and confighttp v1.73.0), which fixes GO-2026-7037, -7038, -7051 and -7052 and keeps the
+    /// GHSA-vf52-ppm4-c35w fix (#384), so it needs and carries no exception. The sandbox list and the
+    /// committed Compose file carry the same pin. Earlier pin (#384): 0.166.0.
     /// </summary>
     [Fact]
-    public void The_collector_is_pinned_to_0_166_0_with_its_digest_in_ContainerImages_the_sandbox_list_and_Compose()
+    public void The_collector_is_pinned_to_0_167_0_with_its_digest_in_ContainerImages_the_sandbox_list_and_Compose()
     {
-        const string digest = "5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334";
-        const string reference = "docker.io/otel/opentelemetry-collector:0.166.0@sha256:" + digest;
+        const string digest = "5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83";
+        const string reference = "docker.io/otel/opentelemetry-collector:0.167.0@sha256:" + digest;
 
-        ContainerImages.OtelCollectorTag.Should().Be("0.166.0");
+        ContainerImages.OtelCollectorTag.Should().Be("0.167.0");
         ContainerImages.OtelCollectorSha256.Should().Be(digest);
         ParseAliasToReference()["otelcollector"].Should().Be(reference);
 
@@ -225,11 +226,13 @@ public class ContainerImageParityTests
     }
 
     [Fact]
-    public void The_Postgres_constants_are_unchanged_from_the_existing_sandbox_line()
+    public void The_Postgres_constants_use_the_library_image_and_an_18_alpine_or_18_alpine3_n_tag()
     {
         ContainerImages.PostgresRegistry.Should().Be("docker.io");
         ContainerImages.PostgresImage.Should().Be("library/postgres");
-        ContainerImages.PostgresTag.Should().Be("18-alpine");
+        ContainerImages.PostgresTag.Should().MatchRegex(
+            @"^18-alpine(3\.\d+)?$",
+            "the ADR-0007 amendment of 2026-12-12 allows the tags 18-alpine and 18-alpine3.<n>");
     }
 
     /// <summary>
