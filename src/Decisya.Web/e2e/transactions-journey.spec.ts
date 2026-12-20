@@ -235,6 +235,11 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
     expect(response.status(), 'the account is created').toBe(201);
     accountCreates += 1;
     createdAccountNames.push(name);
+    // The 201 is not the end of the create: the form resets after it (CreateAccountForm.tsx:146) and
+    // the list reloads. Wait for both, or a second fill can land before the reset and be wiped.
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Currency', { exact: true })).toHaveValue('');
+    await expect(page.locator('.account h3').filter({ hasText: name }).first()).toBeVisible();
     return ((await response.json()) as { id: string }).id;
   }
 

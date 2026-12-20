@@ -767,8 +767,8 @@ class FileContentTests(unittest.TestCase):
                 self.assertLessEqual(span, 30, "ADR-0015 item 3 allows at most 30 days")
                 self.assertNotIn("dev-only", entry["justification"], "the justification must describe the deployed context")
             if entry["image"] == "caddy":
-                self.assertEqual(entry["issue"], "#265", "every caddy entry belongs to #265")
-                self.assertLessEqual(entry["expires"], "2026-12-09")
+                self.assertEqual(entry["issue"], "#408", "every caddy entry belongs to #408 (G3 M-2, route R-1)")
+                self.assertLessEqual(entry["expires"], "2027-01-18")
             if entry["image"] == "keycloak":
                 self.assertEqual(entry["issue"], "#349", "every keycloak entry belongs to #349 (G3 M-2, route R)")
                 self.assertLessEqual(entry["expires"], "2026-12-23")
