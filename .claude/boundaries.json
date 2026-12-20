@@ -109,7 +109,8 @@
     ],
     "test-engineer": [
       "tests/**",
-      "docs/requirements/**"
+      "docs/requirements/**",
+      "docs/traceability/**"
     ],
     "devops": [
       ".github/**",
