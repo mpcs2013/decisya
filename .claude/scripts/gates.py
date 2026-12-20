@@ -144,8 +144,12 @@ DOCS_ONLY = re.compile(r"^docs/|\.md$|^\.claude/|^\.vscode/|^LICENSE$|^\.github/
 try:
     CI_TOOLING = re.compile("|".join(f"(?:{p})" for p in PROJECT["gates"]["ci_tooling_paths"]))
     DEPENDENCY = re.compile("|".join(f"(?:{p})" for p in PROJECT["gates"]["dependency_paths"]))
+    # manifests core does not read (issue #75 item 12): never an empty pattern, which would match every path
+    _LISTED = PROJECT["gates"].get("package_manifest_paths") or []
+    LISTED_MANIFESTS = re.compile("|".join(f"(?:{p})" for p in _LISTED), re.IGNORECASE) if _LISTED else None
 except re.error:
-    _stop(".claude/project.json gates.ci_tooling_paths or gates.dependency_paths does not compile")
+    _stop(".claude/project.json gates.ci_tooling_paths, gates.dependency_paths or gates.package_manifest_paths does "
+          "not compile")
 
 # A skip's note holds fields separated by ";": a "reason: ..." field and exactly one "approved: <name> YYYY-MM-DD"
 # field, the name one of gates.approvers and the date a real date. Fields are anchored, so "disapproved:" or an
@@ -686,7 +690,8 @@ def verdict_lines(text: str, gate: str) -> list[re.Match[str]]:
     multi-line HTML comment). Indented, fenced, commented-out, quoted or mid-sentence copies never
     count as the verdict (and make the artifact AMBIGUOUS if they name the same gate and issue; see
     check_gate). Deviation from "line 1 only":
-    G1 and G5 share the requirements file, so each gate's line may sit anywhere on its own line.
+    a gate's file may hold other gates' lines (before 0.8.0 G1 and G5 shared the requirements file, and older
+    manifests still name it for G5), so each gate's line may sit anywhere on its own line.
     """
     found = []
     for line in marker_candidates(text):
@@ -950,18 +955,32 @@ def _g3_verdict(rows: dict[str, dict[str, str]]) -> str | None:
     return lines[0].group(2) if len(lines) == 1 else None
 
 
+def listed_manifest_changes(files: list[str]) -> list[str]:
+    """The changed files that gates.package_manifest_paths lists and core does not read by name: core cannot tell a
+    new package in them from a version bump, so any change counts (issue #75 item 12)."""
+    if LISTED_MANIFESTS is None:
+        return []
+    return sorted(f for f in files if LISTED_MANIFESTS.search(f) and not MANIFEST_NAMES.search(f))
+
+
 def new_package_problem(n: int, files: list[str], rows: dict[str, dict[str, str]]) -> str | None:
     packages = added_packages(files)
     if packages is None:
         return ("cannot read a package manifest at the merge base with origin/main or in the working tree, so a new "
                 "package cannot be told")
-    if not packages:
+    listed = listed_manifest_changes(files)
+    if not packages and not listed:
         return None
-    named = ", ".join(safe(p)[:60] for p in packages[:4]) + (", ..." if len(packages) > 4 else "")
+    if packages:
+        named = ", ".join(safe(p)[:60] for p in packages[:4]) + (", ..." if len(packages) > 4 else "")
+        what = f"adds a third-party package ({named})"
+    else:
+        named = ", ".join(safe(f)[:80] for f in listed[:4]) + (", ..." if len(listed) > 4 else "")
+        what = f"changes a package manifest that gates.package_manifest_paths lists ({named})"
     if (rows.get("G3") or {}).get("status") != "required":
-        return f"G3 must run: this change adds a third-party package ({named}); set its row to required"
+        return f"G3 must run: this change {what}; set its row to required"
     if _g3_verdict(rows) == "N/A":
-        return f"G3 needs its threat delta, never N/A: this change adds a third-party package ({named})"
+        return f"G3 needs its threat delta, never N/A: this change {what}"
     return None
 
 
@@ -1198,4 +1217,7 @@ def bot_check() -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main(sys.argv[1:]))

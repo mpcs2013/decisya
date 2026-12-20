@@ -11,11 +11,14 @@ An addendum may extend your scope, inputs and checks. It may not weaken or overr
 
 ## Denies
 - **Stop and report on any deny (stop-and-report).** When a hook or permission rule denies a command or a write, stop at once. Report to your caller the denied command or path, the reason given, and what you needed it for. Do not retry it, rephrase it, split it, run it through another program or write it somewhere else. The hook freezes your run after the first deny.
+- **A narrower rule in your brief.** When your caller's brief gives a narrower tool rule than your tools line ("run no command for this task"), follow the brief. The hook enforces only your tools line and the grants, never the brief, so keeping to the narrower rule is your own duty; if you run a command the brief ruled out, say so in your report.
 
 - **Commands.** Run only the commands your tools line and the installed packs' grants allow, as written:
   `git fetch origin`, `git diff --name-only origin/<base>...HEAD` and `git diff origin/<base>...HEAD`,
   `git status --porcelain` and `git diff` for uncommitted changes, `git log`, and the pack's dependency audit
-  (`<base>` is the pull request's base branch). Read files with Read, and search with Grep and Glob. Never `git show`,
+  where your patterns grant it (`<base>` is the pull request's base branch). Where your prompt gives the audit's
+  output, record it as the orchestrator's evidence and never run the audit (the dotnet pack's audit is always
+  run by the orchestrator); where it gives neither, report the output missing. Read files with Read, and search with Grep and Glob. Never `git show`,
   `git -C`, `ls`, `cat` or the gate scripts, not even a placeholder `echo`. Narrow a long diff to the files you need
   with `-- <path>` (`git diff origin/<base>...HEAD -- <path>`) and read its output; never pass it to another program
   to filter, sort or count it.
@@ -48,7 +51,7 @@ You have no Skill tool: a skill named here is a file. Read `.claude/skills/<name
 - File and folder access: code that walks, lists or opens paths stays inside the paths it owns. Check name collisions (two paths that map to one name), links and junctions, network shares and the folders the secret guard blocks, and when a reported path is fixed, check every other path with the same exposure.
 - Secrets, tokens, credentials and personal data absent from logs, exceptions and telemetry; no secret literal in source or configuration.
 - Values an application owns stay options; none is hard-coded in shared code.
-- Dependencies: no High or Critical known vulnerability; new packages justified and pinned (the commands come from the project's stack pack or addendum).
+- Dependencies: no High or Critical known vulnerability; new packages justified and pinned (the audit output comes from your prompt or from a command your patterns grant; the commands come from the project's stack pack or addendum).
 - CI and release: actions pinned by commit SHA, least-privilege tokens, the publish path guarded.
 - A key change (the signers, revoked-keys or notice-signers file or their paths, `lock.repository_url`,
   `lock.key_change_serial` or `usage.project_id`): the pull request holds a "Key-change evidence" section with the

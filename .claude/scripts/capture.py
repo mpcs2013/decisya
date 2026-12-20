@@ -489,15 +489,16 @@ _NO_CWD = object()
 def top_level_cwd(raw: bytes) -> object:
     """The top-level `cwd` of one record line, or _NO_CWD when the line has none or is not a whole JSON object. The
     line is checked against JSON's grammar piece by piece, but only the top-level key names and the `cwd` value are
-    decoded: every other value, the message first, is stepped over, never built (issue #68 item 2). A repeated key
-    counts its last value, as json.loads does; a `cwd` that is not a string gives None. One difference from
-    json.loads, on purpose: bytes that are not UTF-8 inside another value are not decoded, so they do not hide the
-    `cwd`; in a top-level key or the `cwd` itself they make the line no record."""
+    decoded: every other value, the message first, is stepped over, never built (issue #68 item 2). A `cwd` that is
+    not a string gives None, and so does a top-level `cwd` key given twice, however spelt: a record that names two
+    paths is no record of this repository's (issue #75 item 10). Two differences from json.loads, on purpose: that
+    one, where json.loads keeps the last value; and bytes that are not UTF-8 inside another value are not decoded, so
+    they do not hide the `cwd`; in a top-level key or the `cwd` itself they make the line no record."""
     raw = raw.removeprefix(codecs.BOM_UTF8)
     pos = _WS.match(raw).end()
     if raw[pos:pos + 1] != b"{":
         return _NO_CWD
-    found, stack, expect, cwd_next = _NO_CWD, [], "value", False
+    found, stack, expect, cwd_next, cwd_keys = _NO_CWD, [], "value", False, 0
     while True:
         pos = _WS.match(raw, pos).end()
         char = raw[pos:pos + 1]
@@ -536,6 +537,7 @@ def top_level_cwd(raw: bytes) -> object:
                 # only a top-level key is decoded; the keys inside the message are stepped over
                 try:
                     cwd_next = len(stack) == 1 and json.loads(match.group()) == "cwd"
+                    cwd_keys += cwd_next
                 except ValueError:  # not UTF-8: not a record
                     return _NO_CWD
                 pos, expect = match.end(), ":"
@@ -554,7 +556,9 @@ def top_level_cwd(raw: bytes) -> object:
             return _NO_CWD
         if not stack and expect == "after":
             break
-    return found if _WS.match(raw, pos).end() == len(raw) else _NO_CWD  # nothing may follow the record
+    if _WS.match(raw, pos).end() != len(raw):
+        return _NO_CWD  # nothing may follow the record
+    return None if cwd_keys > 1 else found
 
 
 def first_cwd(path: Path) -> object:
@@ -1025,4 +1029,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

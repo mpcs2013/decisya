@@ -8,8 +8,9 @@ Usage:
          --status-record FILE --root DIR [--downgrade REASON]
   python .claude/scripts/lock.py notice-signers [--write] [--root DIR]
   python -I <the snapshot's lock.py> key-change-check --root DIR --expected-url URL --branch NAME --head REV
-         --kind KIND [--statement FILE --statement-sig FILE] [--former-commit REV] [--revoke FPR ... --new-key FPR]
-         [--ci-revoked PATH] [--record-project-id ID --record-url URL]
+         --kind KIND --status-record FILE [--statement FILE --statement-sig FILE] [--former-commit REV]
+         [--revoke FPR ... --new-key FPR] [--ci-revoked PATH] [--record-project-id ID --record-url URL]
+         [--release-folder DIR]
 Exit 0 = ok; exit 2 = a check failed or an input cannot be used (each failure is printed, naming steps and paths,
 never file contents).
 
@@ -2842,4 +2843,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

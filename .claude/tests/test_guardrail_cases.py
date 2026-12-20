@@ -172,7 +172,8 @@ GRAMMAR = [
     ("security-reviewer", f"git diff {MAIN_RANGE}", "allow"), ("security-reviewer", "git diff -- ':/docs'", "allow"),
     ("security-reviewer", "git status >/dev/null 2>&1", "allow"), ("security-reviewer", "git diff --stat | git status", "allow"),
     ("security-reviewer", "git fetch origin", "allow"), ("security-reviewer", "git diff origin/main...HEAD", "allow"),
-    ("security-reviewer", "dotnet list package --vulnerable --include-transitive", "allow"),  # c:155
+    # c:155 was allowed; Norma 0.8.0's dotnet pack no longer grants the audit to the reviewer (the orchestrator runs it), #440
+    ("security-reviewer", "dotnet list package --vulnerable --include-transitive", "deny"),
     ("backend-dev", 'dotnet test --project tests/Decisya.Bff.Tests --filter-trait "Category=Integration"', "allow"),
     ("backend-dev", "dotnet build -warnaserror", "allow"), ("backend-dev", "dotnet build -c Release -v q", "allow"),
     ("backend-dev", "dotnet test --no-build --list-tests", "allow"), ("backend-dev", "dotnet test --no-build", "allow"),
