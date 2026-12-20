@@ -474,6 +474,97 @@ def in_reference_folder(path: str | os.PathLike, names: list[str]) -> str | None
 # .claude/agents/<agent>.md. Claude Code applies only tool names to subagents, so the hook is what
 # enforces the patterns (T-02). D2 grammar: exact, or a prefix ending in " *" (legacy ":*" reads as
 # " *"); no other "*", and never the no-space "x*" (`git diff*` would include `git difftool`).
+# --- the git index, read without git (roster.py and the shell_writes hook) ---
+def _git_dir(root: Path) -> Path | None:
+    """The repository's git directory: root/.git, or the target of a worktree's `gitdir:` file."""
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    if dot_git.is_file():
+        text = dot_git.read_text(encoding="utf-8").strip()
+        if text.startswith("gitdir:"):
+            target = Path(text[len("gitdir:"):].strip())
+            target = target if target.is_absolute() else (root / target)
+            return target if target.is_dir() else None
+    return None
+
+
+def _index_offset(data: bytes, pos: int) -> tuple[int, int]:
+    """Git's v4 varint for the number of bytes to strip from the previous path."""
+    byte = data[pos]
+    pos += 1
+    value = byte & 0x7F
+    while byte & 0x80:
+        byte = data[pos]
+        pos += 1
+        value = ((value + 1) << 7) | (byte & 0x7F)
+    return value, pos
+
+
+def tracked_paths(root: Path) -> frozenset[str] | None:
+    """Paths in the git index, or None when they cannot be known for certain: roster.py then reads every file on
+    disk, and the shell_writes hook asks.
+
+    Standard library only, read-only, no subprocess and no environment (NF). Supports index
+    versions 2 to 4 of a SHA-1 repository. Any doubt returns None, never a partial set: no git
+    directory, an unreadable or truncated file, a checksum mismatch, an unknown version, a SHA-256
+    repository, a split index (`link`) or a sparse index (`sdir`, or a directory entry). Every entry
+    counts as tracked, whatever its flags (staged new files, skip-worktree)."""
+    import hashlib
+    try:
+        git_dir = _git_dir(root)
+        if git_dir is None:
+            return None
+        config = git_dir / "config"
+        if config.is_file() and re.search(r"(?im)^\s*objectformat\s*=\s*sha256\s*$", config.read_text(encoding="utf-8", errors="replace")):
+            return None
+        index = git_dir / "index"
+        if index.stat().st_size > 64 * 1024 * 1024:  # bounded read inside the commit hook
+            return None
+        data = index.read_bytes()
+        if len(data) < 32 or data[:4] != b"DIRC" or hashlib.sha1(data[:-20]).digest() != data[-20:]:
+            return None
+        version = int.from_bytes(data[4:8], "big")
+        count = int.from_bytes(data[8:12], "big")
+        if version not in (2, 3, 4):
+            return None
+        body_end = len(data) - 20
+        pos, previous, paths = 12, b"", set()
+        for _ in range(count):
+            start = pos
+            mode = int.from_bytes(data[pos + 24:pos + 28], "big")
+            flags = int.from_bytes(data[pos + 60:pos + 62], "big")
+            pos += 62
+            if version >= 3 and flags & 0x4000:
+                pos += 2
+            if version == 4:
+                strip, pos = _index_offset(data, pos)
+                end = data.index(b"\x00", pos)
+                if strip > len(previous):
+                    return None
+                path = previous[:len(previous) - strip] + data[pos:end]
+                pos = end + 1
+            else:
+                end = data.index(b"\x00", pos)
+                path = data[pos:end]
+                pos = start + ((end - start) // 8 + 1) * 8  # NUL-padded to a multiple of 8
+            if pos > body_end or (mode & 0o170000) == 0o040000:
+                return None  # truncated, or a sparse-index directory entry
+            previous = path
+            paths.add(path.decode("utf-8"))
+        while pos + 8 <= body_end:  # extensions: refuse those that make the entry list incomplete
+            signature, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "big")
+            if signature in (b"link", b"sdir"):
+                return None
+            pos += 8 + size
+        if pos != body_end:
+            return None
+        return frozenset(paths)
+    except Exception:  # noqa: BLE001 - any doubt: fall back to the files on disk
+        return None
+
+
+
 AGENT_TOOL_NAMES = {"Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "NotebookEdit"}  # plus Bash(...)
 AGENT_FRONTMATTER_KEYS = {"name", "description", "tools", "model"}
 _PATTERN_BODY = re.compile(r"[A-Za-z0-9._/=-]+(?: [A-Za-z0-9._/=-]+)*")
@@ -504,8 +595,8 @@ DOTNET_RUNNERS = frozenset({"fsi", "run", "exec"})
 # the core's own scripts an agent's tools line may name exactly (`python .claude/scripts/<name>.py`); a script a pack
 # installs there is the main session's only (ADR 0001, amendment of 2026-11-01). A test keeps this set equal to the
 # scripts in core/.claude/scripts/, modules (`_claudecfg`) left out.
-CORE_SCRIPTS = frozenset({"bootstrap", "capture", "commitlint", "floors", "gates", "labels", "lint", "literals", "lock",
-                          "prepush", "prereqs", "roster"})
+CORE_SCRIPTS = frozenset({"bootstrap", "capture", "commitlint", "docs_check", "floors", "gates", "labels", "lint",
+                          "literals", "lock", "prepush", "prereqs", "roster"})
 _CORE_SCRIPT = re.compile(r"\.claude/scripts/(?:" + "|".join(map(re.escape, sorted(CORE_SCRIPTS))) + r")\.py")
 
 

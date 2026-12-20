@@ -1,14 +1,19 @@
 ---
 name: solution-overview
-description: "Writes or updates the project's three solution-overview documents (Architecture Guide, Product Guide, Delivery Path) in .local.docs/overview/, with a version and revision, the previous revision kept in _archive/, and an HTML rendering only when the owner asks. Invoked by the owner as /solution-overview, at the end of a phase or at a release, never for a single issue; the one exception is a changed guarantee or limit, which updates the Product Guide at once."
-argument-hint: "[architecture | product | delivery | all] [html | html publish]"
+description: "Writes or updates the project's three solution-overview documents (Architecture Guide, Product Guide, Delivery Path) in .local.docs/overview/, and, as `docs`, its documentation set (solution architecture, ADR register, a specification per component, a runbook per service, functional requirements, user guide, release notes, glossary) in the set's root, each with a version and revision. Invoked by the owner as /solution-overview, at the end of a phase or at a release, never for a single issue; the one exception is a changed guarantee or limit, which updates the Product Guide at once."
+argument-hint: "[architecture | product | delivery | all | docs [<document>]] [html | html publish]"
 disable-model-invocation: true
 ---
 # solution-overview
 
 The owner starts this skill (`/solution-overview`). The main session does the work: it reads the repository and
-writes only below `.local.docs/`, with one exception: the line that keeps `.local.docs/` out of git in the clone's
-exclude file (step 2). It never commits, never pushes, and never edits a source, configuration or locked file.
+writes only below `.local.docs/` and, for the documentation set, below the set's root (`docs_set.root` in
+`.claude/project.json`, `.local.docs/handbook/` by default), with one exception: the line that keeps `.local.docs/`
+out of git in the clone's exclude file (step 2). It never commits, never pushes, and never edits a source,
+configuration or locked file.
+
+Two sets: the **overview set** (the three documents below, the forms `architecture`, `product`, `delivery` and `all`)
+and the **documentation set** (the form `docs`, "The documentation set" below). `all` is the overview set only.
 
 ## Core rules
 
@@ -137,8 +142,64 @@ or deployed), and say so to the owner.
 - Approval fills in "Approved by" with the owner's name and date on the current revision, only after the owner says
   so. It is not a new revision, because the owner approves the text as it stands.
 
+## The documentation set
+
+`/solution-overview docs` writes or updates the set; `/solution-overview docs <document>` only one document of it
+(`solution-architecture`, `adr-register`, `technical-spec`, `service-runbook`, `functional-requirements`,
+`user-guide`, `release-notes`, `glossary`), plus the index. The core rules above apply to every document of the set;
+the template's own guidance says what each section holds.
+
+| Template | Document | One per |
+| --- | --- | --- |
+| `assets/doc-set/index.md` | `README.md`, the set's index | set |
+| `assets/doc-set/solution-architecture.md` | `solution-architecture.md` | set |
+| `assets/doc-set/adr-register.md` | `adr-register.md` (lists the project's ADRs; never copies them) | set |
+| `assets/doc-set/technical-spec.md` | `specs/<component>.md` | component |
+| `assets/doc-set/service-runbook.md` | `runbooks/<service>.md` | service that runs |
+| `assets/doc-set/functional-requirements.md` | `functional-requirements.md` | set |
+| `assets/doc-set/user-guide.md` | `user-guide.md` | set |
+| `assets/doc-set/release-notes.md` | `release-notes.md` (one section per release, newest first) | set |
+| `assets/doc-set/glossary.md` | `glossary.md` (the set's one glossary; each document keeps its quick glossary) | set |
+
+**The root and its mode.** The root is `docs_set.root` in `.claude/project.json`, or `.local.docs/handbook/`. A root
+whose first segment is exactly `.local.docs` is **local mode**: git ignores it, and an old revision goes to the
+root's `_archive/`. Every other root is **committed mode**: the project chose to publish the set; git history keeps
+old revisions (no `_archive/`), "Approved by" holds the role and date (`owner, YYYY-MM-DD`), never a person's name,
+no HTML is written, and rule 6's exception does not apply: every real infrastructure value is a placeholder, whatever
+the owner approves in the run.
+
+**Steps.**
+1. Run `python .claude/scripts/docs_check.py --preflight` before anything else. On any line but `docs_check: ok`,
+   write nothing and give the owner the lines it printed: the root is mixed with a gate folder, a blocked, reference
+   or capture folder, or passes through a link or junction.
+2. Local mode: keep the root out of git as step 2 of the overview set does (the same exclude line `/.local.docs/`,
+   the same stops). Committed mode: change nothing in git.
+3. Plan the set from the repository: its components (each gets `specs/<component>.md`, the name in lower case with
+   hyphens), its services that run (each gets `runbooks/<service>.md`), and the templates that cannot apply (a
+   project without ADRs, without a service, or without releases). Ask the owner before you list a template as not
+   applicable, with your reason; list it only after the owner approves, and write the approval as the owner gave it
+   (`not applicable: <reason>; approved: <approver> YYYY-MM-DD`, the approver the owner's name in local mode and
+   `owner` in committed mode). Without the approval, write the document.
+4. For each document, as step 3 of the overview set does, with these differences: the template is from the table
+   above; an archived revision goes to `<root>/_archive/<path with / as __>-v<version>-r<revision>.md` (local mode
+   only); in committed mode, raise the revision only when `git status --porcelain -- <root>` prints nothing (the
+   last revision is committed), otherwise edit the same revision, and "Supersedes" names the previous revision's
+   commit; a component or service that is gone is removed from the index, and its file archived (local) or deleted
+   (committed, where git keeps it).
+5. Write the index `README.md` from `assets/doc-set/index.md`: one row per document written and per template that does
+   not apply, with each document's version and revision.
+6. HTML only in local mode and only when the owner asks, as step 4 of the overview set.
+7. Run `python .claude/scripts/docs_check.py`. Fix what it reports in the documents, and run it again, until it
+   prints `docs_check: ok`. It judges form, not truth: then run the checks of step 5 of the overview set on each
+   document.
+8. Report to the owner: the mode and root, the documents written, archived or removed, the templates listed as not
+   applicable, the gaps and the open questions. In committed mode, say that the documents are not staged: the owner
+   commits them in a reviewed pull request of the project.
+
 ## Never
-- Never write outside `.local.docs/`, except the one exclude line of step 2. Never commit, push, or change
-  `.gitignore`.
-- Never overwrite or delete a file in `.local.docs/overview/_archive/`.
+- Never write outside `.local.docs/` and the documentation set's root, except the one exclude line of step 2. Never
+  commit, push, stage, or change `.gitignore`.
+- Never write before `docs_check.py --preflight` prints `docs_check: ok`.
+- Never overwrite or delete a file in an `_archive/` folder.
 - Never fill in "Approved by" without the owner's explicit approval.
+- Never list a template of the documentation set as not applicable without the owner's explicit approval.
