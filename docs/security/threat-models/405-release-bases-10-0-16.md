@@ -48,7 +48,7 @@
 
   All four values per repository must equal the pin. Re-read on the merge day if it is a later day, as #325 P-3 did. If any read differs, or a tag has moved to a newer digest, stop and report. Never switch the pin quietly: a newer digest has its own cooldown.
 - **The amd64 entry.** Record, with full 64-hex digests (the manifest gives 12 hex), the index entry with `platform.os` `linux` and `platform.architecture` `amd64` (aspnet `a3d371612b0b…`, runtime `5359d8fdfd52…`). Read the config `created`, `Env` and libc6 from that amd64 image, not from another architecture.
-- **Push time and cooldown (ADR-0014 item 4).** The push time is read from the MCR catalog API's last-modified time for each of the two tags, as #320 did.
+- **Push time and cooldown (ADR-0014 item 4).** Superseded by "Re-check 2026-12-20: push-time source" (amended M-1); the catalog bullets below are kept as the 2026-12-19 record. The push time is read from the MCR catalog API's last-modified time for each of the two tags, as #320 did.
   - The cooldown ends 7 days after the **latest** of three times: the amd64 config `created`, and the catalog times of the fixed tag and of the floating tag.
   - If a catalog time is later than `created`, count from that catalog time. #320 did the same (created 16:01, catalog 19:44, so the cooldown ended at 19:44).
   - If the catalog lists no time for a tag, does not list the tag, or gives another digest, the push time is unknown: stop and report. Do not fall back to `created`.
@@ -161,7 +161,7 @@ flowchart LR
 
 | Id | Element / flow | STRIDE | Threat | Severity | Mitigation | ASVS 5.0 id / SLSA | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T405-01 | B1, B1': the pin | T (supply chain) | The committed digest is not the one that was read and checked, or the commit falls inside the 7-day cooldown, or the amd64 image is not the one whose libc6 and .NET were read | Medium | M-1: four equal reads per repository on the commit day (and the merge day), full amd64 digests, push time from the catalog, commit after the latest time + 7 days, no waiver by an agent | V15.2.1, V13.2; SLSA: pinned build inputs | Open, fix-now (M-1) |
+| T405-01 | B1, B1': the pin | T (supply chain) | The committed digest is not the one that was read and checked, or the commit falls inside the 7-day cooldown, or the amd64 image is not the one whose libc6 and .NET were read | Medium | M-1: four equal reads per repository on the commit day (and the merge day), full amd64 digests, push time from the catalog, commit after the latest time + 7 days, no waiver by an agent | V15.2.1, V13.2; SLSA: pinned build inputs | Open, fix-now (M-1, amended 2026-12-20) |
 | T405-02 | B3: the Release `build` on the PR | T (finding masked) | The PR goes green while a row was hidden, or it merges red because the red is "expected" | Low | M-2: 0 FAIL for all three images; the only EXCEPTED rows are the three libc6 rows; the eight GHSA ids are shown absent; run id recorded | V15.2.1 | Open, fix-now (M-2) |
 | T405-03 | B2: libc6 renewal | R / D | A renewal without Marco's dated approval, or with a stale fix state, or an entry left after the row is gone | Low | M-3: texts above, approved in Marco's words with date D; tracker re-checked on D; remove when no row; D-2 strict | V15.1.1, V15.2.1 | Open, fix-now (M-3) |
 | T405-04 | Shared framework (S-404-01) | I / E | GHSA-jhxf-6qff-p2jg code is in-box. The images or CI tests then still run a vulnerable runtime while the PR claims "fixed" | Medium | M-4 evidence (a) to (f); D-3 if CI's runtime is below 10.0.16 | V15.1.2, V15.2.1 | Open, fix-now (M-4) |
@@ -183,7 +183,7 @@ flowchart LR
 
 ## MUSTs
 
-- **M-1. Pin evidence and cooldown (T405-01).**
+- **M-1. Pin evidence and cooldown (T405-01).** Replaced on 2026-12-20 by the amended M-1 in "Re-check 2026-12-20: push-time source"; G4 follows that text.
   - Keep the `FROM` shape and the floating tag. Change only the two digests.
   - The comment names:
     - #405, the 10.0.16 builds and libc6 2.39-0ubuntu8.13 (fixes CVE-2026-136270);
@@ -249,3 +249,86 @@ flowchart LR
 
 - The manifest's "lapse tomorrow" (`405.md:16`) is one day early: the entries apply through 2026-12-20 UTC and lapse from 2026-12-21. Approval on 2026-12-19 or 2026-12-20 keeps the renewal continuous on the branch. `main` lapses either way until the merge.
 - Rollback: revert the PR. The Release `build` then fails again on CVE-2026-136270 and the GHSAs, and on libc6 CVE-2016-20013 once past 2026-12-20. There is no data step.
+
+## Re-check 2026-12-20: push-time source
+
+- Asked for by Marco on 2026-12-20 ("approve the G3 re-check for #405 today", `405.md:21`). Reviewer: security-reviewer agent. Tools: Read, Grep and Glob only; no shell or git command. I read no registry, catalog or `dotnet/versions` response. The facts below are the orchestrator's (`405.md:21`), read as data.
+- Inputs: `405.md:11-21`; the precedents `166.md:22,68,75`, `320.md:17-21`, `325.md:24,51,88,115`; ADR-0014 item 4 (`0014-ci-supply-chain-pinning.md:40`).
+- **The verdict stays PASS-WITH-NOTES.** T405-01 stays Medium and open, closed by the amended M-1 below. Nothing else in this threat delta changes.
+
+### What the cooldown counts from
+
+- ADR-0014 item 4 does not say "push time". It says the cooldown exists "so a freshly hijacked release has a week to be noticed before a PR proposes it". So the cooldown counts from the time the release became **public**, under the tag Decisya follows. A creation time is only a lower bound on that time.
+- The precedents each used a time that the **registry** gives for the tag, and they used the latest time they had:
+  - #166: a two-way read (registry `HEAD` plus the MCR catalog). No cooldown was counted, because Marco waived it (`166.md:75`).
+  - #320: counted first from the amd64 config `created` (16:01). The catalog's last-modified time (19:44) was 3 h 43 min later, and the cooldown end moved to it (`320.md:20-21`). This is the case that matters here: a publisher's creation time came hours before the registry's time.
+  - #325: the Docker Hub tags API `last_pushed`, plus the registry `Docker-Content-Digest` (`325.md:51,88`).
+- No registry-side time exists for MCR now (`405.md:21`).
+
+### Ruling on `dotnet/versions` `image-info`
+
+- **The file is allowed as the second digest source.** It is Microsoft's own record of what it published, with full digests and tag lists, and it comes over a channel (GitHub) that is independent of the registry. As a check that the digest and the tags match, it is as strong as the catalog was.
+- **On its own, the file's manifest `created` (2026-12-15T16:53:55.8147113Z) does not satisfy M-1 as the push time.** It is a creation time that the publisher records, like the config `created`, and #320 shows that such a time can come hours before the time the registry gives. Using it alone would be the fallback to `created` that M-1 rules out, in another form.
+- **It is enough together with the time of the `dotnet/versions` commit that first recorded these digests.** That commit is a public record that the digests were published. Anyone could notice the release from that time on, which is what ADR-0014 asks for. The cooldown counts from the **latest** of these times:
+  - the file's manifest `created`;
+  - the two amd64 config `created` times;
+  - the committer times of the first commits that list each index digest;
+  - any registry `Last-Modified` header on an index manifest response, if one is given.
+- **The registry still decides the pin.** The file is evidence only. If the file and the registry disagree on anything, stop and report. Never pin from the file, and never pick one source over the other.
+- **No waiver.** This ruling keeps Marco's D-2. It changes the source of the push time, not the 7-day rule.
+
+### Amended M-1 (replaces M-1; G4 follows this text)
+
+- **M-1. Pin evidence and cooldown (T405-01), amended 2026-12-20.**
+  - Keep the `FROM` shape and the floating tag. Change only the two digests.
+  - **Registry read, on the commit day.** For `dotnet/aspnet` and `dotnet/runtime`, read both `10.0-noble-chiseled-extra` and `10.0.16-noble-chiseled-extra`.
+    - Use the index `Accept` header and read `Docker-Content-Digest`, then check that it equals the SHA-256 of the body.
+    - All four values per repository must equal the pin: aspnet `sha256:d423e62cc92855b5bfcd0ddde7d03d11731d5e689ec82f7e93a1756302a400a8`, runtime `sha256:9f6e8a4538c9480e1b8c5708ca42ab7396bfee0f7cbe4b823573b6280998a817`.
+    - Record the index entry with `platform.os` `linux` and `platform.architecture` `amd64`, with its full 64-hex digest. It must be aspnet `sha256:a3d371612b0bae49b72f9d625332a439fc739366ac56a0a7702fc09591a13ac2` and runtime `sha256:5359d8fdfd52c1cfde408ea9f821ad3b8dfe3240d556c406b82e64903a9f39b2`.
+    - Record the amd64 config `created`.
+    - Record any `Last-Modified` header the registry sends on the index response. If none is sent, write "none".
+  - **`image-info` read, on the commit day.** Read `build-info/docker/image-info.dotnet-dotnet-docker-main.json` from `main` of `github.com/dotnet/versions`, as data.
+    - Record the commit id the file was read at (full 40 hex), the read time (UTC), and the file's size and SHA-256.
+    - For each repository, the file lists a manifest equal to the pinned index digest, and the tags of that manifest include both `10.0-noble-chiseled-extra` and `10.0.16-noble-chiseled-extra`.
+    - Its amd64 entry equals the registry's full amd64 digest. Its amd64 `created` equals the config `created` read from the registry.
+    - Record the manifest `created` verbatim.
+  - **First-listing commit.** For each index digest, find the earliest `dotnet/versions` commit whose version of the file lists it, from the file's history (data only). Record its id (40 hex) and committer time.
+    - If the history cannot be established, use the committer time of the commit read instead. That time is later, so the cooldown can only end later.
+    - If any commit time is before the file's manifest `created`, the record is not consistent: stop and report.
+  - **Cooldown.** It ends 7 days after the latest of these times:
+    - the two manifest `created` times;
+    - the two amd64 `created` times;
+    - the two first-listing commit times;
+    - any registry `Last-Modified`.
+
+    Commit the pin no earlier than that end, and record the end with the time that set it.
+  - **Stop and report, and do not commit, if:**
+    - any registry read differs, or the header does not equal the body hash;
+    - a tag resolves to another digest (a moved tag; a newer digest has its own cooldown);
+    - the file does not list a pinned digest, or lists it without both tags;
+    - the file's amd64 digest or amd64 `created` differs from the registry's;
+    - the file lists either tag under another manifest;
+    - the file cannot be read.
+
+    Never switch the pin quietly, and never fall back to `created` alone.
+  - **Merge day.** If the merge is on a later day, re-read the registry and the file the same way. Any difference stops the merge.
+  - **From the amd64 images:** `DOTNET_VERSION` and `ASPNET_VERSION`, the shared-framework directories and libc6, as ruling 1 lists.
+  - **The `FROM` comment** names:
+    - #405, the 10.0.16 builds and libc6 2.39-0ubuntu8.13 (fixes CVE-2026-136270);
+    - the registry two-way read for both tags, and the `dotnet/versions` `image-info` match, with the commit id and the first-listing commit;
+    - the full amd64 digests;
+    - the cooldown end and the time that set it, and "no waiver";
+    - the previous pins (#320, 10.0.15; #166, 10.0.13).
+
+    The MCR catalog is not named as a source.
+  - **The PR's Release log** lines `<name>: base.digest label …; pinned …` for each image, recorded. The label must be the pinned index digest or its amd64 entry.
+
+### Earliest commit time
+
+- **No earlier than 2026-12-22 16:54 UTC.** That is 7 days after the manifest `created` of 2026-12-15T16:53:55.8147113Z, the latest of the times known now. The amd64 `created` times are 16:29:44Z and 16:29:38Z.
+- It is later if the first-listing commit time, or a registry `Last-Modified`, is later than 16:53:55Z. The end is then that time plus 7 days. G4 records which time set it.
+- This also replaces "about 2026-12-22 16:30 UTC" in ruling 1, D-2 and ruling 4. The order with #411 and #408 stays as ruling 4 gives it.
+
+### Findings of this re-check
+
+- **R405-01 (Medium, fix-now, T405-01).** The file's manifest `created` alone is a publisher's creation time. Counting the cooldown from it could start the cooldown before the release was public, against ADR-0014 item 4, as the #320 gap of 3 h 43 min shows. Closed when G4 records the first-listing commit time in the latest-of set (amended M-1).
