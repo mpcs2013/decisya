@@ -6,7 +6,8 @@ Exit 0 = nothing found; exit 1 = findings (each printed as path:line: category);
 
 Files that Norma publishes are copied into other repositories, so they must not carry one project's facts.
 Generic patterns, which name no project:
-  ipv4        a dotted-quad address
+  ipv4        a dotted-quad address, also at the end of a sentence; a four-part version number followed by the
+              sentence's full stop is reported as well, a possible false positive for review
   ipv6        an address in the full or the :: form
   email       an email address
   machine     a user's home or profile folder on Windows, macOS or Linux, or a network share path
@@ -42,7 +43,9 @@ SNIFF = 8000
 GENERIC_DOMAINS = ("example.com", "example.org", "example.net", "example.invalid")
 GENERIC_URL_PREFIXES = (("github.com", "/conventional-changelog/"), ("github.com", "/gitleaks/gitleaks"))
 PATTERNS = {
-    "ipv4": re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"),
+    # a dot after the address ends a sentence unless a digit follows it, as in a longer dotted number of five parts;
+    # a four-part version followed by a full stop is reported too, for review (issue #75 item 13 review)
+    "ipv4": re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)"),
     "ipv6": re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4})?"
                        r"|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])"),
     "email": re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
@@ -181,4 +184,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

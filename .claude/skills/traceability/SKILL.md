@@ -5,13 +5,19 @@ description: "Maps every Gherkin acceptance criterion of an issue, and every tes
 # traceability
 
 ## Steps
-1. Read the G1 requirements file named in `docs/ai/pipeline/<n>.md`; list every `Scenario:`.
+1. Read the G1 requirements file named in `docs/ai/pipeline/<n>.md`; list every `Scenario:`. Read it only: it is
+   G1's artifact, and G5 writes its own file.
 2. List the tests the other gates require (the paths are in the manifest): each test the G3 artifact (the threat model or the security review) names under a MUST or a SHOULD, and each test an ADR lists under "Enforced by", for every ADR the G2 note cites or this issue adds or changes. Without a G3 artifact or a cited ADR, there are none.
 3. List the tests with the project's test-listing command (it comes from the stack pack or the test-engineer addendum).
 4. Map each scenario, and each required test from step 2, to one or more existing tests by name. One with no test: write the test (test-engineer) or mark it `manual` with a reason (for example, it needs a human visual check).
-5. Append to the requirements file:
+5. Write the G5 file at the path the manifest's G5 row names (`docs/traceability/<slug>.md`, the same `<slug>` as the
+   requirements file), and link the requirements file from it:
 
 ```markdown
+# Traceability: <the requirements file's title>
+
+Requirements: [docs/requirements/<slug>.md](../requirements/<slug>.md)
+
 ## Traceability
 
 | Story | Scenario | Test(s) | Lane |

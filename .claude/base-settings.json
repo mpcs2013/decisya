@@ -1,5 +1,5 @@
 {
-  "$comment": "The base settings floor of the core. A project's checked-in .claude/settings.json must contain every deny entry and register every hook below exactly as described; it may add its own entries but never remove, narrow or weaken one. Checked by .claude/scripts/floors.py. Paths use ~ for the home folder and ./ for the project, never a machine path.",
+  "$comment": "The base settings floor of the core. A project's checked-in .claude/settings.json must contain every deny entry and register every hook below exactly as described; it may add its own entries but never remove, narrow or weaken one. A hook in optional_hooks is registered only by a project that turns it on, and then exactly as described. Checked by .claude/scripts/floors.py. Paths use ~ for the home folder and ./ for the project, never a machine path.",
   "schema": 1,
   "interpreters": ["python", "python3"],
   "deny": [
@@ -43,6 +43,11 @@
     "PreToolUse": [
       {"matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor", "script": ".claude/hooks/agent_boundaries.py", "timeout": 10},
       {"matcher": "Bash|PowerShell|Monitor", "script": ".claude/hooks/secret_guard.py", "timeout": 10}
+    ]
+  },
+  "optional_hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash|PowerShell|Monitor", "script": ".claude/hooks/shell_writes.py", "timeout": 10}
     ]
   }
 }
