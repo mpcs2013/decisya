@@ -156,17 +156,17 @@ internal static class ContainerImages
     // Issue #120 (ADR-0018, D2): the deployable stack's edge, Caddy with `tls internal`. Not run by
     // the dev AppHost; the publish-mode model (Deploy/ComposeStack.cs) writes this exact reference
     // into the generated Compose file, and the scan target `caddy` scans the same digest.
-    // Issue #295 (ADR-0021 item 6): the self-built, signed image. It was built, published and
-    // verified by the caddy-image.yml push run 42698263604 on main at 02966b4 (the #265 merge, which
-    // forced golang.org/x/net v0.62.0 and github.com/klauspost/compress v1.20.2 in
-    // deploy/caddy/image/go.mod). The tag and digest come from that run's publish output, never
-    // from a tag lookup. Marco's local `cosign verify` of this reference is recorded in the #295
-    // manifest (docs/ai/pipeline/295.md). ADR-0021 is the record of why.
-    // Earlier pin (#225): tag 2.11.7-8930453..., digest aa8e6844...
+    // Issue #429 (ADR-0021 item 6): the self-built, signed image. It was built, published and
+    // verified by the caddy-image.yml push run 51998879660 on main at 9d6fca8 (the #429 PR-1 merge,
+    // which moved the builder to Go 1.26.12 and golang.org/x/net to v0.64.0 in deploy/caddy/image,
+    // fixing GO-2026-7037, -7051 and -7052). The tag and digest come from that run's publish output,
+    // never from a tag lookup. Marco's local `cosign verify` of this reference passed on 2026-12-26
+    // and is recorded in the #429 manifest (docs/ai/pipeline/429.md). ADR-0021 is the record of why.
+    // Earlier pin (#295): tag 2.11.7-02966b4..., digest a9e0acce...
     public const string CaddyRegistry = "ghcr.io";
     public const string CaddyImage = "mpcs2013/decisya-caddy";
-    public const string CaddyTag = "2.11.7-02966b4890d2d7098c9d5651151463b70506bc84";
-    public const string CaddySha256 = "a9e0accec488a48fd3316ae6b6d53424c1324d532669887dfd20b8d47336a777";
+    public const string CaddyTag = "2.11.7-9d6fca86709b048e87f83023ee58cd0355756566";
+    public const string CaddySha256 = "b267e253ab9c6775b66d1c13b690cd41ad251ac8ceac4475522fa3b3f6440a4d";
 
     // Issue #120 (ADR-0018, D5): the OpenTelemetry collector (core distribution, distroless,
     // non-root) on the internal `telemetry` network; the `debug` exporter only, so nothing leaves

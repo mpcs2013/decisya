@@ -75,7 +75,7 @@ services:
       retries: 15
       start_period: "90s"
   caddy:
-    image: "ghcr.io/mpcs2013/decisya-caddy:2.11.7-02966b4890d2d7098c9d5651151463b70506bc84@sha256:a9e0accec488a48fd3316ae6b6d53424c1324d532669887dfd20b8d47336a777"
+    image: "ghcr.io/mpcs2013/decisya-caddy:2.11.7-9d6fca86709b048e87f83023ee58cd0355756566@sha256:b267e253ab9c6775b66d1c13b690cd41ad251ac8ceac4475522fa3b3f6440a4d"
     environment:
       DECISYA_APP_HOST: "${DECISYA_APP_HOST}"
       DECISYA_ID_HOST: "${DECISYA_ID_HOST}"
