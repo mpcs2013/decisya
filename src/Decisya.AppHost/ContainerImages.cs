@@ -89,11 +89,27 @@ internal static class ContainerImages
     // sqlite-libs Highs (exceptions under #349) and guava GHSA-xxph-c9ww-hj94 (no exception route;
     // deploy refused under D-008).
     // Replaces 26.8.1 (sha256:3f3c5f8e03c6...).
+    // Issue #411: 26.8.2, build 26.8.2-5 (pushed 2026-12-14 07:54:38 UTC). Index digest read two
+    // ways on 2026-12-22, both equal: Quay's public tag API (tag 26.8.2 manifest_digest,
+    // is_manifest_list true) and the registry Docker-Content-Digest with the index Accept header
+    // (equal to the SHA-256 of the body); linux/amd64 manifest
+    // sha256:0b4b4b816b16e81ffaac5d1db0860e8ec41a490e8d28b1a0a8493d8dd34e8ab4. Cooldown ended
+    // 2026-12-21 07:54 UTC; Marco's waiver of 2026-12-18 lapsed unused (W-6). Pinned on Decisya's
+    // own scan (D-008 point 6); Ostium's notice O-057 names build 26.8.2-4, not this build.
+    // It clears sqlite-libs CVE-2026-119373, -119379 and -119586 and glibc CVE-2026-136270
+    // (glibc, glibc-common, glibc-langpack-en). It keeps CVE-2026-91403 (exception under #411)
+    // and guava GHSA-xxph-c9ww-hj94 (no exception route; deploy refused under D-008). Upstream
+    // drift on 26.8.2-3 and this build alike, no exception, blocking under ADR-0022 item 2
+    // (#243 S-411-07): sqlite-libs CVE-2026-154739 and -154740 (fixed in 3.34.1-13.el9_9, which no
+    // 26.8.2 build carries; no exception because the started Keycloak JVM maps NSS through the
+    // JDK's libsystemconf, G3 re-check 2026-12-22 (2)); glibc CVE-2026-146838 (three packages);
+    // NSS CVE-2026-149235 (six packages).
+    // Replaces 26.8.2-3 (sha256:7e66a96e4739...).
     public const string KeycloakTag = "26.8.2";
     // The multi-arch index digest: GET
     // https://quay.io/api/v1/repository/keycloak/keycloak/tag/?specificTag=26.8.2&onlyActiveTags=true
     // -> tag "26.8.2" manifest_digest (is_manifest_list: true).
-    public const string KeycloakSha256 = "7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3";
+    public const string KeycloakSha256 = "8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406";
 
     public const string RedisRegistry = "docker.io";
     public const string RedisImage = "library/redis";
