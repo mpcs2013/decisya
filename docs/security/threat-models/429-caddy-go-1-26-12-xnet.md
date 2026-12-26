@@ -2,6 +2,7 @@
 # Threat delta: Caddy rebuild on Go 1.26.12 and golang.org/x/net v0.64.0, then the pin (#429)
 
 - Written 2026-12-20 by security-reviewer (G3, full tier, class ci-tooling), before G4. G1, G2 and G5 are skipped (manifest, Marco 2026-12-20).
+- **Re-checked 2026-12-26** (the one G3 re-check, Marco 2026-12-26: "approve the G3 re-check of #429, as recommended"), on two points only: the M-2 (c) stop and the new builder digest. See "Re-check 2026-12-26" at the end. Marco chose route W on 2026-12-20 (D-1).
 - **Scope.** The route for the five `caddy` rows on `main`: `stdlib` go1.26.10 GO-2026-7037, -7051 and -7052 (fixed in 1.26.12), and `golang.org/x/net` v0.62.0 GO-2026-7051 and -7052 (fixed in v0.64.0). The changes are:
   - the `golang` builder line and the x/net override in `deploy/caddy/image/`;
   - the `#265` test anchors;
@@ -23,7 +24,7 @@
   - `deploy/tests/test_caddy_image_inputs.py:60-130, 255-332, 485-549` and `deploy/tests/test_caddy_image_script.py:675-715, 870-946`;
   - searches of `deploy/tests`, `.claude/tests` and `.github/scripts` for `#265`, `x/net`, `1.26.10` and the current pin.
 - **Data, not verified by me:** every upstream fact in the manifest (the Go 1.26.12 release and its announcement, the `golang:1.26.12-bookworm` digest and push time, the x/net v0.64.0 publish time and its `go.mod`), run 50536394500, and the state of open Dependabot PRs. I had no network access.
-- Ids: T429-xx (threats), M-1 to M-5 (MUSTs, all fix-now), S-1 to S-3 (SHOULDs), D-1 to D-3 (Marco's decisions). No address or host name appears below.
+- Ids: T429-xx (threats), M-1 to M-5 (MUSTs, all fix-now), S-1 to S-3 (SHOULDs), D-1 to D-3 (Marco's decisions), R-1 (re-check finding). No address or host name appears below.
 - **No High or Medium flaw found in unchanged code.**
 
 ## Verdict
@@ -45,8 +46,8 @@
 
 ```mermaid
 flowchart LR
-  GO[("Docker Hub: golang:1.26.12-bookworm<br/>sha256:39b7bfce…dfa7, pushed 12-19 07:23 UTC")]
-  PX[("proxy.golang.org + sum.golang.org<br/>x/net v0.64.0, 12-08")]
+  GO[("Docker Hub: golang:1.26.12-bookworm<br/>sha256:d82c8c8d…adeb0, pushed 12-19 16:23 UTC<br/>(re-push; 39b7bfce…dfa7 not used)")]
+  PX[("proxy.golang.org + sum.golang.org<br/>x/net v0.64.0, 12-08, and the seven<br/>modules it raises (M-2 c)")]
   subgraph IN["deploy/caddy/image (review-required)"]
     DF[/"Dockerfile builder line"/]
     GM[/"go.mod x/net override, go.sum"/]
@@ -91,7 +92,9 @@ flowchart LR
 - **The pinned image must be the newest push build.** Its tag commit is the merge commit of the last PR that touches a `caddy-image.yml` push path (`deploy/caddy/image/**`, the workflow, `caddy_image.py`). No other change to those paths may merge between PR-1 and PR-2 (M-1 (c)).
 - **PR-2 branches from `origin/main` after the publish run**, so that it contains the tag's commit.
 
-### 2. T2 for `golang:1.26.12-bookworm@sha256:39b7bfce…dfa7` (route T only)
+### 2. T2 for `golang:1.26.12-bookworm@sha256:39b7bfce…dfa7` (route T only; superseded)
+
+**Superseded (re-check 2026-12-26).** Marco chose route W (D-1, 2026-12-20), and the tag has since moved to `sha256:d82c8c8d…adeb0` (M-2 (a)), so this ruling no longer applies to any PR of #429. It stays below as the historical alternative only; a T2 for any digest would be a new G3 decision.
 
 All of #188 M-4, as written in the runbook's T2 section, must hold for PR-1b:
 
@@ -137,7 +140,7 @@ T2 stays a valid choice under the conditions above if Marco prefers it.
 - E-1 is void if Caddy (v2.11.7, `go.mod:5`), smallstep/certificates (v0.30.2, `:100`) or go.step.sm/crypto (v0.91.0, `:147`) moves, if go-jose v3 moves from v3.0.5 (`:49`; #408 M-3), or if a module is added (`modules.txt`).
 - **Neither route changes any of them by design.**
   - The toolchain is not a module.
-  - x/net v0.64.0's own requirements can raise only `golang.org/x/crypto`, `x/sys`, `x/term` and `x/text`. Minimal version selection only raises, and none of the four premise modules is among them.
+  - ~~x/net v0.64.0's own requirements can raise only `golang.org/x/crypto`, `x/sys`, `x/term` and `x/text`.~~ **Corrected at the re-check (2026-12-26):** minimal version selection raises the whole closure, not only x/net's own requirements. x/net v0.64.0 raises `golang.org/x/crypto`, `x/sys`, `x/term` and `x/text`, and x/text v0.44.0's `go.mod` raises `x/sync`, `x/mod` and `x/tools` one level further. M-2 (c) lists the seven, with their exact versions. Minimal version selection only raises, no module is added, and none of the four premise modules is among the seven.
   - A raised `x/crypto` is not on the `caddypki` → smallstep `authority` → `go.step.sm/crypto/jose` path as a reachability change (#408 ruling 4).
 - **What the PR body of each build-input PR must show** (M-3):
   - the `go.mod` diff, with lines :5, :49, :100 and :147 untouched;
@@ -165,8 +168,8 @@ T2 stays a valid choice under the conditions above if Marco prefers it.
 
 | Id | Element / flow | STRIDE | Threat | Severity | Mitigation | ASVS 5.0 id | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T429-01 | TB-B builder image | T, E | A toolchain image pinned inside its cooldown, or one re-pushed under the same tag, emits a backdoored edge binary | Medium (inherent), Low likelihood | W: cooldown expired, digest read two ways on the commit day, push time unchanged; T: #188 M-4 in full, ruling 2; `GOVERSION` binding in every build | V15.2.1, V15.2 | Open, fix-now (M-2) |
-| T429-02 | TB-M x/net override | T | The override raises more than x/net and its own requirements, or uses versions inside their cooldown, or `go.sum` is hand-edited | Medium | M-2 (b) to (d): `buildlist`, `go mod verify` and `tidy -diff`, proxy `.info` times, no `go get` | V15.2.1 | Open, fix-now |
+| T429-01 | TB-B builder image | T, E | A toolchain image pinned inside its cooldown, or one re-pushed under the same tag, emits a backdoored edge binary | Medium (inherent), Low likelihood | W: cooldown expired, digest read two ways on the commit day, push time unchanged; T: #188 M-4 in full, ruling 2; `GOVERSION` binding in every build | V15.2.1, V15.2 | M-2 (a) met for `d82c8c8d…adeb0` (manifest, read 2026-12-26 16:23:10 UTC; commit `21fc588` at 16:30:59 UTC); build proof open for G6 (M-3) |
+| T429-02 | TB-M x/net override | T | The override raises more than M-2 (c)'s seven modules, or other versions than listed, or uses versions inside their cooldown, or `go.sum` is hand-edited | Medium | M-2 (b) to (d): `buildlist`, `go mod verify` and `tidy -diff`, proxy `.info` times, no `go get`; the exact list of M-2 (c) (re-check) | V15.2.1 | Local evidence met (manifest 2026-12-26); CI `buildlist` open for G6, fix-now |
 | T429-03 | TB-M E-1 premises | T, R | A premise version or `modules.txt` changes while E-1 still excepts go-jose v3 | Low | Ruling 4; M-3; `modules.txt` check in every build | V15.2.1, V13.1 | Open, fix-now (M-3) |
 | T429-04 | TB-P sequence | T, R | A red security build is merged as routine; the pinned image is not the newest push build, or was built without both fixes; a Dependabot merge on `/deploy/caddy/image` lands mid-chain (a Caddy bump voids E-1) | Medium (process) | Ruling 1; M-1 | V15.1.1 | Open, fix-now |
 | T429-05 | TB-A pin provenance | S, T | The pinned digest is not the push-run image: a typo, a `dryrun-` image, a tag lookup or another identity | Medium (if missed) | M-4: digest from the publish output, Marco's `cosign verify`, verify job green, parity regex | V15.2, V15.2.1 | Open, fix-now |
@@ -187,17 +190,38 @@ T2 stays a valid choice under the conditions above if Marco prefers it.
     - PR-2: ruling 5 only.
   - (e) Under T, PR-1a merges with its red `caddy-image` build only if the red rows are exactly the three stdlib ids. The manifest says so before the merge.
 - **M-2. Build inputs (T429-01, T429-02).**
-  - (a) **Builder line.**
-    - On the commit day, read the digest of `golang:1.26.12-bookworm` two ways. Both must equal `sha256:39b7bfce…dfa7`, with push time 2026-12-19 07:23:23 UTC.
-    - Under W, the commit that moves the line is pushed, and the PR opened, only after 2026-12-26 07:23 UTC.
-    - If the tag has moved, stop: Marco decides between the aged digest and the new one with its own cooldown.
-    - Update the "Pins resolved" comment (`Dockerfile:15-17`) for 1.26.12 and the read date.
+  - (a) **Builder line (updated at the re-check, 2026-12-26).**
+    - The builder is `docker.io/library/golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0`, `tag_last_pushed` 2026-12-19T16:23:02Z (Marco 2026-12-26, under this item's stop). The earlier `sha256:39b7bfce…dfa7` (pushed 07:23:23 UTC) is not used.
+    - Read two ways after its cooldown: Docker Hub tags API `digest` and the registry's `Docker-Content-Digest` (index `Accept` header) both equal `d82c8c8d…adeb0`, push time unchanged. **Met:** manifest, 2026-12-26 16:23:10 UTC.
+    - The commit that moves the line, the push and the PR all come after 2026-12-26 16:23 UTC. **Met for the commit:** `21fc588`, 16:30:59 UTC.
+    - If the tag moves again before PR-1's build, nothing changes: the line pins by digest, so the build uses `d82c8c8d…adeb0` whatever the tag says. Do not move the line to a newer digest inside this issue.
+    - Update the "Pins resolved" comment (`Dockerfile:15-17`) for 1.26.12 and the read date. **Done** in `21fc588` (it names the 16:23 UTC push).
+    - Route W needs no Go announcement (that was T2 condition 2). The proof that 1.26.12 fixes the three stdlib ids is the PR-1 build itself (M-3): `binary: go1.26.12`, the `GOVERSION` binding, and no GO-2026-7037, -7051 or -7052 row in its strict scan.
   - (b) **x/net.** Edit the line by hand to ruling 3's exact text, then run the runbook's `go mod tidy` step in a pinned builder container. Under W before 2026-12-26, or under T for PR-1a, use the builder pinned today (`1.26.10`, `632dff73…`), so that no in-cooldown image runs on the host. Never run `go get`.
-  - (c) **Neighbours.**
-    - `buildlist` may show rows "raised by an override" only for `golang.org/x/crypto`, `x/sys`, `x/term` and `x/text`, each at x/net v0.64.0's own requirement. Record each row.
-    - Record the proxy `.info` `Time` of x/net v0.64.0 and of each raised module. Any version less than 7 days old at the merge: stop (module cooldown, ADR-0021 T2).
+  - (c) **Neighbours (rewritten at the re-check, 2026-12-26).** The override changes exactly these eight modules, at exactly these versions, and no other:
+
+    | Module | `main` | PR-1 | Compiled | Raised through | Proxy `.info` Time |
+    | --- | --- | --- | --- | --- | --- |
+    | `golang.org/x/net` | v0.62.0 | v0.64.0 | yes | the override (ruling 3) | 2026-12-08T21:49:24Z |
+    | `golang.org/x/crypto` | v0.58.0 | v0.60.0 | yes | x/net v0.64.0 | 2026-12-04T22:11:39Z |
+    | `golang.org/x/sys` | v0.49.0 | v0.50.0 | yes | x/net v0.64.0 | 2026-11-06T19:57:40Z |
+    | `golang.org/x/term` | v0.47.0 | v0.48.0 | yes | x/net v0.64.0 | 2026-11-09T16:29:12Z |
+    | `golang.org/x/text` | v0.43.0 | v0.44.0 | yes | x/net v0.64.0 | 2026-11-09T16:29:39Z |
+    | `golang.org/x/sync` | v0.24.0 | v0.25.0 | yes | x/text v0.44.0 | 2026-10-15T16:17:03Z |
+    | `golang.org/x/mod` | v0.41.0 | v0.42.0 | no, graph only | x/text v0.44.0 | 2026-10-09T20:24:17Z |
+    | `golang.org/x/tools` | v0.51.0 | v0.52.0 | no, graph only | x/text v0.44.0 | 2026-10-10T19:29:17Z |
+
+    - **`go.mod`:** only the x/net override line and the `// indirect` lines of x/crypto, x/sync, x/sys, x/term and x/text change. No x/mod or x/tools line is added.
+    - **`go.sum`:** exactly 12 lines change, the `h1:` and `/go.mod` lines of the six compiled modules above. No line for x/mod or x/tools. (Read in the branch diff at the re-check: met.)
+    - **The PR-1 CI `buildlist` step** (`caddy_image.py buildlist`, summary "Caddy build list against upstream") must show:
+      - the `golang.org/x/net` row with `ours` v0.64.0 and status `override`;
+      - each of the other seven rows with `ours` exactly as in the PR-1 column and status `raised by an override`. The `upstream` column is Caddy v2.11.7's own version and is below `ours`;
+      - every other row unchanged from the same table in the latest successful `caddy-image` run on `main` before PR-1. If that run's summary can no longer be read, use the manifest's before and after `go list -m all` record (596 modules, these eight the only differences): no other row may show an `ours` version that differs from `main`;
+      - no `UNEXPLAINED` or `missing` row, no `PROBLEM` line and no stale override, and the closing line "every difference from the upstream build list is an annotated override or raised by one".
+      G4 records the table rows for the eight, with the run id, in the manifest and the PR body. G6 checks them against this list.
+    - **Cooldown:** every version above is between 18 and 78 days old on 2026-12-26, so the 7-day module cooldown (ADR-0021 T2) is met.
     - The `go` line stays `go 1.26.0`, and no `toolchain` line is added. If tidy changes either: stop.
-    - Any other changed row, `UNEXPLAINED`, `missing` or a stale problem: stop.
+    - **Stop** on any of these: another changed row; another version for one of the eight; a new module path (`modules.txt` or the module count changes); `UNEXPLAINED`, `missing` or a stale problem. G3's one re-check is now used, so the stop goes to Marco for a decision and does not come back as a second re-check.
   - (d) **`go.sum`** changes only for the moved modules. `go mod verify` and `go mod tidy -diff` pass in the build.
   - (e) **Anchors** exactly as in ruling 3. `deploy/tests` is green locally and in the PR's `deploy-guards`.
 - **M-3. E-1 evidence in each build-input PR (T429-03).** The PR body and the manifest carry ruling 4's list: the untouched premise lines, no `modules.txt` or `exceptions.json` in the diff, `list-modules` equal, the four `go version -m` lines, and the Grype result. Under W, and in PR-1b under T, the build log also shows `binary: go1.26.12`, `golang.org/x/net v0.64.0`, and none of the five ids. Record the run ids. If any premise version differs, E-1 is void: stop and return to G3 (#408 M-5).
@@ -231,7 +255,7 @@ T2 stays a valid choice under the conditions above if Marco prefers it.
 
 - BFF cookies, tokens, antiforgery, JWT validation, BOLA, tenant filter, validation, SQL and AI lanes: not touched.
 - Secrets and logs: none enter the change. The verify output is recorded by shape and digest only.
-- Dependencies: no new module, package or tool. x/net is a version change of an existing override. The raised neighbours are limited by M-2 (c).
+- Dependencies: no new module, package or tool. x/net is a version change of an existing override. The raised neighbours are limited to M-2 (c)'s seven, all `golang.org/x` modules already in the graph. NuGet audit (orchestrator, 2026-12-26, locked restore, then `dotnet list package --vulnerable --include-transitive`): 39 of 39 projects have no vulnerable packages. No NuGet or npm change in the branch.
 - CI and release: no workflow, action or permission change. The pin rides a `fix(deploy)` release (ADR-0021 item 6).
 - Key change: none.
 
@@ -241,3 +265,27 @@ T2 stays a valid choice under the conditions above if Marco prefers it.
 - x/net v0.64.0's `go.mod` requirements and the publish times of any raised module.
 - Run 50536394500's `excepted` line for go-jose v3.
 - Open Dependabot PRs on `/deploy/caddy/image`.
+- At the re-check: the new digest's two reads, its push time, the proxy `.info` times, the `.mod` files of x/net v0.64.0, x/text v0.44.0 and x/sync v0.25.0, and the `go list -m all` before and after. All are the orchestrator's data in the manifest's "G4 evidence". I read the branch diff of `deploy/caddy/image` myself, and it matches that data. Why the tag was re-pushed is not known; the new digest's own full cooldown covers it.
+
+## Re-check 2026-12-26
+
+The one G3 re-check, approved by Marco on 2026-12-26. It covers only the two points below. Verdict unchanged: **PASS-WITH-NOTES**. G4 may continue with PR-1 under the updated M-2.
+
+- **1. The M-2 (c) stop: accepted. The three extra rows are allowed for PR-1.**
+  - **What happened.** `go mod tidy` in the pinned builder also raised `golang.org/x/sync` (v0.24.0 to v0.25.0, compiled), `x/mod` (v0.41.0 to v0.42.0) and `x/tools` (v0.51.0 to v0.52.0). x/mod and x/tools are in the module graph only and are not compiled. All three come through x/text v0.44.0's `go.mod`, one level below x/net v0.64.0.
+  - **Why they are acceptable.**
+    - They cannot be avoided: x/net v0.64.0 needs x/text v0.44.0, and minimal version selection then needs these three. The only ways round them are a `replace` or `exclude`, which would be a larger and unreviewed deviation from the graph.
+    - None is a new module: 596 modules before and after, and `modules.txt` is unchanged. They come from the same publisher as x/net and are minor bumps of versions already in the graph.
+    - None is an E-1 premise. Lines :5, :49, :100 and :147 are unchanged, so E-1 stands.
+    - Each is between 72 and 78 days old, well past the 7-day cooldown.
+    - x/mod and x/tools are not compiled into the binary, and `go.sum` has no line for them.
+    - `buildlist` explains them on its own: its MVS closure over `go mod graph` (`caddy_image.py:516-523`) goes x/net to x/text to each of the three, so each shows as "raised by an override".
+  - **The error was G3's.** Ruling 4 said x/net's own requirements bound the closure, and that was wrong. Ruling 4's sentence is corrected, and M-2 (c) now gives the exact list of eight with their versions, the `go.mod` and `go.sum` lines, and the rows the CI `buildlist` table must show.
+  - **Finding R-1** (Low, fix-now, done in this file): the module list in ruling 4 and M-2 (c) was too narrow. This is not a flaw in the change, and it adds no work for G4 beyond recording the table rows.
+- **2. The builder digest: accepted. Route W's references are updated.**
+  - The builder is `sha256:d82c8c8d…adeb0`, the 2026-12-19 16:23:02 UTC re-push of `golang:1.26.12-bookworm`.
+  - It was read two ways at 16:23:10 UTC, after its own 7-day cooldown, and both reads were equal. Commit `21fc588` moves the line, at 16:30:59 UTC, after the cooldown.
+  - The data-flow diagram and M-2 (a) now name this digest, and the aged `39b7bfce…` is not used.
+  - Ruling 2 (route T's T2) is marked superseded. Route W needs no Go announcement, because the PR-1 build proves the fix (M-2 (a), M-3).
+  - No finding.
+- **No High or Medium finding.** No High or Medium flaw found in unchanged code. Nothing else was re-audited.
