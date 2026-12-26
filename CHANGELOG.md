@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.3.0](https://github.com/mpcs2013/decisya/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+
+### Features
+
+* [#401](https://github.com/mpcs2013/decisya/issues/401) person id, identity link and caller resolution ([#403](https://github.com/mpcs2013/decisya/issues/403)) ([a71e492](https://github.com/mpcs2013/decisya/commit/a71e492d7b4e85b1db1ab19b923758ae362b5293))
+* **identity:** ostium block 2, keycloak test fixture and one ostium version (adr-0019) ([#376](https://github.com/mpcs2013/decisya/issues/376)) ([21de640](https://github.com/mpcs2013/decisya/commit/21de64047d0235489df32c8dbb1854268cd50028))
+* **identity:** ostium block 3, keycloak realm 0.7.0 rules for the realm guard (adr-0019) ([#390](https://github.com/mpcs2013/decisya/issues/390)) ([c6226cc](https://github.com/mpcs2013/decisya/commit/c6226cc1aa0ab4b7e224a96b32fd243fbd80e63c))
+* **ledger:** [#393](https://github.com/mpcs2013/decisya/issues/393) opening-date limit, correcting the opening balance, deleting an empty account ([#399](https://github.com/mpcs2013/decisya/issues/399)) ([bf7eda5](https://github.com/mpcs2013/decisya/commit/bf7eda5e91e2c3fea457360188296505b5736578))
+* **ledger:** [#413](https://github.com/mpcs2013/decisya/issues/413) transactions by hand, add, edit and delete with undo (ep-04, api) ([#416](https://github.com/mpcs2013/decisya/issues/416)) ([1c69b49](https://github.com/mpcs2013/decisya/commit/1c69b4956db1b7d43defa7139b4c9807e13d8930))
+* **ledger:** ledger module with accounts and the two-account limit ([#341](https://github.com/mpcs2013/decisya/issues/341)) ([#350](https://github.com/mpcs2013/decisya/issues/350)) ([22f60ee](https://github.com/mpcs2013/decisya/commit/22f60ee30ceacadcdaf87009687b6434d686f228))
+* **logging:** keep pii out of log arguments (c-12) ([#267](https://github.com/mpcs2013/decisya/issues/267)) ([9723f75](https://github.com/mpcs2013/decisya/commit/9723f754e3f06795da8a3331edc53e10473b599e))
+* **messaging:** tenant safety before the first wolverine use (c-13, c-14) ([#263](https://github.com/mpcs2013/decisya/issues/263)) ([a0e2cc4](https://github.com/mpcs2013/decisya/commit/a0e2cc435fb189002c915a2925070e59e89242d5))
+* **tenancy,audit:** [#402](https://github.com/mpcs2013/decisya/issues/402) person id as member key, audit actor and envelope caller ([#409](https://github.com/mpcs2013/decisya/issues/409)) ([7a8f7a6](https://github.com/mpcs2013/decisya/commit/7a8f7a670d97ef7b9fb30cb663cb8ea127fc64dd))
+* **web:** [#342](https://github.com/mpcs2013/decisya/issues/342) account list and forms with the limit shown ([#392](https://github.com/mpcs2013/decisya/issues/392)) ([8e1b4ff](https://github.com/mpcs2013/decisya/commit/8e1b4ff409106c3645f388d6a51cebcea12af9ea))
+* **web:** public privacy notice, terms and contact page with placeholder texts ([#338](https://github.com/mpcs2013/decisya/issues/338)) ([#346](https://github.com/mpcs2013/decisya/issues/346)) ([0fc0d74](https://github.com/mpcs2013/decisya/commit/0fc0d74bccd1d2d094a91d1c8da829cc10d0ae15))
+* **web:** set a new balance from the transactions page (adjustment transaction or opening balance) ([#431](https://github.com/mpcs2013/decisya/issues/431)) ([a1ab29d](https://github.com/mpcs2013/decisya/commit/a1ab29d0813e23cbaa9daeca269d6bd877f46044))
+* **web:** transactions page, add, edit, move and delete with undo (ep-04, screen) ([#418](https://github.com/mpcs2013/decisya/issues/418)) ([7d9c77d](https://github.com/mpcs2013/decisya/commit/7d9c77d5ed8f58e100ca8bb1cd724166f1c993bb))
+
+
+### Bug Fixes
+
+* **deploy:** pin the caddy image built on go 1.26.12 and x/net v0.64.0 ([#429](https://github.com/mpcs2013/decisya/issues/429)) ([#457](https://github.com/mpcs2013/decisya/issues/457)) ([4b2c947](https://github.com/mpcs2013/decisya/commit/4b2c947a097958552780083cb6e3b5e44215d4f9))
+* **deploy:** pin the caddy image built with the x/net and compress overrides ([#321](https://github.com/mpcs2013/decisya/issues/321)) ([39f0da6](https://github.com/mpcs2013/decisya/commit/39f0da61bbc925425c6b451cb3d33fac15e14762))
+* **deps:** [#404](https://github.com/mpcs2013/decisya/issues/404) move .net packages to 10.0.16 (cve-2026-128145) ([#406](https://github.com/mpcs2013/decisya/issues/406)) ([5fd0f61](https://github.com/mpcs2013/decisya/commit/5fd0f61bdbedc4272e0225d1f322fe6fab6df03b))
+* **deps:** bump aspire to 13.6.5 for ghsa-f7vh-h5g3-7jrh ([#319](https://github.com/mpcs2013/decisya/issues/319)) ([fde99df](https://github.com/mpcs2013/decisya/commit/fde99df7d4b252f0d0c6c2400ef93143f45d0e76))
+* **deps:** move .net to 10.0.15 for the release-image advisories ([#323](https://github.com/mpcs2013/decisya/issues/323)) ([182e679](https://github.com/mpcs2013/decisya/commit/182e679708d4cfb9bee2e0031b89ae39e35e64fc))
+* **deps:** move the ostium token packages to 0.5.1 for the issuer rule ([#328](https://github.com/mpcs2013/decisya/issues/328)) ([b77505c](https://github.com/mpcs2013/decisya/commit/b77505c5b8e12cc7b4fc54fb070af0ac1aa183b2))
+* **deps:** pin yamldotnet 18.1.2 (ghsa-r5w3-c3gf-w53h) ([#453](https://github.com/mpcs2013/decisya/issues/453)) ([e4b1fb7](https://github.com/mpcs2013/decisya/commit/e4b1fb7521dbcae572af07caf2ce0f59b80042e1))
+* **images:** [#373](https://github.com/mpcs2013/decisya/issues/373) postgres 18-alpine3.24 and redis 8.10.5 pins, [#347](https://github.com/mpcs2013/decisya/issues/347) exceptions removed ([#426](https://github.com/mpcs2013/decisya/issues/426)) ([d9f2bd6](https://github.com/mpcs2013/decisya/commit/d9f2bd60a9c7bcb22b5c7949cae58434ea9b0728))
+* **images:** [#384](https://github.com/mpcs2013/decisya/issues/384) pin the otel collector to 0.166.0 for ghsa-vf52-ppm4-c35w ([#391](https://github.com/mpcs2013/decisya/issues/391)) ([53e8602](https://github.com/mpcs2013/decisya/commit/53e86021097d052f025226e7dc6d14bc266b575b))
+* **images:** [#405](https://github.com/mpcs2013/decisya/issues/405) release bases .net 10.0.16 and libc6 2.39-0ubuntu8.13 ([#455](https://github.com/mpcs2013/decisya/issues/455)) ([2d9c77f](https://github.com/mpcs2013/decisya/commit/2d9c77f74646942afd198838c5e362895e0e9552))
+* **images:** caddy go 1.26.12 and x/net v0.64.0 build inputs ([#429](https://github.com/mpcs2013/decisya/issues/429) pr-1) ([#456](https://github.com/mpcs2013/decisya/issues/456)) ([9d6fca8](https://github.com/mpcs2013/decisya/commit/9d6fca86709b048e87f83023ee58cd0355756566))
+* **images:** caddy go-jose v3 ghsa-mgcc-cww5-fp2q after the [#265](https://github.com/mpcs2013/decisya/issues/265) exception lapsed ([#434](https://github.com/mpcs2013/decisya/issues/434)) ([26ee33c](https://github.com/mpcs2013/decisya/commit/26ee33cd14d8239b4a62fca3cae9ed4af834f5b8))
+* **images:** clear the 2026-11-09 scan drift on postgres, redis and caddy ([#296](https://github.com/mpcs2013/decisya/issues/296)) ([02966b4](https://github.com/mpcs2013/decisya/commit/02966b4890d2d7098c9d5651151463b70506bc84))
+* **images:** clear the 2026-11-16/18 scan drift on postgres and redis; renew the libc6 exceptions ([#325](https://github.com/mpcs2013/decisya/issues/325)) ([#348](https://github.com/mpcs2013/decisya/issues/348)) ([8b40e30](https://github.com/mpcs2013/decisya/commit/8b40e30f13dd6eb34910f243cd1d67a488d46573))
+* **images:** except the five new openssl ids, renew redis r-1 and zlib under [#347](https://github.com/mpcs2013/decisya/issues/347) ([#362](https://github.com/mpcs2013/decisya/issues/362)) ([1497c1f](https://github.com/mpcs2013/decisya/commit/1497c1f0e169ebf813a92ad4f1f2779c03f98827))
+* **images:** keycloak 26.8.2-5 pin, renew the java exception (cve-2026-91403) ([#451](https://github.com/mpcs2013/decisya/issues/451)) ([adf8c5c](https://github.com/mpcs2013/decisya/commit/adf8c5c9ce7f81f2213ceb9ba68efe59c4e87e6e))
+* **images:** keycloak 26.8.2, renew the keycloak exceptions under [#349](https://github.com/mpcs2013/decisya/issues/349) ([#349](https://github.com/mpcs2013/decisya/issues/349)) ([#351](https://github.com/mpcs2013/decisya/issues/351)) ([fe0d9c3](https://github.com/mpcs2013/decisya/commit/fe0d9c354136f6fb454b6267cb8b18f2dc1b3b4b))
+* **images:** otelcollector 0.167.0 for go-2026-7037/7038/7051/7052 (go stdlib and x/net) ([#430](https://github.com/mpcs2013/decisya/issues/430)) ([febd6c9](https://github.com/mpcs2013/decisya/commit/febd6c9a4ff0947a25d6919136dba2a9a657d7c0))
+* **web:** cross-spawn 7.1.2 for ghsa-ghv9-86vm-4v8m ([#377](https://github.com/mpcs2013/decisya/issues/377)) ([2e3ae4b](https://github.com/mpcs2013/decisya/commit/2e3ae4b545885b067780de70e89db6fb76ed29b9))
+
 ## [0.2.0](https://github.com/mpcs2013/decisya/compare/v0.1.0...v0.2.0) (2026-10-31)
 
 
