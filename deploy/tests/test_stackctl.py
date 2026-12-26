@@ -752,8 +752,8 @@ class FileContentTests(unittest.TestCase):
         data = json.loads((ROOT / ".github" / "image-scan" / "exceptions.json").read_text(encoding="utf-8"))
         by_image = {e["image"]: e for e in data["exceptions"] if e["id"] == "CVE-2016-20013"}
         for image in ("api", "bff", "migrator"):
-            self.assertEqual(by_image[image]["expires"], "2026-12-20")
-            self.assertEqual(by_image[image]["issue"], "#325")
+            self.assertEqual(by_image[image]["expires"], "2027-01-18")
+            self.assertEqual(by_image[image]["issue"], "#405")
         caps = {"#373": "2027-01-08"}
         pinned = {"postgres": set(), "redis": set(), "keycloak": set()}
         for entry in data["exceptions"]:
