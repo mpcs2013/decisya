@@ -752,10 +752,10 @@ class FileContentTests(unittest.TestCase):
         data = json.loads((ROOT / ".github" / "image-scan" / "exceptions.json").read_text(encoding="utf-8"))
         by_image = {e["image"]: e for e in data["exceptions"] if e["id"] == "CVE-2016-20013"}
         for image in ("api", "bff", "migrator"):
-            self.assertEqual(by_image[image]["expires"], "2026-12-20")
-            self.assertEqual(by_image[image]["issue"], "#325")
+            self.assertEqual(by_image[image]["expires"], "2027-01-18")
+            self.assertEqual(by_image[image]["issue"], "#405")
         caps = {"#373": "2027-01-08"}
-        pinned = {"postgres": set(), "redis": set()}
+        pinned = {"postgres": set(), "redis": set(), "keycloak": set()}
         for entry in data["exceptions"]:
             self.assertFalse(entry["image"] == "postgres" and entry["issue"] == "#265",
                              "#325 F-2: the new postgres pin clears zlib, so no postgres entry carries #265")
@@ -770,12 +770,15 @@ class FileContentTests(unittest.TestCase):
                 self.assertEqual(entry["issue"], "#408", "every caddy entry belongs to #408 (G3 M-2, route R-1)")
                 self.assertLessEqual(entry["expires"], "2027-01-18")
             if entry["image"] == "keycloak":
-                self.assertEqual(entry["issue"], "#349", "every keycloak entry belongs to #349 (G3 M-2, route R)")
-                self.assertLessEqual(entry["expires"], "2026-12-23")
+                self.assertEqual(entry["issue"], "#411", "every keycloak entry belongs to #411 (G3 re-check 2026-12-22 (2))")
+                self.assertLessEqual(entry["expires"], "2027-01-14")
+                pinned["keycloak"].add((entry["id"], entry["package"]))
                 self.assertNotIn("dev-only", entry["justification"], "the justification must describe the deployed context")
         self.assertEqual(pinned["postgres"], set(), "#373 D-8 (a): no postgres entry")
         self.assertEqual(pinned["redis"], {("CVE-2026-140044", p) for p in ("busybox", "busybox-binsh", "ssl_client")},
                          "#373 S-5: redis carries exactly the three busybox entries")
+        self.assertEqual(pinned["keycloak"], {("CVE-2026-91403", "java-21-openjdk-headless")},
+                         "#411: keycloak carries only E-1; the sqlite, glibc, NSS and guava rows have no entry")
         import datetime
         for entry in data["exceptions"]:
             if entry["image"] in ("api", "bff", "caddy", "keycloak"):

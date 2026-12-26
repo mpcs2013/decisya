@@ -19,6 +19,8 @@ It fails when the project's file:
     programs load or run), a permission mode that bypasses permissions, `enableAllProjectMcpServers`, or a hook
     of any event that names a core hook, settings or lock file;
   - registers a core hook whose file is missing, not a regular file, or empty (its content is the lock's job).
+A hook in the base's `optional_hooks` (issue #75 item 11) is never required, but a registration of it is judged as
+strictly as a core hook's; under another event or in another path form it names a core hook and fails.
 Messages name the base entry, never a value taken from the project file.
 """
 from __future__ import annotations
@@ -164,6 +166,12 @@ def _texts(value, depth=0):
             yield from _texts(v, depth + 1)
 
 
+def hook_specs(base: dict) -> list[tuple[dict, bool]]:
+    """(spec, required) for every core hook: the base hooks, then the optional ones (issue #75 item 11)."""
+    optional = base.get("optional_hooks", {}).get("PreToolUse", [])
+    return [(spec, True) for spec in base["hooks"]["PreToolUse"]] + [(spec, False) for spec in optional]
+
+
 def hook_problems(settings: dict, base: dict, root: Path | None = None) -> list[str]:
     problems: list[str] = []
     interpreters = base["interpreters"]
@@ -171,8 +179,9 @@ def hook_problems(settings: dict, base: dict, root: Path | None = None) -> list[
     entries = hooks.get("PreToolUse", []) if isinstance(hooks, dict) else []
     if not isinstance(entries, list):
         entries = []
-    for spec in base["hooks"]["PreToolUse"]:
+    for spec, required in hook_specs(base):
         script, want_tools, want_timeout = spec["script"], tool_set(spec["matcher"]), spec["timeout"]
+        label = "core hook" if required else "optional core hook"
         wanted_path = "${CLAUDE_PROJECT_DIR}/" + script
         found = 0
         reasons: list[str] = []
@@ -195,16 +204,17 @@ def hook_problems(settings: dict, base: dict, root: Path | None = None) -> list[
                 else:
                     covered |= have
         if found == 0:
-            problems.append(f"core hook {script}: it is not registered")
+            if required:  # an optional hook is off until a project registers it
+                problems.append(f"core hook {script}: it is not registered")
             continue
         if not covers_all and (want_tools is None or not want_tools <= covered):
             reasons.append("its matcher is narrower than the base")
         if reasons:
-            problems.append(f"core hook {script}: " + "; ".join(sorted(set(reasons))))
+            problems.append(f"{label} {script}: " + "; ".join(sorted(set(reasons))))
         if root is not None:
             target = root / script
             if not target.is_file() or target.is_symlink() or target.stat().st_size == 0:
-                problems.append(f"core hook {script}: the file is missing, not a regular file, or empty")
+                problems.append(f"{label} {script}: the file is missing, not a regular file, or empty")
     return problems
 
 
@@ -268,7 +278,7 @@ def switch_off_problems(settings: dict, base: dict) -> list[str]:
         problems.append("permissions.defaultMode must not bypass permissions")
     if settings.get("enableAllProjectMcpServers"):
         problems.append("enableAllProjectMcpServers must not be set")
-    core_paths = {"${CLAUDE_PROJECT_DIR}/" + s["script"] for s in base["hooks"]["PreToolUse"]}
+    core_paths = {"${CLAUDE_PROJECT_DIR}/" + s["script"] for s, _ in hook_specs(base)}
     hooks = settings.get("hooks")
     if isinstance(hooks, dict):
         for event, entries in hooks.items():
@@ -313,6 +323,16 @@ def check_base(base: dict) -> None:
           and isinstance(base["interpreters"], list) and base["interpreters"]
           and isinstance(base["deny"], list) and isinstance(base["hooks"], dict)
           and isinstance(base["hooks"].get("PreToolUse"), list))
+    optional = base.get("optional_hooks", {"PreToolUse": []})
+    ok = ok and isinstance(optional, dict) and set(optional) == {"PreToolUse"} \
+        and isinstance(optional["PreToolUse"], list)
+    if ok:
+        specs = base["hooks"]["PreToolUse"] + optional["PreToolUse"]
+        scripts = [s.get("script") if isinstance(s, dict) else None for s in specs]
+        ok = all(isinstance(s, dict) and set(s) == {"matcher", "script", "timeout"}
+                 and isinstance(s["script"], str) and re.fullmatch(r"\.claude/hooks/[a-z_]+\.py", s["script"])
+                 and isinstance(s["timeout"], int) and not isinstance(s["timeout"], bool)
+                 for s in specs) and len(set(scripts)) == len(scripts)
     if not ok:
         raise FloorError(".claude/base-settings.json has the wrong shape")
 
@@ -342,4 +362,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

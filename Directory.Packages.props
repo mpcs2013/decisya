@@ -106,5 +106,10 @@
     <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
     <!-- #166's transitive MessagePack pin (GHSA-qhrr-8q5h-9q3h) is gone since #318: Aspire.Hosting 13.6.5
          depends on MessagePack 2.5.307 directly, above StreamJsonRpc 2.25.29's 2.5.302. -->
+    <!-- #452 transitive pin (GHSA-r5w3-c3gf-w53h, High, fixed in 18.1.2; no NuGet audit suppression):
+         Aspire.Hosting 13.6.5 and its Hosting packages resolve YamlDotNet 18.1.0 (AppHost and
+         AppHost.Tests only). 18.1.2 was published 2026-12-20; a security update, so ADR-0014 item 4's
+         cooldown does not delay it. Drop the pin once Aspire resolves 18.1.2 or later on its own. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

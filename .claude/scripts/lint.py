@@ -35,11 +35,16 @@ Exit 1 with one "path:line: message" per problem. Checks:
  21. No raw invisible or bidirectional control character (a zero-width space, a direction mark or override, a soft
      hyphen, a byte-order mark after the start, a tag character, a variation selector, a control character other
      than tab and line ends, a letter that shows nothing) in a file under .claude/ or CLAUDE.md, or in a text file
-     under a path `lint_invisible_paths` in project.json lists: it can hide text from a reviewer. Code writes it as a
-     \\u escape.
-Warnings, printed but never counted: an installed pack's build-logic files that the shared deny list lacks
-(bootstrap's list for that pack); an installed pack's plan folder that the shared deny list lacks (docs/intake/** for
-the intake pack, docs/plan/** for the planning pack); an agent lane over the signers, revoked-keys or notice-signers
+     that git tracks or would track under a path `lint_invisible_paths` in project.json lists (a name ending with a
+     core type or one `lint_invisible_suffixes` lists): it can hide text from a reviewer. Code writes it as a
+     \\u escape. When git cannot list those files, that is a problem and none of them is read. With `--pre-commit`
+     (for a project's own pre-commit hook) only the staged files under those paths are read; CI and the pre-push
+     check read them all.
+ 22. A docs_set.root in project.json (the documentation set, issue #75 item 13) is not, does not lie in and does not
+     contain a gate owner's write lane, and passes through no link or junction.
+Warnings, printed but never counted: a committed docs_set.root the shared deny list lacks; an installed pack's
+build-logic files that the shared deny list lacks (bootstrap's list for that pack); an installed pack's plan folder
+that the shared deny list lacks (docs/intake/** for the intake pack, docs/plan/** for the planning pack); an agent lane over the signers, revoked-keys or notice-signers
 file; an expiring signer line; a lock.py verify call in a workflow that disagrees with lock.revoked_file; a core agent's
 lane beyond the area its text names by default; an own agent whose file states no deny rule or no tool rule; a Bash,
 PowerShell or Monitor settings rule that names a reference folder; a `prereqs` key that names no skill in .claude/skills.
@@ -425,60 +430,128 @@ def check_invisible(path: Path) -> None:
             start += found + 1
 
 
-INVISIBLE_EXTRA_SUFFIXES = {".md", ".json", ".py", ".cs", ".csproj", ".yml", ".yaml", ".txt"}
+INVISIBLE_EXTRA_SUFFIXES = (".md", ".json", ".py", ".cs", ".csproj", ".yml", ".yaml", ".txt")
 
 
 def _linked(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
-def invisible_extra_files(entries: list[str], blocked: list[str],
-                          references: list[str]) -> tuple[list[Path], list[str]]:
-    """Check 21's extra files (issue #68 item 6): the text files at or under each `lint_invisible_paths` entry, walked
-    without following a link or a junction, and never into `.git`, a folder the secret guard blocks or a reference
-    folder, at any depth (the security review of issue #68). An entry that does not exist, that is or passes through
-    a link, or that does not resolve to a path strictly inside the repository, is a warning and is not read."""
+_GIT_PATHSPEC_VARIABLES = frozenset({"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS",
+                                     "GIT_ICASE_PATHSPECS"})
+
+
+def _git_listed(entries: list[str], staged_only: bool = False) -> list[str] | str:
+    """The repository-relative paths git tracks or would track (not ignored) under the entries, or, staged only, the
+    files the next commit adds or changes there (issue #75 item 7); or why git could not list them (issue #75 item 4).
+    Pathspecs are literal and without case, as the entries are compared everywhere."""
+    # no rename detection (it reads blobs, which a partial clone would fetch) and a link turned into a file (T)
+    # included; --relative gives paths as ls-files does (the security review of issue #75)
+    listing = ["diff", "--cached", "--name-only", "-z", "--no-renames", "--relative", "--diff-filter=ACMRT"] \
+        if staged_only else ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    # a pathspec variable in the environment would make git read the `:(icase,literal)` prefix as part of the name and
+    # list nothing; lazy fetching would reach the network (the security review of issue #75)
+    env = {name: value for name, value in os.environ.items() if name not in _GIT_PATHSPEC_VARIABLES}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+    try:
+        result = subprocess.run([_claudecfg.trusted_program("git", ROOT), *listing,
+                                 "--", *(f":(icase,literal){entry}" for entry in entries)],
+                                cwd=ROOT, capture_output=True, stdin=subprocess.DEVNULL, check=False, timeout=60,
+                                env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"git could not be run ({type(exc).__name__})"
+    if result.returncode != 0:
+        return "git could not list them (not a git repository, or git failed)"
+    return sorted({os.fsdecode(path) for path in result.stdout.split(b"\0") if path})
+
+
+def invisible_extra_files(entries: list[str], blocked: list[str], references: list[str], capture_folder: str = "",
+                          suffixes: list[str] = (), staged_only: bool = False) -> tuple[list[Path], list[str], list[str]]:
+    """Check 21's extra files (issue #68 item 6): the text files at or under each `lint_invisible_paths` entry that git
+    tracks or would track (issue #75 item 4), so an ignored file or folder (build output, local data) is never read
+    and never walked. Never through a link or a junction, and never in `.git`, a folder the secret guard blocks, a
+    reference folder, a `.local.` folder or the usage capture folder, at any depth. An entry that does not exist, that
+    is or passes through a link, or that does not resolve to a path strictly inside the repository, is a warning and
+    is not read. Returns the files, the warnings and the problems: when git cannot list the files, none is read and
+    that is a problem (fail closed). Staged only (`--pre-commit`), it reads the staged files there and nothing else:
+    what the commit does not hold cannot bring a character into it, and CI reads every file."""
     files: list[Path] = []
     warnings: list[str] = []
     root = ROOT.resolve()
-    skipped = {name.lower() for name in references} | {".git"}
+    skipped = {name.casefold() for name in references} | {".git", "__pycache__"}
+    capture = [part.casefold() for part in capture_folder.split("/")] if capture_folder else []
+    readable = tuple(INVISIBLE_EXTRA_SUFFIXES) + tuple(suffixes)
 
     def walked(name: str) -> bool:
-        return name != "__pycache__" and name.lower() not in skipped and not _claudecfg.guard_blocks(name, blocked)
+        lower = name.casefold()
+        return lower not in skipped and not lower.startswith(".local.") and not _claudecfg.guard_blocks(name, blocked)
 
+    def allowed(parts: tuple[str, ...] | list[str]) -> bool:
+        return all(walked(part) for part in parts) and \
+            not (capture and [part.casefold() for part in parts[:len(capture)]] == capture)
+
+    def where(i: int, entry: str) -> str:
+        return f"{PROJECT_REL}: warning: lint_invisible_paths[{i}] ({entry})"
+
+    kept: list[tuple[int, str]] = []
     for i, entry in enumerate(entries):
-        where = f"{PROJECT_REL}: warning: lint_invisible_paths[{i}] ({entry})"
         parts = entry.split("/")
         if any(_linked(ROOT.joinpath(*parts[:n])) for n in range(1, len(parts) + 1)):
-            warnings.append(f"{where} is or passes through a link or junction; check 21 does not read it")
+            warnings.append(f"{where(i, entry)} is or passes through a link or junction; check 21 does not read it")
             continue
         target = ROOT.joinpath(*parts)
         if not target.exists():
-            warnings.append(f"{where} does not exist; check 21 found nothing to read there")
+            warnings.append(f"{where(i, entry)} does not exist; check 21 found nothing to read there")
             continue
         resolved = target.resolve()
         inside = resolved != root and root in resolved.parents
         if not inside or not all(walked(part) for part in resolved.relative_to(root).parts):
-            warnings.append(f"{where} does not resolve to a path inside the repository that check 21 may read; it is "
-                            "not read")
+            warnings.append(f"{where(i, entry)} does not resolve to a path inside the repository that check 21 may "
+                            "read; it is not read")
             continue
-        if target.is_file():
-            if target.suffix.lower() in INVISIBLE_EXTRA_SUFFIXES:
-                files.append(target)
-            else:
-                warnings.append(f"{where} is not a file check 21 reads (it reads "
-                                f"{', '.join(sorted(INVISIBLE_EXTRA_SUFFIXES))})")
+        if target.is_file() and not target.name.lower().endswith(readable):
+            warnings.append(f"{where(i, entry)} is not a file check 21 reads (it reads names ending with "
+                            f"{', '.join(sorted(readable))})")
             continue
-        if not target.is_dir():
-            warnings.append(f"{where} is neither a file nor a folder; check 21 does not read it")
+        if not target.is_file() and not target.is_dir():
+            warnings.append(f"{where(i, entry)} is neither a file nor a folder; check 21 does not read it")
             continue
-        for folder, dirs, names in os.walk(target):  # never follows a link to a folder
-            here = Path(folder)
-            dirs[:] = sorted(d for d in dirs if walked(d) and not _linked(here / d))
-            files += [here / name for name in sorted(names)
-                      if Path(name).suffix.lower() in INVISIBLE_EXTRA_SUFFIXES and not _linked(here / name)
-                      and (here / name).is_file()]
-    return files, warnings
+        kept.append((i, entry))
+    if not kept:
+        return files, warnings, []
+    listed = _git_listed([entry for _, entry in kept], staged_only)
+    if isinstance(listed, str):
+        return files, warnings, [f"{PROJECT_REL}:1: check 21 cannot list the files under lint_invisible_paths that "
+                                 f"git tracks: {listed}; none of them was read"]
+    lowered = [(i, entry, entry.lower()) for i, entry in kept]
+    seen: set[int] = set()
+    for rel in listed:
+        lower = rel.lower()
+        owners = [i for i, _, prefix in lowered if lower == prefix or lower.startswith(prefix + "/")]
+        if not owners:
+            continue
+        seen.update(owners)
+        parts = rel.split("/")
+        if not allowed(parts) or _claudecfg.secret_file_name(parts[-1]) or not parts[-1].lower().endswith(readable):
+            continue
+        path = ROOT.joinpath(*parts)
+        if any(_linked(ROOT.joinpath(*parts[:n])) for n in range(1, len(parts) + 1)) or not path.is_file():
+            continue
+        # the names on disk too, not only git's: on Windows a short (8.3) name or another spelling can reach a
+        # folder the rules skip (the security review of issue #75)
+        resolved = path.resolve()
+        if root not in resolved.parents or not allowed(resolved.relative_to(root).parts) or \
+                _claudecfg.secret_file_name(resolved.name):
+            continue
+        files.append(path)
+    if staged_only:
+        warnings.append(f"{PROJECT_REL}: warning: check 21 read only the {len(files)} staged file(s) under "
+                        "lint_invisible_paths (--pre-commit); CI and the pre-push check read them all")
+    else:
+        warnings += [f"{where(i, entry)} holds no file git tracks or would track (it is ignored, a submodule, or its "
+                     "case differs from the index); check 21 found nothing to read there"
+                     for i, entry in kept if i not in seen]
+    return files, warnings, []
 
 
 def check_roster() -> None:
@@ -581,6 +654,23 @@ def check_agent_tools(agent: Path, data: dict[str, str], text: list[str]) -> Non
         elif entry not in AGENT_TOOL_NAMES:
             report(agent, line, f"tool '{entry}' is not one the hook can freeze (allowed: "
                                 f"{', '.join(sorted(AGENT_TOOL_NAMES))}, Bash(...))")
+
+
+def docs_set_findings(project: dict, config: dict, deny: list[str]) -> tuple[list[str], list[str]]:
+    """Check 22: a docs_set.root that project.json names is never mixed with a gate folder and passes through no link
+    or junction; a committed root the shared deny list lacks is a warning, since an agent could then overwrite the
+    owner's approved documents. The default root is judged by docs_check.py when the owner starts the set."""
+    if "docs_set" not in project:
+        return [], []
+    root = project["docs_set"]["root"]
+    problems = [f"{PROJECT_REL}:1: docs_set.root {root} {problem}"
+                for problem in (_claudecfg.docs_root_gate_problem(root, config),
+                                _claudecfg.docs_root_disk_problem(root, ROOT)) if problem]
+    warnings = []
+    if _claudecfg.docs_mode(root) == "committed" and f"{root}/**".casefold() not in {d.casefold() for d in deny}:
+        warnings.append(f".claude/boundaries.json: warning: the shared deny list lacks {root}/**, so an agent may "
+                        "write into the documentation set, whose documents the owner approves")
+    return problems, warnings
 
 
 def capture_folder_problem(folder: str) -> str | None:
@@ -1017,7 +1107,13 @@ def unreadable_files(paths: list[Path]) -> set[Path]:
     return bad
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = [] if argv is None else argv
+    if argv not in ([], ["--pre-commit"]):
+        print("usage: lint.py [--pre-commit]  (--pre-commit: check 21 reads only the staged files under "
+              "lint_invisible_paths, for a pre-commit hook)", file=sys.stderr)
+        return 2
+    staged_only = argv == ["--pre-commit"]
     agents = sorted((CLAUDE / "agents").glob("*.md"))
     skill_dirs = sorted(p.parent for p in (CLAUDE / "skills").glob("*/SKILL.md"))
     skills = {d.name for d in skill_dirs}  # an unreadable skill still exists: references to it are not dangling
@@ -1114,6 +1210,9 @@ def main() -> int:
                                              "lock.notice_signers_file")
             warnings += lane_beyond_default_warnings(config.get("agents", {}))
             warnings += own_agent_rule_warnings(agent_names, config.get("agents", {}))
+            docs_problems, docs_warnings = docs_set_findings(project, config, deny)
+            problems.extend(docs_problems)
+            warnings += docs_warnings
         # a prereqs key no installed skill has: `prereqs.py <skill>` would say no checks are configured for the
         # skill the key meant (the security review of issue #68)
         warnings += [f"{PROJECT_REL}: warning: prereqs lists '{name}', which names no skill in .claude/skills; check "
@@ -1132,10 +1231,12 @@ def main() -> int:
                 settings = None  # floors.py reports an unreadable settings.json
             problems.extend(reference_folder_problems(references, deny, settings))
             warnings += reference_shell_rule_warnings(references, settings)
-        extra_files, extra_warnings = invisible_extra_files(project.get("lint_invisible_paths", []),
-                                                            project["secret_guard"]["blocked_folders"],
-                                                            project["secret_guard"].get("reference_folders", []))
+        extra_files, extra_warnings, extra_problems = invisible_extra_files(
+            project.get("lint_invisible_paths", []), project["secret_guard"]["blocked_folders"],
+            project["secret_guard"].get("reference_folders", []), project["usage"]["capture_folder"],
+            project.get("lint_invisible_suffixes", []), staged_only)
         warnings += extra_warnings
+        problems.extend(extra_problems)
         extra_files = [p for p in dict.fromkeys(extra_files) if p not in unreadable]
         unreadable |= unreadable_files(extra_files)
         for path in extra_files:
@@ -1179,4 +1280,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.exit(main(sys.argv[1:]))

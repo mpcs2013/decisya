@@ -135,7 +135,7 @@ CORE_AGENT_LANES = {
     "product-owner": ["docs/requirements/**"],
     "security-reviewer": ["docs/security/**"],
     "tech-writer": ["README.md", "docs/runbooks/**"],
-    "test-engineer": ["tests/**"],
+    "test-engineer": ["tests/**", "docs/traceability/**"],  # G5 writes its own file (issue #75 item 20)
 }
 ROSTER_REL = "docs/ai/README.md"
 ROSTER_PAGE = "# Agents\n\n<!-- roster:begin generated -->\n<!-- roster:end -->\n"
@@ -639,7 +639,7 @@ def run_checks(root: Path) -> bool:
                         ("interpreter", [".claude/scripts/prereqs.py", "interpreter"])):
         try:
             run = subprocess.run([sys.executable, "-I", "-B", *argv], cwd=root, capture_output=True, text=True,
-                                 timeout=CHECK_TIMEOUT, check=False)
+                                 encoding="utf-8", errors="replace", timeout=CHECK_TIMEOUT, check=False)  # #75 item 1
             passed, output = run.returncode == 0, run.stdout + run.stderr
         except subprocess.TimeoutExpired:
             passed, output = False, f"did not finish in {CHECK_TIMEOUT} s"
@@ -800,4 +800,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

@@ -494,7 +494,8 @@ def main(argv: list[str] | None = None) -> int:
     mapping.add_argument("--thread", default=None)
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):  # handoff text is any Unicode; a Windows pipe defaults to a code page
-        stream.reconfigure(encoding="utf-8")
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     if args.cmd == "map":
         return record_mapping(args.slug, args.pairs, args.thread)
     folder = Path(args.folder)

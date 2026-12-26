@@ -3,7 +3,6 @@
   "name": "dotnet",
   "agent_tools": {
     "test-engineer": ["dotnet build *", "dotnet test *"],
-    "security-reviewer": ["dotnet list package --vulnerable", "dotnet list package --vulnerable --include-transitive"],
     "tech-writer": ["dotnet --version", "dotnet --list-sdks", "dotnet new list"]
   },
   "allowed_options": {"dotnet": ["a", "arch", "c", "configuration", "deprecated", "exclude", "f", "filter-class", "filter-method", "filter-namespace", "filter-not-class", "filter-not-method", "filter-not-namespace", "filter-not-trait", "filter-trait", "force-evaluate", "format", "framework", "h", "help", "highest-minor", "highest-patch", "ignore-exit-code", "include", "include-transitive", "info", "interactive", "list-runtimes", "list-sdks", "list-tests", "locked-mode", "m", "maxcpucount", "minimum-expected-tests", "no-ansi", "no-build", "no-dependencies", "no-incremental", "no-progress", "no-restore", "nologo", "os", "outdated", "project", "r", "runtime", "severity", "treenode-filter", "v", "verbosity", "verify-no-changes", "version", "vulnerable", "warnaserror"]},
