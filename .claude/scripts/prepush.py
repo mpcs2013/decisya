@@ -216,6 +216,17 @@ def run_step(title: str, argv: list[str], extra_env: dict[str, str] | None = Non
     return subprocess.run(argv, cwd=ROOT, check=False, env=env).returncode == 0
 
 
+def pack_step_argv(argv: list[str]) -> list[str] | None:
+    """A pack step's arguments with its program resolved by the trusted lookup, as git is: never a program the
+    repository supplies, such as a `dotnet.exe` at its root, which Windows would find first (the documentation set's
+    review of issue #75). None, with the reason printed, when no such program is found."""
+    try:
+        return [claudecfg.trusted_program(argv[0], ROOT), *argv[1:]]
+    except claudecfg.ProgramNotFound as exc:
+        print(f"prepush: {safe(argv[0])} not found: {safe(str(exc))}", file=sys.stderr)
+        return None
+
+
 def pack_env(pack: str) -> dict[str, str]:
     """The pack's `prepush_env` variable, when the project sets the key that names it (as the project's CI does)."""
     spec = PROJECT["pack_prepush_env"].get(pack)
@@ -304,7 +315,8 @@ def main(env: dict[str, str] | None = None, run_steps: bool = True) -> int:
         for pack in STEPS:
             extra_env = pack_env(pack)
             for step in pack_steps(pack):
-                if not run_step(step["title"], step_argv(pack, step["argv"]), extra_env):
+                argv = pack_step_argv(step_argv(pack, step["argv"]))
+                if argv is None or not run_step(step["title"], argv, extra_env):
                     failed.append(step["title"])
                     break  # a later step of the same pack depends on this one (a test after its build)
 
@@ -316,4 +328,7 @@ def main(env: dict[str, str] | None = None, run_steps: bool = True) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # UTF-8 whatever the console code page (issue #75 item 1)
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

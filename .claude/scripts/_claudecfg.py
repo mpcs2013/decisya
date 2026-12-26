@@ -139,17 +139,25 @@ _INVISIBLE_POINTS = frozenset((0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180F, 0
 _INVISIBLE_RANGES = ((0x180B, 0x180D), (0xFE00, 0xFE0F), (0xE0000, 0xE007F), (0xE0100, 0xE01EF))
 
 
+# Every character but tab, line feed, carriage return and printable ASCII: only these can be invisible, so the rule
+# below runs on them alone (issue #75 item 7: lint spent most of its time testing ordinary ASCII text one character
+# at a time). An ASCII character found here is a control character, always invisible.
+_CANDIDATE = re.compile(r"[^\t\n\r\x20-\x7e]")
+
+
+def _invisible(ch: str) -> bool:
+    point = ord(ch)
+    return (unicodedata.category(ch) in ("Cf", "Cc", "Co", "Zl", "Zp") or point in _INVISIBLE_POINTS
+            or any(low <= point <= high for low, high in _INVISIBLE_RANGES))
+
+
 def invisible_at(text: str) -> int | None:
     """The index of the first character in `text` a reviewer cannot see, or None. Lint and roster use it. The intake,
     status and planning packs keep their own, stricter rule for the text values they read (unassigned and surrogate
     code points refused too), with this function's added code points copied in."""
-    for index, ch in enumerate(text):
-        if ch in "\t\n\r":
-            continue
-        point = ord(ch)
-        if (unicodedata.category(ch) in ("Cf", "Cc", "Co", "Zl", "Zp") or point in _INVISIBLE_POINTS
-                or any(low <= point <= high for low, high in _INVISIBLE_RANGES)):
-            return index
+    for match in _CANDIDATE.finditer(text):
+        if _invisible(match.group()):
+            return match.start()
     return None
 
 
@@ -393,7 +401,8 @@ def parse_project(text: str, packs_dir: Path | None = None) -> dict:
     _check_characters(data)
     _keys(data, ["schema", "repository", "packs", "agent_boundaries", "secret_guard", "gates", "prepush", "prereqs",
                  "lock", "templates", "usage"], "",
-          optional={"$comment", "lint_patterns", "lint_invisible_paths", "labels"})
+          optional={"$comment", "lint_patterns", "lint_invisible_paths", "lint_invisible_suffixes", "labels",
+                    "docs_set"})
     if "$comment" in data:
         _string(data["$comment"], "$comment", 1, 2000)
     if _integer(data["schema"], "schema") != 1:
@@ -667,8 +676,8 @@ def _pattern(value: str, path: str) -> re.Pattern[str]:
     return compiled
 
 
-def _patterns(value: object, path: str, low: int, path_class: bool, probes: bool = False) -> list[str]:
-    for i, item in enumerate(_strings(value, path, low, 50)):
+def _patterns(value: object, path: str, low: int, path_class: bool, probes: bool = False, high: int = 50) -> list[str]:
+    for i, item in enumerate(_strings(value, path, low, high)):
         where = f"{path}[{i}]"
         compiled = _pattern(item, where)
         if path_class:
@@ -727,7 +736,7 @@ def _project_sections(data: dict) -> None:
 
     section = _object(data["gates"], "gates")
     _keys(section, ["approvers", "ci_tooling_paths", "dependency_paths", "review_required_paths", "docs_line_from",
-                    "dependency_bot_branches"], "gates")
+                    "dependency_bot_branches"], "gates", optional={"package_manifest_paths"})
     # the people who may approve a skipped gate; gates.py accepts "approved: <one of them> YYYY-MM-DD"
     approvers = _strings(section["approvers"], "gates.approvers", 1, 10, length=60)
     for i, item in enumerate(approvers):
@@ -754,6 +763,12 @@ def _project_sections(data: dict) -> None:
     _patterns(section["ci_tooling_paths"], "gates.ci_tooling_paths", 1, path_class=True)
     _patterns(section["dependency_paths"], "gates.dependency_paths", 1, path_class=True)
     _patterns(section["review_required_paths"], "gates.review_required_paths", 0, path_class=False)
+    if "package_manifest_paths" in section:  # manifests core does not read (Maven, Gradle): a change needs G3
+        _patterns(section["package_manifest_paths"], "gates.package_manifest_paths", 1, path_class=True,
+                  high=PACKAGE_MANIFEST_PATHS_MAX)
+        for i, item in enumerate(section["package_manifest_paths"]):  # gates.py matches them without case
+            if any(re.search(item, probe, re.IGNORECASE) for probe in _PATH_CLASS_PROBES):
+                _invalid(f"gates.package_manifest_paths[{i}]", "must not match an empty or arbitrary path")
 
     section = _object(data["prepush"], "prepush")
     _keys(section, ["commit_message_check", "ignore_paths", "ignore_markdown"], "prepush", optional={"warn_prefixes"})
@@ -783,26 +798,6 @@ def _project_sections(data: dict) -> None:
             for key in ("pattern", "allowed_if"):
                 if key in item:
                     _pattern(_string(item[key], f"{where}.{key}", 1, 300), f"{where}.{key}")
-
-    # extra files and folders that lint check 21 covers beside .claude/ and CLAUDE.md (issue #68 item 6): they only
-    # add, and never reach into a folder the secret guard blocks or a reference folder, which lint must not read
-    if "lint_invisible_paths" in data:
-        blocked = data["secret_guard"]["blocked_folders"]
-        references = {name.lower() for name in data["secret_guard"].get("reference_folders", [])}
-        entries = _strings(data["lint_invisible_paths"], "lint_invisible_paths", 1, LINT_INVISIBLE_PATHS_MAX,
-                           unique=True, length=100)
-        if len({entry.lower() for entry in entries}) != len(entries):
-            _invalid("lint_invisible_paths", "each path may appear once, compared without case")
-        for i, entry in enumerate(entries):
-            where = f"lint_invisible_paths[{i}]"
-            _rel_path(entry, where)
-            parts = entry.split("/")
-            if parts[0].lower() in {".claude", ".git"}:
-                _invalid(where, "must be outside .claude/ and .git/ (check 21 covers .claude/ already)")
-            if any(guard_blocks(part, blocked) for part in parts):
-                _invalid(where, "must not be or lie in a folder the secret guard blocks")
-            if any(part.lower() in references for part in parts):
-                _invalid(where, "must not be or lie in a reference folder (secret_guard.reference_folders)")
 
     section = _object(data["lock"], "lock")
     _keys(section, ["signers_file"], "lock",
@@ -852,6 +847,51 @@ def _project_sections(data: dict) -> None:
         _invalid("usage.capture_folder", "must not be or lie in a reference folder (secret_guard.reference_folders)")
     _match(_string(section["project_id"], "usage.project_id", 7, 7), _PROJECT_ID, "usage.project_id",
            "GL- and four digits")
+
+    # extra files and folders that lint check 21 covers beside .claude/ and CLAUDE.md (issue #68 item 6): they only
+    # add, and never reach into a folder the secret guard blocks, a reference folder, a `.local.` folder or the usage
+    # capture folder, which lint must not read (issue #75 item 5; checked after usage, whose folder it compares)
+    if "lint_invisible_paths" in data:
+        blocked = data["secret_guard"]["blocked_folders"]
+        references = {name.lower() for name in data["secret_guard"].get("reference_folders", [])}
+        capture = data["usage"]["capture_folder"].lower().split("/")
+        entries = _strings(data["lint_invisible_paths"], "lint_invisible_paths", 1, LINT_INVISIBLE_PATHS_MAX,
+                           unique=True, length=100)
+        if len({entry.lower() for entry in entries}) != len(entries):
+            _invalid("lint_invisible_paths", "each path may appear once, compared without case")
+        for i, entry in enumerate(entries):
+            where = f"lint_invisible_paths[{i}]"
+            _rel_path(entry, where)
+            parts = entry.split("/")
+            if parts[0].lower() in {".claude", ".git"}:
+                _invalid(where, "must be outside .claude/ and .git/ (check 21 covers .claude/ already)")
+            if any(guard_blocks(part, blocked) for part in parts):
+                _invalid(where, "must not be or lie in a folder the secret guard blocks")
+            if any(part.lower() in references for part in parts):
+                _invalid(where, "must not be or lie in a reference folder (secret_guard.reference_folders)")
+            if any(part.lower().startswith(".local.") for part in parts):
+                _invalid(where, "must not be or lie in a .local. folder (each is the project's own local data)")
+            if [part.lower() for part in parts[:len(capture)]] == capture:
+                _invalid(where, "must not be or lie in the usage capture folder (usage.capture_folder)")
+    # further file types check 21 reads under those paths (issue #75 item 6): a file whose name ends with one is read;
+    # never a type that names secrets (a dotenv file, a key or certificate store)
+    if "lint_invisible_suffixes" in data:
+        suffixes = _strings(data["lint_invisible_suffixes"], "lint_invisible_suffixes", 1,
+                            LINT_INVISIBLE_SUFFIXES_MAX, unique=True, length=31)
+        for i, suffix in enumerate(suffixes):
+            where = f"lint_invisible_suffixes[{i}]"
+            _match(suffix, _LINT_SUFFIX, where, "a dot and 1 to 30 lower-case letters, digits, '.', '_' or '-'")
+            if secret_file_name(suffix):
+                _invalid(where, "must not name a secret file type (a dotenv file, a key or certificate store)")
+
+    # the documentation set's root (issue #75 item 13): its mode follows from the root alone; checked after usage and
+    # secret_guard, whose folders it compares
+    if "docs_set" in data:
+        section = _object(data["docs_set"], "docs_set")
+        _keys(section, ["root"], "docs_set")
+        root = _string(section["root"], "docs_set.root", 1, DOCS_ROOT_MAX)
+        if problem := docs_root_shape_problem(root, data):
+            _invalid("docs_set.root", problem)
 
     skills = _object(data["prereqs"], "prereqs")
     if len(skills) > 50:
@@ -1109,6 +1149,160 @@ REVIEWED_OPTIONS = {"dotnet": frozenset({
 REVIEWED_VERBS = {"npm": frozenset({"run", "run-script", "test", "ls", "outdated", "audit"})}
 LINT_PATTERNS_MAX = 30
 LINT_INVISIBLE_PATHS_MAX = 20
+LINT_INVISIBLE_SUFFIXES_MAX = 20
+PACKAGE_MANIFEST_PATHS_MAX = 10
+
+# --- the documentation set (issue #75 item 13): its root, its mode, and the folders it may never share ---
+DOCS_ROOT_DEFAULT = ".local.docs/handbook"
+DOCS_ROOT_MAX = 100
+DOCS_LOCAL_FOLDER = ".local.docs"  # a root below it is local mode: git-ignored, as the overview set
+DOCS_OVERVIEW_FOLDER = ".local.docs/overview"
+# the agents that own a gate (gates.py GATE_OWNER; a test keeps the two equal) and the gate manifests' folder
+GATE_OWNER_AGENTS = frozenset({"product-owner", "architect", "security-reviewer", "test-engineer"})
+GATE_MANIFEST_FOLDER = "docs/ai/pipeline"
+# the paths the set writes below its root, probed against each gate owner's lane globs; the files it really wrote
+# are judged again by docs_check.py (docs_path_gate_problem)
+DOCS_PROBES = ("README.md", "x.md", "x.html", "specs/x.md", "specs/x.html", "runbooks/x.md", "runbooks/x.html",
+               "_archive/x.md", "_archive/x.html")
+DOCS_SUBFOLDERS = ("specs", "runbooks", "_archive")
+
+
+def docs_root(project: dict) -> str:
+    """The documentation set's root: docs_set.root, or the default."""
+    return (project.get("docs_set") or {}).get("root", DOCS_ROOT_DEFAULT)
+
+
+def docs_mode(root: str) -> str:
+    """`local` for a root whose first segment is exactly .local.docs, `committed` for every other root."""
+    return "local" if root.split("/")[0] == DOCS_LOCAL_FOLDER else "committed"
+
+
+def _overlaps(a: list[str], b: list[str]) -> bool:
+    """Whether one folder is, lies in or contains the other (segments compared without case)."""
+    a, b = [p.casefold() for p in a], [p.casefold() for p in b]
+    return a[:len(b)] == b or b[:len(a)] == a
+
+
+def docs_root_shape_problem(root: str, project: dict) -> str | None:
+    """Why the set's root cannot be used, from the text and project.json alone; None when it can. The loader runs it
+    on docs_set.root, and lint and docs_check.py on the root in use, the default included."""
+    if not _REL_PATH.fullmatch(root) or len(root) > DOCS_ROOT_MAX:
+        return "must be a repository-relative folder of at most 100 characters"
+    parts = root.split("/")
+    if any(part in (".", "..") or part.endswith(".") for part in parts):
+        return "must have no '.' or '..' segment and no segment that ends in '.'"
+    folded = [part.casefold() for part in parts]
+    if {".claude", ".git", ".github"} & set(folded):
+        return "must have no .claude, .git or .github segment"
+    if folded[0] == DOCS_LOCAL_FOLDER and parts[0] != DOCS_LOCAL_FOLDER:
+        return "must write .local.docs exactly so, in lower case (git's exclude line is case-sensitive)"
+    if docs_mode(root) == "local":
+        if len(parts) < 2:
+            return "must be a folder of its own below .local.docs/, not .local.docs/ itself"
+        if _overlaps(parts, DOCS_OVERVIEW_FOLDER.split("/")):
+            return "must not be or lie in the overview set's folder .local.docs/overview/"
+    if any(part.startswith(".local.") for part in folded[1 if docs_mode(root) == "local" else 0:]):
+        return "must hold no .local. folder other than .local.docs as its first segment"
+    if any(guard_blocks(part, project["secret_guard"]["blocked_folders"]) for part in parts):
+        return "must not be or lie in a folder the secret guard blocks (secret_guard.blocked_folders)"
+    references = {name.casefold() for name in project["secret_guard"].get("reference_folders", [])}
+    if any(part in references for part in folded):
+        return "must not be or lie in a reference folder (secret_guard.reference_folders)"
+    if _overlaps(parts, project["usage"]["capture_folder"].split("/")):
+        return "must not be, lie in or contain the usage capture folder (usage.capture_folder)"
+    if _overlaps(parts, GATE_MANIFEST_FOLDER.split("/")):
+        return f"must not be, lie in or contain the gate manifests' folder {GATE_MANIFEST_FOLDER}/"
+    return None
+
+
+def _lane_folder(glob: str) -> list[str]:
+    """The literal folder a lane glob starts with: up to the last '/' before its first wildcard."""
+    cut = min([glob.index(c) for c in "*?[" if c in glob] or [len(glob)])
+    head = glob[:cut]
+    return [part for part in head[:head.rfind("/")].split("/") if part] if "/" in head else []
+
+
+def _lane_regex(glob: str) -> re.Pattern[str]:
+    out, i = "", 0
+    while i < len(glob):
+        if glob.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif glob[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        else:
+            out, i = out + re.escape(glob[i]), i + 1
+    return re.compile(f"^{out}$", re.IGNORECASE)
+
+
+def docs_root_gate_problem(root: str, boundaries: dict) -> str | None:
+    """Why the root is mixed with a gate folder: it is, lies in or contains a gate owner's lane folder, or a path the
+    set writes falls in such a lane (compared without case); None otherwise."""
+    parts = root.split("/")
+    for agent in sorted(GATE_OWNER_AGENTS):
+        for glob in (boundaries.get("agents") or {}).get(agent, []):
+            if not isinstance(glob, str):
+                continue
+            folder = _lane_folder(glob)
+            if (folder and _overlaps(parts, folder)) or any(_lane_regex(glob).match(f"{root}/{probe}")
+                                                            for probe in DOCS_PROBES):
+                return f"must not be mixed with a gate folder: it overlaps {agent}'s write lane {glob}"
+    return None
+
+
+def docs_path_gate_problem(path: str, boundaries: dict) -> str | None:
+    """Why a path the set wrote falls in a gate owner's write lane (compared without case); None otherwise."""
+    for agent in sorted(GATE_OWNER_AGENTS):
+        for glob in (boundaries.get("agents") or {}).get(agent, []):
+            if isinstance(glob, str) and _lane_regex(glob).match(path):
+                return f"lies in {agent}'s write lane {glob}; the set is never mixed with a gate folder"
+    return None
+
+
+def docs_root_disk_problem(root: str, repo: Path) -> str | None:
+    """Why the root on disk cannot be used: a link or junction in any existing part of its path, a deepest existing
+    part that resolves to another folder, a root that is no folder, or a specs/, runbooks/ or _archive/ in it that is
+    a link, a junction or a file (the security review of issue #75 item 13); None otherwise, also when the root does
+    not exist yet."""
+    repo = Path(repo)
+    current = existing = repo
+    try:
+        for part in root.split("/"):
+            current = current / part
+            if current.is_symlink() or current.is_junction():
+                return "must not pass through a link or junction"
+            if not os.path.lexists(current):
+                break
+            existing = current
+        stated = os.path.normcase(os.path.abspath(repo.resolve() / existing.relative_to(repo)))
+        if os.path.normcase(str(existing.resolve())) != stated:
+            return "must resolve to the folder it names (a short name, link or junction names another one)"
+        if existing != current or existing == repo:
+            return None  # the root does not exist yet
+        if not stat.S_ISDIR(os.lstat(existing).st_mode):
+            return "must be a folder"
+        for name in DOCS_SUBFOLDERS:
+            folder = existing / name
+            if os.path.lexists(folder) and (folder.is_symlink() or folder.is_junction()
+                                            or not stat.S_ISDIR(os.lstat(folder).st_mode)):
+                return f"must hold {name}/ only as a folder of its own, never a link, junction or file"
+    except OSError:
+        return "cannot be checked on disk"
+    return None
+_LINT_SUFFIX = re.compile(r"\.[a-z0-9][a-z0-9._-]{0,29}")
+# file types a project may not add to check 21: it reads them, and they hold keys (issue #75, design review)
+SECRET_SUFFIXES = (".pem", ".key", ".pfx", ".p12", ".p8", ".snk", ".jks", ".keystore", ".kdbx", ".ppk", ".asc",
+                   ".gpg", ".der", ".crt", ".keytab", ".envrc", ".netrc", ".tfvars", ".env")
+
+
+def secret_file_name(name: str) -> bool:
+    """Whether a file name, or a file type a project lists, names a secret: a dotenv file (`.env`, `.env.<x>` or a
+    name ending with `.env`; `.env.example` is the one exception, as the secret guard has it) or a key or certificate
+    store. Check 21 never reads such a file, whatever type list matched it (the security review of issue #75: a
+    listed `.local` matched `.env.local`, and the core `.json` a `.env.json`)."""
+    lower = name.casefold()
+    if lower == ".env.example":
+        return False
+    return lower.endswith(SECRET_SUFFIXES) or ".env." in lower or lower.startswith(".env")
 _LINT_MESSAGE = re.compile(r"[ -~]{1,200}")
 
 

@@ -12,7 +12,7 @@ Run a threat delta before any new module, external integration, file upload, AI 
 - BFF cookie flags; no token ever reaches the browser; antiforgery on every non-GET request.
 - Object-level authorization on every handler (BOLA); the tenant filter is never bypassed (CLAUDE.md invariant 1).
 - `[Sensitive]` present on every PII field (CLAUDE.md, observability).
-- Dependencies: no High or Critical from `dotnet list package --vulnerable --include-transitive` or `npm audit`.
+- Dependencies: no High or Critical in the dependency audit output the orchestrator runs and gives you at G3 and G6 (`dotnet list package --vulnerable --include-transitive` or `npm audit`, the npm form from `src/Decisya.Web`); you never run either. Without that output in your prompt, report it missing.
 - AI lanes: prompt injection, output validation, spend caps, no advice-like output (CLAUDE.md invariants 2, 3 and 6).
 
 ## Threat model focus
