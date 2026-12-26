@@ -14,28 +14,28 @@
       "id": "CVE-2016-20013",
       "image": "api",
       "package": "libc6",
-      "justification": "Ubuntu rates it negligible and will not fix it (fix state: wont-fix); a denial of service in glibc crypt() SHA-crypt with very long keys, which the .NET apps never call. The Api is on the request path of a LAN-reachable service (the BFF calls it over the back-channel network through Caddy), so under G3's D-1 rule (S-120-07) it needs a recorded approval and a 30-day expiry. First accepted 2026-10-05 under #120 (S-120-07); renewed under #190 on 2026-10-24. Renewed under #325 as a fresh 30-day acceptance: re-checked 2026-11-20, Ubuntu fix state still wont-fix (source: the Ubuntu CVE tracker entry for CVE-2016-20013, \"ignored\" on noble, and the Release / build row of run 44742108842), libc6 2.39-0ubuntu8.9 in the .NET 10.0.15 aspnet base sha256:cae5b962bfb7... (.github/release/base-images.Dockerfile, #320); approved by Marco 2026-11-20, added 2026-11-20, expires 2026-12-20, 30 days. A further renewal needs a new issue and a fresh G3.",
-      "issue": "#325",
-      "added": "2026-11-20",
-      "expires": "2026-12-20"
+      "justification": "Ubuntu rates it negligible and will not fix it (fix state: wont-fix); a denial of service in glibc crypt() SHA-crypt with very long keys, which the .NET apps never call. The Api is on the request path of a LAN-reachable service (the BFF calls it over the back-channel network through Caddy), so under G3's D-1 rule (S-120-07) it needs a recorded approval and a 30-day expiry. First accepted 2026-10-05 under #120 (S-120-07); renewed under #190 on 2026-10-24 and under #325 on 2026-11-20. Renewed under #405 as a fresh 30-day acceptance on the new base: re-checked 2026-12-26, Ubuntu fix state still wont-fix (source: the Ubuntu CVE tracker entry for CVE-2016-20013, \"ignored\" on noble; the Release / build rows of the #405 pull request are recorded in docs/ai/pipeline/405.md), libc6 2.39-0ubuntu8.13 in the .NET 10.0.16 aspnet base sha256:d423e62cc928... (.github/release/base-images.Dockerfile, #405), which fixes CVE-2026-136270 but not this CVE; approved by Marco 2026-12-19, added 2026-12-19, expires 2027-01-18, 30 days. A further renewal needs a new issue and a fresh G3.",
+      "issue": "#405",
+      "added": "2026-12-19",
+      "expires": "2027-01-18"
     },
     {
       "id": "CVE-2016-20013",
       "image": "bff",
       "package": "libc6",
-      "justification": "Ubuntu rates it negligible and will not fix it (fix state: wont-fix); a denial of service in glibc crypt() SHA-crypt with very long keys, which the .NET apps never call. The BFF is on the request path of a LAN-reachable service (Caddy proxies the LAN's app traffic to it), so under G3's D-1 rule (S-120-07) it needs a recorded approval and a 30-day expiry. First accepted 2026-10-05 under #120 (S-120-07); renewed under #190 on 2026-10-24. Renewed under #325 as a fresh 30-day acceptance: re-checked 2026-11-20, Ubuntu fix state still wont-fix (source: the Ubuntu CVE tracker entry for CVE-2016-20013, \"ignored\" on noble, and the Release / build row of run 44742108842), libc6 2.39-0ubuntu8.9 in the .NET 10.0.15 aspnet base sha256:cae5b962bfb7... (.github/release/base-images.Dockerfile, #320); approved by Marco 2026-11-20, added 2026-11-20, expires 2026-12-20, 30 days. A further renewal needs a new issue and a fresh G3.",
-      "issue": "#325",
-      "added": "2026-11-20",
-      "expires": "2026-12-20"
+      "justification": "Ubuntu rates it negligible and will not fix it (fix state: wont-fix); a denial of service in glibc crypt() SHA-crypt with very long keys, which the .NET apps never call. The BFF is on the request path of a LAN-reachable service (Caddy proxies the LAN's app traffic to it), so under G3's D-1 rule (S-120-07) it needs a recorded approval and a 30-day expiry. First accepted 2026-10-05 under #120 (S-120-07); renewed under #190 on 2026-10-24 and under #325 on 2026-11-20. Renewed under #405 as a fresh 30-day acceptance on the new base: re-checked 2026-12-26, Ubuntu fix state still wont-fix (source: the Ubuntu CVE tracker entry for CVE-2016-20013, \"ignored\" on noble; the Release / build rows of the #405 pull request are recorded in docs/ai/pipeline/405.md), libc6 2.39-0ubuntu8.13 in the .NET 10.0.16 aspnet base sha256:d423e62cc928... (.github/release/base-images.Dockerfile, #405), which fixes CVE-2026-136270 but not this CVE; approved by Marco 2026-12-19, added 2026-12-19, expires 2027-01-18, 30 days. A further renewal needs a new issue and a fresh G3.",
+      "issue": "#405",
+      "added": "2026-12-19",
+      "expires": "2027-01-18"
     },
     {
       "id": "CVE-2016-20013",
       "image": "migrator",
       "package": "libc6",
-      "justification": "Ubuntu rates it negligible and will not fix it (fix state: wont-fix); a denial of service in glibc crypt() SHA-crypt with very long keys, which the .NET apps never call. The migrator is a one-shot job, not on a request path. First accepted 2026-10-04 under #119; under #325 its expiry is aligned with the api and bff entries: re-checked 2026-11-20, libc6 2.39-0ubuntu8.9 in the .NET 10.0.15 runtime base sha256:b64d614c3c1c... (#320), fix state still wont-fix (Release / build run 44742108842); approved by Marco 2026-11-20, added 2026-11-20, expires 2026-12-20.",
-      "issue": "#325",
-      "added": "2026-11-20",
-      "expires": "2026-12-20"
+      "justification": "Ubuntu rates it negligible and will not fix it (fix state: wont-fix); a denial of service in glibc crypt() SHA-crypt with very long keys, which the .NET apps never call. The migrator is a one-shot job, not on a request path. First accepted 2026-10-04 under #119; aligned with the api and bff entries under #325 on 2026-11-20. Renewed under #405 with the same expiry as the api and bff entries: re-checked 2026-12-26, libc6 2.39-0ubuntu8.13 in the .NET 10.0.16 runtime base sha256:9f6e8a4538c9... (#405), fix state still wont-fix (Ubuntu CVE tracker, \"ignored\" on noble; the Release / build rows of the #405 pull request in docs/ai/pipeline/405.md); approved by Marco 2026-12-19, added 2026-12-19, expires 2027-01-18.",
+      "issue": "#405",
+      "added": "2026-12-19",
+      "expires": "2027-01-18"
     },
     {
       "id": "GHSA-mgcc-cww5-fp2q",
