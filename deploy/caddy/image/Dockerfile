@@ -12,14 +12,17 @@
 #   - the final stage is COPY only: no RUN (ADR-0021 item 4).
 #   - nothing here holds a secret, and the build receives none.
 #
-# Pins resolved 2026-10-22, each digest read two ways (Docker Hub tags API and Docker-Content-Digest; for gcr.io the
-# header equals the SHA-256 of the manifest body). golang 1.26.10 is a security release (crypto/x509, 2026-10-19),
-# pushed 2026-10-21; busybox 1.37.0-musl pushed 2026-09-23 (1.38.0 was dropped: strict scan found CVE-2026-38753, -38754 and -38755, High, no fix, recorded against 1.38.0 exactly; Marco approved 1.37.0 on 2026-10-23). A digest of 64 zeros would be an unresolved pin:
-# `caddy_image.py inputs` fails on it.
+# Pins resolved 2026-12-26 for golang and 2026-10-22 for busybox and distroless, each digest read two ways (Docker Hub
+# tags API and Docker-Content-Digest; for gcr.io the header equals the SHA-256 of the manifest body).
+# golang 1.26.12 is a Go security release (GO-2026-7037, GO-2026-7051, GO-2026-7052, #429), pushed 2026-12-19 16:23
+# UTC and pinned after its 7-day cooldown.
+# busybox 1.37.0-musl pushed 2026-09-23 (1.38.0 was dropped: strict scan found CVE-2026-38753, -38754 and -38755,
+# High, no fix, recorded against 1.38.0 exactly; Marco approved 1.37.0 on 2026-10-23). A digest of 64 zeros would be
+# an unresolved pin: `caddy_image.py inputs` fails on it.
 # Caddy v2.11.7: tag commit 72dd0fb067f6d7826c7f79907670ba4a713bfe37 (module proxy .info Origin.Hash, tag time
 # 2026-10-03T05:06:18Z), checked against git ls-remote (G2 D1). Its go.mod has `go 1.26.0` and golang.org/x/net v0.59.0.
 
-FROM docker.io/library/golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af AS builder
+FROM docker.io/library/golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS builder
 
 # The whole Go environment is fixed here (ADR-0021 item 2, G3 M-1 a). GOFLAGS is exactly -mod=readonly. GOPROXY has
 # no `direct`, so every module comes through the proxy and is checked against go.sum and the checksum database.
