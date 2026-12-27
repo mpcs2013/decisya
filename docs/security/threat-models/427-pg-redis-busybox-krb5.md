@@ -1,7 +1,7 @@
 <!-- gate: G3 | verdict: PASS-WITH-NOTES | issue: #427 -->
 # Threat delta: postgres and redis rebuilds for busybox r35 and krb5 1.22.5 (#427, #373 follow-up)
 
-- Written 2026-12-27 by security-reviewer (G3, full tier, class ci-tooling), before G4.
+- Written 2026-12-27 by security-reviewer (G3, full tier, class ci-tooling), before G4. Re-checked 2026-12-27 (the one re-check, planned by M-3): see "Re-check 2026-12-27" at the end.
 - **Scope.** Only what #427 can change:
   - the postgres pin (`18-alpine3.24`) and the redis pin (`8.10.5-alpine`), in all three copies;
   - the postgres and redis entries in `exceptions.json`, new or renewed;
@@ -22,7 +22,7 @@
   - every registry, Docker Hub, Alpine secdb and scan fact in the manifest (the orchestrator's 2026-12-26 and 2026-12-27 reads);
   - the dependency audit (orchestrator, 2026-12-26, on `4b2c947`, `LOCKED_RESTORE=true` locked restore, then `dotnet list package --vulnerable --include-transitive --no-restore`): 39 of 39 projects have no vulnerable packages, and no NuGet or npm change is on this branch.
   - **Missing:** the `npm audit` output (addendum). This does not change the decision, because #427 changes no npm file.
-  - **Missing:** the advisory text of CVE-2026-155441 (affected component and function, CVSS vector). Neither the manifest nor my brief has it (F-3).
+  - **Missing:** the advisory text of CVE-2026-155441 (affected component and function, CVSS vector). Neither the manifest nor my brief has it (F-3). *(Re-check 2026-12-27: now recorded in the manifest, "G4 evidence", M-2 item 1; F-3 resolved.)*
 
 ## Verdict
 
@@ -175,7 +175,7 @@ flowchart LR
 
 | Id | Element / flow | STRIDE | Threat | Severity | Mitigation | ASVS 5.0 id | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T427-01 | TB-3, krb5-libs CVE-2026-155441 (postgres) | T, E, D | A TCP peer reaches the vulnerable krb5 code before authentication through GSS-encryption negotiation | High until M-2 rules (Critical; reachability unknown) | Not deployed; `stackctl` refuses any non-excepted row; internal networks in the stack; dev and CI peers only; D-1; linked issue #427 | V15.1.1, V15.2.1 | Open, #427 (M-2, D-1) |
+| T427-01 | TB-3, krb5-libs CVE-2026-155441 (postgres) | T, E, D | A TCP peer reaches the vulnerable krb5 code before authentication through GSS-encryption negotiation | Low after M-2 (re-check 2026-12-27: class (a), not present; the affected code is in `kadmind`, which the image does not ship) | Not deployed; `stackctl` refuses any non-excepted row; internal networks in the stack; dev and CI peers only; D-1; the #427 item-3 entry (re-check, E-1) with its void clauses; linked issue #427 | V15.1.1, V15.2.1 | Ruled (class (a)); entry E-1 at G4, mitigated once merged |
 | T427-02 | TB-2, item-3 entries on a pin that is not the head | T, R | An entry written on `ac1095d3…` validates, never applies, and reads as an acceptance | Medium (process) | F-1; entries only on a head pin; M-3 local evaluation with a moved-tag control; tag reads at the commit and before the merge | V15.1.1 | Open, fix-now (M-3) |
 | T427-03 | TB-1, interim or rebuilt pins | S, T | A pin inside its cooldown, or a pin that is not the scanned digest | Medium | M-1 and M-4: two-way digest read, provenance, listing, no waiver unless Marco records one | V15.2.1 | Open, G4 |
 | T427-04 | TB-2, redis entries expiring 2027-01-08 | D, R | The entries lapse with their rows still present; or they are renewed on a frozen tag (8.10.6 shipped) | Medium (process) | D-3; M-3 (renew by 2027-01-08 UTC, listing, 8.10.6 check); M-4 watch | V15.2.1 | Open, fix-now by decision |
@@ -195,6 +195,7 @@ flowchart LR
   - What is missing: the affected component and function, the CVSS vector, and whether the attacker needs no authentication. Neither the manifest nor my brief has them.
   - Without them, the reachability ruling of option (c) cannot be made.
   - Fix: the orchestrator records them as data (M-2, item 1) before the G3 re-check of any krb5 text.
+  - **Status (re-check 2026-12-27): resolved.** The manifest's "G4 evidence", M-2 item 1, records the NVD and CNA text, the CVSS 3.1 vector (PR:L), CWE-590, the fix commit and the function.
 
 ## MUSTs for G4
 
@@ -315,3 +316,104 @@ flowchart LR
 - The krb5 configuration on `ac1095d3…` and `35e90594…`: observed only on `b6972e11…` under #347 (M-2, item 2).
 - The bind address of the Testcontainers and AppHost host ports: inferred from the #87 note, not re-audited.
 - The `npm audit` output: not in my prompt. No npm change is on this branch.
+
+## Re-check 2026-12-27
+
+The one G3 re-check (M-3: "Each text is drafted by me in a G3 re-check of this artifact once M-2 … exist"). The verdict stays **PASS-WITH-NOTES**: G4 may write the four entries below and the test change, under M-1 and M-3. No new High or Medium finding.
+
+- **Sources read:** the #427 manifest in full (D-1 to D-4 of 2026-12-27, "G4 evidence" M-1 and M-2); `exceptions.json` (8 entries; the three redis CVE-2026-140044 entries carry `added` 2026-12-12, "approved by Marco 2026-12-12", `expires` 2027-01-08, issue `#373`); `image_scan.py` :79-80, :95-109 (`ENTRY_KEYS`, `ID_RE`, `PACKAGE_RE`, `APPROVAL_RE`), :208-295 (`approval_date`, `exception_errors`), :634-699 (`_keeps_fixed_exception`, `evaluate`), :777 and :952-1083 (the log lines and the PR delta keys); `test_stackctl.py` :749-786; `ContainerImageParityTests.cs` :146-200 (it does not assert on postgres or redis entries); `ContainerImages.cs` :15, :64, :117, :154 (tags `18-alpine3.24` and `8.10.5-alpine`); ADR-0015 item 3.
+- **Branch state:** `git diff --name-only origin/main...HEAD` lists `docs/ai/pipeline/427.md` and this file; `git status --porcelain` is clean. No code has changed yet.
+- **Inputs taken as data:** every image, registry, listing, advisory and source fact in M-1 and M-2 (orchestrator, 2026-12-27; I have no network and ran no container). Dependency audit (orchestrator, 2026-12-26, on `4b2c947`): 39 of 39 projects have no vulnerable packages; no NuGet or npm change. `npm audit` output still not in my prompt; no npm file changes.
+
+### R-1. Ruling on M-2: krb5-libs CVE-2026-155441 on `35e90594…`
+
+- **Class (a), not present.** The advisory (NVD and CNA) names `kadmind`; the fix commit `7481bbaa80b6` changes one file, `src/kadmin/server/schpw.c`, function `process_chpw_request()`, the kpasswd handler of the `kadmind` server. That is the case my ruling 1 (c) gave as the class (a) example ("the KDC, kadmind or kpropd in `krb5-server`"). On this digest:
+  - `krb5`, `krb5-server`, `krb5-server-ldap` and `krb5-pkinit` are absent; no `kadmind` or `kpasswd` binary exists (`find /`);
+  - `krb5-libs` holds the client and admin libraries and plugins only; `postgres` links `libgssapi_krb5.so.2` and no other krb5 library directly; `libkadm5srv_mit` and `libkdb5` are imported only by the KDC-side `kdb/db2.so` plugin, which no PostgreSQL binary loads.
+- **Precision on the evidence.** `process_chpw_request` is a file-local function of `kadmind`'s own source folder (upstream knowledge), so a stripped binary would not carry its name: the empty `grep` corroborates, but does not by itself prove, absence. The ruling rests on the advisory's component (`kadmind`), the fix commit's path, the absent `krb5-server` package and the absent `kadmind` binary. These four agree, so the class holds. No action.
+- **Stop rules of M-2: none holds.**
+  - keytab, realm, KDC line or `KRB5` variable: none (stock 450-byte `/etc/krb5.conf`, no `include`, `includedir`, `default_realm`, `kdc` or `admin_server`; no `/etc/krb5.keytab`; no `KRB5*` variable);
+  - `gss` or `hostgssenc` line: none (the entrypoint writes only `host all all all $POSTGRES_HOST_AUTH_METHOD`, and that variable is banned, so `scram-sha-256` applies);
+  - installed server package (`krb5-server`): absent;
+  - the affected function in the acceptor's token path: no. It is in a server binary the image does not ship.
+- **M-2 step 3, noted.** PostgreSQL 18.7 answers a TCP `GSSENCRequest` and calls `gss_accept_sec_context` before pg_hba and before authentication (`backend_startup.c:672-708`, `be-secure-gssapi.c:546-548`, `:605`). So an unauthenticated TCP peer does reach `libgssapi_krb5`'s acceptor token parsing, as fact 5 said. That is the GSS-API library, not `kadmind`'s `process_chpw_request()`, so it does not change this ruling. It stays the boundary (TB-3) on which any future krb5 acceptor CVE would be class (c), with no entry.
+- **Result:** under D-1, an item-3 entry (E-1 below) is acceptable. The evidence is recorded in `docs/ai/pipeline/427.md` ("G4 evidence", M-2). T427-01 drops to Low; F-3 is resolved.
+
+### R-2. The exact entry texts
+
+- **Placeholders, and only these:** `D` = Marco's approval date of these texts (`YYYY-MM-DD`, not before 2026-12-27, not after the commit date: the validator refuses an `added` in the future, `image_scan.py:274`); `E` = `expires`; `N` = the day count `(E − D)` in days.
+- **Formula:** `E = D + 30 days` (calendar days; `date.fromisoformat(E) - date.fromisoformat(D) == timedelta(days=30)`), so `N = 30`. A shorter span is allowed (`E < D + 30`, N accordingly) but all four entries take the **same** `D` and `E` (the one `#427` cap). Examples: D = 2026-12-27 gives E = 2027-01-26; D = 2026-12-30 gives E = 2027-01-29.
+- **Timing:** the redis renewals must merge on or before **2027-01-08 UTC** (the `#373` entries' last active day; `today <= expires`), so `D ≤ 2027-01-08` for them. D-1 aims the postgres entry at a merge by 2026-12-31.
+- **Schema check:** each entry has exactly the seven `ENTRY_KEYS`, all strings; ids match `ID_RE`; packages match `PACKAGE_RE`; issue `#427` matches `ISSUE_RE`; span ≤ 30 days (item 3 and the test), well under the 90-day file cap; exactly one `approved by Marco D` per text (M-3; the validator enforces this only for `caddy`, so the word-for-word script does it here); no `dev-only` string (`test_stackctl.py:768`); no double quote, backslash or IP literal inside a text.
+- **Where:** the three redis entries (R-a `busybox`, R-b `busybox-binsh`, R-c `ssl_client`, in that order below) are replaced in place (same array positions, same `id`, `image`, `package`); **E-1**, the postgres krb5-libs entry, is appended after them as the last entry. Nothing else in the file changes.
+
+```json
+    {
+      "id": "CVE-2026-140044",
+      "image": "redis",
+      "package": "busybox",
+      "justification": "CVE-2026-140044, busybox 1.37.0-r30 (Alpine apk, source package busybox) in the Redis 8.10.5-alpine image (sha256:2a58d4221636..., index pushed 2026-12-11 03:05 UTC, Redis 8.10.5, Alpine 3.23.8): Grype rates it High (Alpine record; CVSS 4.0 8.7, network attack vector); Alpine fix 1.37.0-r31 exists (secdb v3.23), but no official 8.10.5-alpine rebuild carries it, so ADR-0015 item 3 applies while the tag 8.10.5-alpine resolves to this digest, and the entry ends at once when the tag moves. Grype matches the id on the busybox source package, so it lists every installed busybox subpackage (busybox, busybox-binsh and ssl_client), although none of them contains the affected files. Affected code: the OpenRC service files of busybox-extras-openrc, which start the BusyBox httpd server as root with / as its home directory when HTTPD_OPTS is unset, so that an unauthenticated client on port 80 can read any file that root can open; only systems that boot through OpenRC with that service. Reachability, class (a), not present (G4 evidence on this digest, docker run --network none, recorded in docs/ai/pipeline/373.md; it carries over because the digest is unchanged): busybox-extras, busybox-extras-openrc and openrc are not installed, the image has no httpd service file and no OpenRC, the installed BusyBox binary has no httpd applet, and the container starts through the image entrypoint, which hands over to redis-server and starts no other server. Redis sits on the internal cache network only and publishes no port, with the BFF as its only client; the stack is not deployed today (deploy gate shut by Keycloak's guava, ADR-0022, D-008). Head premise, read on 2026-12-27 (docs/ai/pipeline/427.md, M-1): redis:8.10.5-alpine and redis:8.10-alpine both resolve to this digest, read two ways; the official-images library/redis listing names 8.10.5-alpine (GitCommit dff98552f09f..., Directory alpine); redis:8.10.6-alpine does not exist. Void if busybox-extras, busybox-extras-openrc or openrc is installed, if any process in the container runs an HTTP server, if the stack's entrypoint or command for the service runs any server other than redis-server, or if the official-images library/redis listing stops naming 8.10.5-alpine, as it does when Redis 8.10.6 is published (the tag would then be frozen at this digest). Ends when a Redis image with busybox 1.37.0-r31 or later is pinned. History: first accepted on 2026-12-12 under #373, expiry 2027-01-08. Renewed in place under issue #427 as a fresh acceptance on the same digest, approved by Marco D; added D, expires E, N days. Not renewed past this expiry without a new issue and a fresh G3.",
+      "issue": "#427",
+      "added": "D",
+      "expires": "E"
+    },
+    {
+      "id": "CVE-2026-140044",
+      "image": "redis",
+      "package": "busybox-binsh",
+      "justification": "CVE-2026-140044, busybox-binsh 1.37.0-r30 (Alpine apk, source package busybox) in the Redis 8.10.5-alpine image (sha256:2a58d4221636..., index pushed 2026-12-11 03:05 UTC, Redis 8.10.5, Alpine 3.23.8): Grype rates it High (Alpine record; CVSS 4.0 8.7, network attack vector); Alpine fix 1.37.0-r31 exists (secdb v3.23), but no official 8.10.5-alpine rebuild carries it, so ADR-0015 item 3 applies while the tag 8.10.5-alpine resolves to this digest, and the entry ends at once when the tag moves. Grype matches the id on the busybox source package, so it lists every installed busybox subpackage (busybox, busybox-binsh and ssl_client), although none of them contains the affected files. Affected code: the OpenRC service files of busybox-extras-openrc, which start the BusyBox httpd server as root with / as its home directory when HTTPD_OPTS is unset, so that an unauthenticated client on port 80 can read any file that root can open; only systems that boot through OpenRC with that service. Reachability, class (a), not present (G4 evidence on this digest, docker run --network none, recorded in docs/ai/pipeline/373.md; it carries over because the digest is unchanged): busybox-extras, busybox-extras-openrc and openrc are not installed, the image has no httpd service file and no OpenRC, the installed BusyBox binary has no httpd applet, and the container starts through the image entrypoint, which hands over to redis-server and starts no other server. Redis sits on the internal cache network only and publishes no port, with the BFF as its only client; the stack is not deployed today (deploy gate shut by Keycloak's guava, ADR-0022, D-008). Head premise, read on 2026-12-27 (docs/ai/pipeline/427.md, M-1): redis:8.10.5-alpine and redis:8.10-alpine both resolve to this digest, read two ways; the official-images library/redis listing names 8.10.5-alpine (GitCommit dff98552f09f..., Directory alpine); redis:8.10.6-alpine does not exist. Void if busybox-extras, busybox-extras-openrc or openrc is installed, if any process in the container runs an HTTP server, if the stack's entrypoint or command for the service runs any server other than redis-server, or if the official-images library/redis listing stops naming 8.10.5-alpine, as it does when Redis 8.10.6 is published (the tag would then be frozen at this digest). Ends when a Redis image with busybox 1.37.0-r31 or later is pinned. History: first accepted on 2026-12-12 under #373, expiry 2027-01-08. Renewed in place under issue #427 as a fresh acceptance on the same digest, approved by Marco D; added D, expires E, N days. Not renewed past this expiry without a new issue and a fresh G3.",
+      "issue": "#427",
+      "added": "D",
+      "expires": "E"
+    },
+    {
+      "id": "CVE-2026-140044",
+      "image": "redis",
+      "package": "ssl_client",
+      "justification": "CVE-2026-140044, ssl_client 1.37.0-r30 (Alpine apk, source package busybox) in the Redis 8.10.5-alpine image (sha256:2a58d4221636..., index pushed 2026-12-11 03:05 UTC, Redis 8.10.5, Alpine 3.23.8): Grype rates it High (Alpine record; CVSS 4.0 8.7, network attack vector); Alpine fix 1.37.0-r31 exists (secdb v3.23), but no official 8.10.5-alpine rebuild carries it, so ADR-0015 item 3 applies while the tag 8.10.5-alpine resolves to this digest, and the entry ends at once when the tag moves. Grype matches the id on the busybox source package, so it lists every installed busybox subpackage (busybox, busybox-binsh and ssl_client), although none of them contains the affected files. Affected code: the OpenRC service files of busybox-extras-openrc, which start the BusyBox httpd server as root with / as its home directory when HTTPD_OPTS is unset, so that an unauthenticated client on port 80 can read any file that root can open; only systems that boot through OpenRC with that service. Reachability, class (a), not present (G4 evidence on this digest, docker run --network none, recorded in docs/ai/pipeline/373.md; it carries over because the digest is unchanged): busybox-extras, busybox-extras-openrc and openrc are not installed, the image has no httpd service file and no OpenRC, the installed BusyBox binary has no httpd applet, and the container starts through the image entrypoint, which hands over to redis-server and starts no other server. Redis sits on the internal cache network only and publishes no port, with the BFF as its only client; the stack is not deployed today (deploy gate shut by Keycloak's guava, ADR-0022, D-008). Head premise, read on 2026-12-27 (docs/ai/pipeline/427.md, M-1): redis:8.10.5-alpine and redis:8.10-alpine both resolve to this digest, read two ways; the official-images library/redis listing names 8.10.5-alpine (GitCommit dff98552f09f..., Directory alpine); redis:8.10.6-alpine does not exist. Void if busybox-extras, busybox-extras-openrc or openrc is installed, if any process in the container runs an HTTP server, if the stack's entrypoint or command for the service runs any server other than redis-server, or if the official-images library/redis listing stops naming 8.10.5-alpine, as it does when Redis 8.10.6 is published (the tag would then be frozen at this digest). Ends when a Redis image with busybox 1.37.0-r31 or later is pinned. History: first accepted on 2026-12-12 under #373, expiry 2027-01-08. Renewed in place under issue #427 as a fresh acceptance on the same digest, approved by Marco D; added D, expires E, N days. Not renewed past this expiry without a new issue and a fresh G3.",
+      "issue": "#427",
+      "added": "D",
+      "expires": "E"
+    },
+    {
+      "id": "CVE-2026-155441",
+      "image": "postgres",
+      "package": "krb5-libs",
+      "justification": "CVE-2026-155441, krb5-libs 1.22.4-r0 (Alpine apk, source package krb5) in the PostgreSQL 18-alpine3.24 image (sha256:35e905948140..., index pushed 2026-12-16 10:08 UTC, PostgreSQL 18.7, Alpine 3.24.4; the interim pin of #427, D-2): Grype rates it Critical (CNA CVSS 3.1 9.9, AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H, CWE-590); Alpine fix 1.22.5-r0 exists (secdb v3.24), but no official 18-alpine3.24 rebuild carries it, so ADR-0015 item 3 applies while the tag 18-alpine3.24 resolves to this digest, and the entry ends at once when the tag moves. Grype matches the id on the krb5 source package, so it lists the installed subpackage krb5-libs, although krb5-libs does not contain the affected code. Affected code: process_chpw_request() in src/kadmin/server/schpw.c (fix commit krb5/krb5@7481bbaa80b6, released in krb5 1.22.5), the kpasswd password-change handler of the kadmind server, where an authenticated principal of the realm can make kadmind free an invalid pointer; the advisory and the fix commit place it in kadmind alone. Reachability, class (a), not present (G4 evidence M-2 on this digest, docker run --network none, recorded in docs/ai/pipeline/427.md): krb5, krb5-server, krb5-server-ldap and krb5-pkinit are not installed, the image has no kadmind or kpasswd binary, and no file under /usr/lib, /usr/local, /usr/bin or /usr/sbin names process_chpw_request or schpw; the postgres binary links libgssapi_krb5 and no other krb5 library directly, and libkadm5srv_mit and libkdb5 are imported only by the KDC-side db2 plugin, which no PostgreSQL binary loads. PostgreSQL's GSS-encryption negotiation reaches the GSS-API acceptor in libgssapi_krb5 before authentication; that path is not the affected code. The image keeps the stock krb5.conf with no realm, KDC or admin_server line, has no keytab and no KRB5 variable, and its entrypoint writes no gss or hostgssenc pg_hba line. Postgres sits on the internal pg-app and pg-kc networks only and publishes no port in the stack, with the Api, the migrator and Keycloak as its clients; the stack is not deployed today (deploy gate shut by Keycloak's guava, ADR-0022, D-008). Head premise, read on 2026-12-27 (docs/ai/pipeline/427.md, M-1): postgres:18-alpine3.24 and postgres:18.7-alpine3.24 both resolve to this digest, read two ways; the official-images library/postgres listing names 18-alpine3.24 (GitCommit 5f4fd2610c1a..., Directory 18/alpine3.24), equal to the build attestation. Void if krb5-server or any other package that ships kadmind is installed, if any process in the container runs kadmind or a kpasswd service, if the stack's entrypoint or command for the service runs any server other than PostgreSQL, or if the official-images library/postgres listing stops naming 18-alpine3.24 (the tag would then be frozen at this digest). Ends when a PostgreSQL image with krb5-libs 1.22.5-r0 or later is pinned. Issue #427, approved by Marco D; added D, expires E, N days. Not renewed past this expiry without a new issue and a fresh G3.",
+      "issue": "#427",
+      "added": "D",
+      "expires": "E"
+    }
+```
+
+- **Fallback (D-2, as #373 D-8 (a)).** If `18-alpine3.24` no longer resolves to `35e90594…` at the commit or on the merge day, E-1 is dropped (the pin still merges if M-1 allows it, otherwise stop and report). The three redis entries stand alone. If `8.10.5-alpine` or `8.10-alpine` no longer resolves to `2a58d422…`, or `8.10.6-alpine` exists, the redis renewals are dropped: stop and report.
+
+### R-3. `deploy/tests/test_stackctl.py` changes (in `test_the_libc6_exceptions_on_the_request_path_expire_in_30_days`, :749-786)
+
+- `:757` becomes `caps = {"#427": "E"}` (E the common expiry, as a literal date). `"#373"` leaves the map: after the in-place renewal no entry carries it, so a stray `#373` postgres or redis entry fails.
+- `:763` message becomes `"every postgres and redis entry belongs to #427"`.
+- `:777` becomes:
+  `self.assertEqual(pinned["postgres"], {("CVE-2026-155441", "krb5-libs")}, "#427 D-1: postgres carries only the krb5-libs CVE-2026-155441 entry on the interim pin; its busybox rows have no entry (D-3 (ii))")`
+  In the fallback above: `self.assertEqual(pinned["postgres"], set(), "#427 D-2 fallback (#373 D-8 (a)): no postgres entry")`.
+- `:778-779`: the redis key set stays exactly `{("CVE-2026-140044", p) for p in ("busybox", "busybox-binsh", "ssl_client")}`; the message becomes `"#427 D-3 (i): redis carries exactly the three busybox CVE-2026-140044 entries, renewed in place"`.
+- Unchanged: the `#265` postgres assertion (:760-761), the 30-day span (:766-767), the `dev-only` assertion (:768), the libc6, caddy and keycloak checks.
+
+### R-4. Predicted counts for M-3's local evaluation
+
+`exception_errors(data, today=<commit date>)` must return no error and 8 + 1 = 9 entries (8 if the fallback drops E-1). `evaluate()` on the recorded scan JSON (`temp\427\scan-2026-12-27`, database 2026-12-27T06:18:46Z), `today` = the commit date. The line is `scan_targets`' format (`image_scan.py:777`): `<alias>: n matches, n blocking, n excepted`.
+
+| Image, digest | `tag_state` | Expected line | Excepted rows |
+| --- | --- | --- | --- |
+| postgres `35e90594…` | `unchanged` | `postgres: 19 matches, 15 blocking, 1 excepted` | krb5-libs CVE-2026-155441, note "excepted (no rebuilt image: … still at the pinned digest)" |
+| postgres `35e90594…` | `moved` (control) | `postgres: 19 matches, 16 blocking, 0 excepted` | none; the krb5 row's note is "exception not applied: a fix is now available, bump the image (tag moved: …)" |
+| redis `2a58d422…` | `unchanged` | `redis: 19 matches, 12 blocking, 3 excepted` | busybox, busybox-binsh, ssl_client × CVE-2026-140044 |
+| redis `2a58d422…` | `moved` (control) | `redis: 19 matches, 15 blocking, 0 excepted` | none |
+
+- In the fallback without E-1, postgres `unchanged` gives `19 matches, 16 blocking, 0 excepted`.
+- Any other count, any `Elevated(…)` row, or an excepted row other than those listed is a stop (M-3).
+- **For the record, not part of M-3:** PR-1's delta scan of postgres (base `ac1095d3…`, same database) is expected to log `postgres: 19 matches, 0 new blocking, 15 at base, 1 excepted` with tag state `unchanged`. Every head key is also at the base; the three krb5 1.22.4 Highs are missing at the head, which is logged only, because the reference changed. Redis is not scanned on PR-1 (its pin does not change); its entries go through the validator. After the merge, M-4's dispatched run on `main` is expected to show the two `unchanged` lines above, with no `stale` note, if the database adds no row.
+
+### Re-check findings
+
+- **None that change the merge decision.** F-3 is resolved; T427-01 is ruled class (a). F-1, F-2 and T427-02, -04, -07 are met by D-1 to D-3, the texts above and M-3, once G4 carries them out. G6 confirms them on the diff.
+- The precision in R-1 (a stripped binary would not show a file-local function name) needs no action. The ruling does not rest on the `grep`.
