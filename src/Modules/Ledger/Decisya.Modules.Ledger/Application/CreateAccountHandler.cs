@@ -25,8 +25,6 @@ internal sealed class CreateAccountHandler(
     OpeningDateLimit limit,
     ILogger<CreateAccountHandler> logger)
 {
-    private const string BookTenantIndex = "ux_account_books_tenant";
-
     public async Task<AccountCommandResult> HandleAsync(CreateAccount command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -71,7 +69,7 @@ internal sealed class CreateAccountHandler(
         // exception leaves the transaction uncommitted, and disposal rolls it back.
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        await EnsureBookAsync(tenantId, now, cancellationToken).ConfigureAwait(false);
+        await AccountBooks.EnsureAsync(db, tenantId, now, cancellationToken).ConfigureAwait(false);
 
         var locked = await AccountBookLock.TakeAsync(db, cancellationToken).ConfigureAwait(false);
         if (locked != 1)
@@ -97,28 +95,5 @@ internal sealed class CreateAccountHandler(
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return new AccountCommandResult(LedgerOutcome.Succeeded, AccountMapper.ToDto(account, default, today), accountId);
-    }
-
-    /// <summary>
-    /// Makes sure the space has its book row. A concurrent first create may insert it first: Postgres raises the
-    /// 23505 on the unique index only after the winner commits, and EF's savepoint has rolled this insert back, so
-    /// the tracker is cleared and the lock statement below finds the winner's row. Any other failure propagates.
-    /// </summary>
-    private async Task EnsureBookAsync(TenantId tenantId, Instant now, CancellationToken cancellationToken)
-    {
-        if (await db.AccountBooks.AnyAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        db.AccountBooks.Add(AccountBook.Open(tenantId, now));
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbUpdateException ex) when (UniqueViolation.Is(ex, BookTenantIndex))
-        {
-            db.ChangeTracker.Clear();
-        }
     }
 }

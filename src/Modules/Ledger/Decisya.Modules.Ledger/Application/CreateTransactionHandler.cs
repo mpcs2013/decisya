@@ -26,6 +26,8 @@ internal sealed class CreateTransactionHandler(
     ILogger<CreateTransactionHandler> logger)
 {
     private const string AccountForeignKey = "fk_transactions_account";
+    private const string CategoryForeignKey = "fk_transactions_category";
+    private const string SubcategoryForeignKey = "fk_transactions_subcategory";
 
     public async Task<TransactionCommandResult> HandleAsync(CreateTransaction command, CancellationToken cancellationToken)
     {
@@ -93,6 +95,15 @@ internal sealed class CreateTransactionHandler(
             return new TransactionCommandResult(TransactionOutcome.CurrencyMismatch);
         }
 
+        // Issue #460: one answer for every choice that is not the space's (G3 M460-01 (b)).
+        var resolved = await CategoryChoiceResolver
+            .ResolveAsync(db, command.CategoryId, command.SubcategoryId, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolved is not { } choice)
+        {
+            return new TransactionCommandResult(TransactionOutcome.CategoryUnavailable);
+        }
+
         var amountMinor = command.Amount.ToMinorUnits();
         var id = Guid.CreateVersion7();
         var added = new PathItem(
@@ -106,7 +117,7 @@ internal sealed class CreateTransactionHandler(
 
         var actor = caller.PersonId;
         var transaction = LedgerTransaction.Record(
-            tenantId, account.Id, account.Currency, command.Date, command.Direction, amountMinor, payeeId, command.Note, actor, now, id);
+            tenantId, account.Id, account.Currency, command.Date, command.Direction, amountMinor, payeeId, command.Note, choice, actor, now, id);
         db.Transactions.Add(transaction);
         try
         {
@@ -116,6 +127,11 @@ internal sealed class CreateTransactionHandler(
         {
             // The account was deleted between the lock and the insert: the foreign key is the second guard.
             return new TransactionCommandResult(TransactionOutcome.NotFound);
+        }
+        catch (DbUpdateException ex) when (ForeignKeyViolation.Is(ex, CategoryForeignKey)
+            || ForeignKeyViolation.Is(ex, SubcategoryForeignKey))
+        {
+            return new TransactionCommandResult(TransactionOutcome.CategoryUnavailable);
         }
 
         await audit.AppendAsync(
@@ -127,7 +143,7 @@ internal sealed class CreateTransactionHandler(
         LedgerTelemetry.RecordPurged(purged);
         return new TransactionCommandResult(
             TransactionOutcome.Succeeded,
-            TransactionMapper.ToDto(transaction, command.Payee.Value, actor, members),
+            TransactionMapper.ToDto(transaction, command.Payee.Value, choice.CategoryId, actor, members),
             null,
             transaction.Id);
     }

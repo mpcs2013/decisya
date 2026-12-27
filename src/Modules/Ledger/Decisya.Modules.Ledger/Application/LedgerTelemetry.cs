@@ -27,6 +27,16 @@ internal static class LedgerTelemetry
     public const string OperationTransactionList = "transaction_list";
     public const string OperationBalanceAdjustmentCreate = "balance_adjustment_create";
 
+    public const string OperationCategoryList = "category_list";
+    public const string OperationCategoryGet = "category_get";
+    public const string OperationCategoryCreate = "category_create";
+    public const string OperationCategoryRename = "category_rename";
+    public const string OperationCategoryDelete = "category_delete";
+    public const string OperationSubcategoryCreate = "subcategory_create";
+    public const string OperationSubcategoryRename = "subcategory_rename";
+    public const string OperationSubcategoryMove = "subcategory_move";
+    public const string OperationSubcategoryDelete = "subcategory_delete";
+
     public const string ResultOk = "ok";
     public const string ResultRefused = "refused";
     public const string ResultError = "error";
@@ -51,6 +61,9 @@ internal static class LedgerTelemetry
     public const string ReasonBalanceUnchanged = "balance_unchanged";
     public const string ReasonAdjustmentOutOfRange = "adjustment_out_of_range";
     public const string ReasonTransactionKindMismatch = "transaction_kind_mismatch";
+    public const string ReasonNameInUse = "name_in_use";
+    public const string ReasonCategoryUnchanged = "category_unchanged";
+    public const string ReasonCategoryUnavailable = "category_unavailable";
 
     private static readonly Counter<long> Requests =
         LedgerModule.Meter.CreateCounter<long>("decisya.ledger.requests", unit: "{request}");

@@ -109,6 +109,86 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                     b.ToTable("account_books", "ledger");
                 });
 
+            modelBuilder.Entity("Decisya.Modules.Ledger.Domain.Category", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("name_key")
+                        .HasComputedColumnSql("lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")", true);
+
+                    b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_categories_tenant_id");
+
+                    b.HasIndex("TenantId", "NameKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_categories_tenant_name_key");
+
+                    b.ToTable("categories", "ledger", t =>
+                        {
+                            t.HasCheckConstraint("ck_categories_name", "char_length(name) BETWEEN 1 AND 80");
+                        });
+                });
+
+            modelBuilder.Entity("Decisya.Modules.Ledger.Domain.CategoryBook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("LockVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lock_version");
+
+                    b.Property<string>("StarterOffer")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("starter_offer");
+
+                    b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_category_books_tenant");
+
+                    b.ToTable("category_books", "ledger", t =>
+                        {
+                            t.HasCheckConstraint("ck_category_books_starter_offer", "starter_offer IN ('pending', 'accepted', 'declined', 'withdrawn')");
+                        });
+                });
+
             modelBuilder.Entity("Decisya.Modules.Ledger.Domain.LedgerTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -122,6 +202,10 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                     b.Property<long>("AmountMinor")
                         .HasColumnType("bigint")
                         .HasColumnName("amount_minor");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -163,6 +247,10 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("payee_id");
 
+                    b.Property<Guid?>("SubcategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subcategory_id");
+
                     b.Property<Guid>("TenantId")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid")
@@ -183,8 +271,18 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "CategoryId")
+                        .HasDatabaseName("ix_transactions_tenant_category");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "CategoryId"), new[] { "DeletedAt" });
+
                     b.HasIndex("TenantId", "PayeeId")
                         .HasDatabaseName("ix_transactions_tenant_payee");
+
+                    b.HasIndex("TenantId", "SubcategoryId")
+                        .HasDatabaseName("ix_transactions_tenant_subcategory");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "SubcategoryId"), new[] { "DeletedAt" });
 
                     b.HasIndex("TenantId", "AccountId", "UndoUntil")
                         .HasDatabaseName("ix_transactions_tenant_pending")
@@ -199,7 +297,11 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_transactions_actors", "created_by <> '00000000-0000-0000-0000-000000000000'::uuid AND last_edited_by <> '00000000-0000-0000-0000-000000000000'::uuid");
 
+                            t.HasCheckConstraint("ck_transactions_adjustment_category", "kind = 'ordinary' OR (category_id IS NULL AND subcategory_id IS NULL)");
+
                             t.HasCheckConstraint("ck_transactions_amount", "amount_minor <> 0 AND amount_minor BETWEEN -9007199254740991 AND 9007199254740991");
+
+                            t.HasCheckConstraint("ck_transactions_category_choice", "category_id IS NULL OR subcategory_id IS NULL");
 
                             t.HasCheckConstraint("ck_transactions_currency", "currency ~ '^[A-Z]{3}$'");
 
@@ -255,6 +357,53 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Decisya.Modules.Ledger.Domain.Subcategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("name_key")
+                        .HasComputedColumnSql("lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")", true);
+
+                    b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_subcategories_tenant_id");
+
+                    b.HasIndex("TenantId", "CategoryId", "NameKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_subcategories_tenant_category_name_key");
+
+                    b.ToTable("subcategories", "ledger", t =>
+                        {
+                            t.HasCheckConstraint("ck_subcategories_name", "char_length(name) BETWEEN 1 AND 80");
+                        });
+                });
+
             modelBuilder.Entity("Decisya.Modules.Ledger.Domain.LedgerTransaction", b =>
                 {
                     b.HasOne("Decisya.Modules.Ledger.Domain.Account", null)
@@ -265,12 +414,37 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_transactions_account");
 
+                    b.HasOne("Decisya.Modules.Ledger.Domain.Category", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CategoryId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_transactions_category");
+
                     b.HasOne("Decisya.Modules.Ledger.Domain.Payee", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "PayeeId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("fk_transactions_payee");
+
+                    b.HasOne("Decisya.Modules.Ledger.Domain.Subcategory", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SubcategoryId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_transactions_subcategory");
+                });
+
+            modelBuilder.Entity("Decisya.Modules.Ledger.Domain.Subcategory", b =>
+                {
+                    b.HasOne("Decisya.Modules.Ledger.Domain.Category", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CategoryId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_subcategories_category");
                 });
 #pragma warning restore 612, 618
         }

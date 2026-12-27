@@ -148,7 +148,7 @@ internal sealed class CreateBalanceAdjustmentHandler(
         LedgerTelemetry.RecordPurged(purged);
 
         var dto = new BalanceAdjustmentDto(
-            TransactionMapper.ToDto(transaction, null, actor, members),
+            TransactionMapper.ToDto(transaction, null, null, actor, members),
             TransactionMapper.MoneyOf(checked(current + delta), account.Currency));
         return new BalanceAdjustmentCommandResult(TransactionOutcome.Succeeded, dto, transaction.Id);
     }

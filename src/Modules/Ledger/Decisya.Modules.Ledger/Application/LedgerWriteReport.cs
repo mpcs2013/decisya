@@ -48,6 +48,19 @@ internal static class LedgerWriteReport
         Refused(logger, span, operation, ReasonFor(result.Outcome));
     }
 
+    public static void Completed(ILogger logger, Activity? span, string operation, CategoryCommandResult result)
+    {
+        if (result.Outcome == CategoryOutcome.Succeeded)
+        {
+            LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
+            LedgerTelemetry.Record(operation, LedgerTelemetry.ResultOk, LedgerTelemetry.ReasonNone);
+            LedgerLog.CategorySucceeded(logger, operation, LedgerTelemetry.ResultOk, result.EntryId);
+            return;
+        }
+
+        Refused(logger, span, operation, ReasonFor(result.Outcome));
+    }
+
     public static void Refused(ILogger logger, Activity? span, string operation, string reason)
     {
         LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultRefused);
@@ -76,7 +89,19 @@ internal static class LedgerWriteReport
         TransactionOutcome.BalanceUnchanged => LedgerTelemetry.ReasonBalanceUnchanged,
         TransactionOutcome.AdjustmentOutOfRange => LedgerTelemetry.ReasonAdjustmentOutOfRange,
         TransactionOutcome.TransactionKindMismatch => LedgerTelemetry.ReasonTransactionKindMismatch,
+        TransactionOutcome.CategoryUnavailable => LedgerTelemetry.ReasonCategoryUnavailable,
         _ => throw new InvalidOperationException("The transaction outcome has no refusal reason."),
+    };
+
+    private static string ReasonFor(CategoryOutcome outcome) => outcome switch
+    {
+        CategoryOutcome.Forbidden => LedgerTelemetry.ReasonForbidden,
+        CategoryOutcome.NotFound => LedgerTelemetry.ReasonNotFound,
+        CategoryOutcome.NameInUse => LedgerTelemetry.ReasonNameInUse,
+        CategoryOutcome.CategoryLimitReached => LedgerTelemetry.ReasonLimitReached,
+        CategoryOutcome.SubcategoryLimitReached => LedgerTelemetry.ReasonLimitReached,
+        CategoryOutcome.Unchanged => LedgerTelemetry.ReasonCategoryUnchanged,
+        _ => throw new InvalidOperationException("The category outcome has no refusal reason."),
     };
 
     private static string ReasonFor(LedgerOutcome outcome) => outcome switch

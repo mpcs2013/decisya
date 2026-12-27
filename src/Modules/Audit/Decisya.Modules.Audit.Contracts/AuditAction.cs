@@ -49,4 +49,25 @@ public enum AuditAction
 
     /// <summary>A tenant user (owner or member) set an account's balance by adding a balance adjustment (#394). Subject = transaction id. Appended only by Modules.Ledger, by CreateBalanceAdjustmentHandler only.</summary>
     LedgerBalanceAdjustmentCreate = 14,
+
+    /// <summary>A tenant user (owner or member) created a category (#460). Subject = category id. Appended only by Modules.Ledger.</summary>
+    LedgerCategoryCreate = 15,
+
+    /// <summary>A tenant owner renamed a category. Subject = category id. Appended only by Modules.Ledger.</summary>
+    LedgerCategoryRename = 16,
+
+    /// <summary>A tenant owner deleted a category with its sub-categories. Subject = category id. Appended only by Modules.Ledger.</summary>
+    LedgerCategoryDelete = 17,
+
+    /// <summary>A tenant user (owner or member) created a sub-category. Subject = sub-category id. Appended only by Modules.Ledger.</summary>
+    LedgerSubcategoryCreate = 18,
+
+    /// <summary>A tenant owner renamed a sub-category. Subject = sub-category id. Appended only by Modules.Ledger.</summary>
+    LedgerSubcategoryRename = 19,
+
+    /// <summary>A tenant owner moved a sub-category to another category. Subject = sub-category id. Appended only by Modules.Ledger.</summary>
+    LedgerSubcategoryMove = 20,
+
+    /// <summary>A tenant owner deleted a sub-category. Subject = sub-category id. Appended only by Modules.Ledger.</summary>
+    LedgerSubcategoryDelete = 21,
 }

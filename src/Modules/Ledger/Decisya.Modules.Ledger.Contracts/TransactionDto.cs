@@ -18,4 +18,6 @@ public sealed record TransactionDto(
     [property: Sensitive] string? Note,
     string CreatedBy,
     string LastEditedBy,
-    string Version);
+    string Version,
+    Guid? CategoryId,
+    Guid? SubcategoryId);

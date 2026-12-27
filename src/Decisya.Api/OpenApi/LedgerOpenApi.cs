@@ -175,6 +175,23 @@ public static class LedgerOpenApi
                     }
                 }
 
+                // Issue #460: the category choice of a transaction request is a uuid, as on the responses.
+                foreach (var (schemaName, member) in UuidRequestMembers)
+                {
+                    if (Schema(schemas, schemaName) is { } owner && Property(owner, member) is { } uuid)
+                    {
+                        uuid.Format = "uuid";
+                    }
+                }
+
+                // Issue #460: the limit of a category level is a nullable int32 (the AccountUsageDto.limit precedent).
+                if (Schema(schemas, "CategoryUsageDto") is { } categoryUsage
+                    && Property(categoryUsage, "limit") is { } categoryLimit)
+                {
+                    categoryLimit.Type = JsonSchemaType.Null | JsonSchemaType.Integer;
+                    categoryLimit.Pattern = null;
+                }
+
                 foreach (var (schemaName, member, format) in IntegerMembers)
                 {
                     if (Schema(schemas, schemaName) is { } owner && Property(owner, member) is { } number)
@@ -314,7 +331,7 @@ public static class LedgerOpenApi
 
                 // Issue #413: the delete's required confirmation header, and the register's two query parameters. The
                 // endpoints read them from the request, so the generator cannot see them.
-                if (string.Equals(operation.OperationId, "Ledger_DeleteTransaction", StringComparison.Ordinal))
+                if (operation.OperationId is { } deleteOperation && ConfirmedDeletes.Contains(deleteOperation))
                 {
                     operation.Parameters ??= [];
                     operation.Parameters.Add(new OpenApiParameter
@@ -401,6 +418,27 @@ public static class LedgerOpenApi
         LedgerErrorCodes.BalanceUnchanged,
         LedgerErrorCodes.AdjustmentOutOfRange,
         LedgerErrorCodes.TransactionKindMismatch,
+        LedgerErrorCodes.CategoryNameInvalid,
+        LedgerErrorCodes.CategoryNameInUse,
+        LedgerErrorCodes.CategoryLimitReached,
+        LedgerErrorCodes.SubcategoryLimitReached,
+        LedgerErrorCodes.CategoryUnchanged,
+        LedgerErrorCodes.CategoryUnavailable,
+    ];
+
+    private static readonly HashSet<string> ConfirmedDeletes = new(StringComparer.Ordinal)
+    {
+        "Ledger_DeleteTransaction",
+        "Ledger_DeleteCategory",
+        "Ledger_DeleteSubcategory",
+    };
+
+    private static readonly (string Schema, string Member)[] UuidRequestMembers =
+    [
+        ("CreateTransactionRequest", "categoryId"),
+        ("CreateTransactionRequest", "subcategoryId"),
+        ("EditTransactionRequest", "categoryId"),
+        ("EditTransactionRequest", "subcategoryId"),
     ];
 
     /// <summary>The longest register cursor (the pattern and length of the <c>cursor</c> query parameter).</summary>
@@ -411,6 +449,10 @@ public static class LedgerOpenApi
         ["Ledger_CreateAccount"] = "/api/ledger/accounts/{id}",
         ["Ledger_CreateTransaction"] = "/api/ledger/transactions/{id}",
         ["Ledger_CreateBalanceAdjustment"] = "/api/ledger/transactions/{id}",
+        ["Ledger_CreateCategory"] = "/api/ledger/categories/{id}",
+
+        // A sub-category has no by-id read: its Location is the parent category.
+        ["Ledger_CreateSubcategory"] = "/api/ledger/categories/{id}",
     };
 
     private static readonly Dictionary<string, Type> RequestBodies = new(StringComparer.Ordinal)
@@ -423,6 +465,11 @@ public static class LedgerOpenApi
         ["Ledger_EditTransaction"] = typeof(EditTransactionRequest),
         ["Ledger_CreateBalanceAdjustment"] = typeof(CreateBalanceAdjustmentRequest),
         ["Ledger_EditBalanceAdjustment"] = typeof(EditBalanceAdjustmentRequest),
+        ["Ledger_CreateCategory"] = typeof(CategoryNameRequest),
+        ["Ledger_RenameCategory"] = typeof(CategoryNameRequest),
+        ["Ledger_CreateSubcategory"] = typeof(CategoryNameRequest),
+        ["Ledger_RenameSubcategory"] = typeof(CategoryNameRequest),
+        ["Ledger_MoveSubcategory"] = typeof(MoveSubcategoryRequest),
     };
 
     private static readonly string[] RequestsWithOpeningBalance =
@@ -438,6 +485,8 @@ public static class LedgerOpenApi
         "EditTransactionRequest",
         "CreateBalanceAdjustmentRequest",
         "EditBalanceAdjustmentRequest",
+        "CategoryNameRequest",
+        "MoveSubcategoryRequest",
     ];
 
     // Money members of CreateBalanceAdjustmentRequest that are rewritten to the MoneyDto reference.
@@ -484,6 +533,9 @@ public static class LedgerOpenApi
         ("TransactionDeletionDto", "undoRemainingMilliseconds", "int64"),
         ("TransactionDeletionDto", "extensionsLeft", "int32"),
         ("TransactionPageDto", "pageSize", "int32"),
+        ("CategoryUsageDto", "used", "int32"),
+        ("SubcategoryDto", "transactionCount", "int32"),
+        ("CategoryDto", "transactionCount", "int32"),
     ];
 
     private static void StripDescriptions(IOpenApiSchema schema)
