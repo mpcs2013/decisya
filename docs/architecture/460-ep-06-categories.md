@@ -129,14 +129,14 @@ A self-referencing table would need a check that the parent's parent is `NULL`, 
 | `Guid Id` | `id uuid` PK | v7, `ValueGeneratedNever` |
 | `TenantId TenantId` | `tenant_id uuid not null` | factory only |
 | `[Sensitive] string Name` (private set) | `name varchar(80) not null` | as typed after trimming (A1) |
-| `string NameKey` (read-only, generated) | `name_key text not null` | `GENERATED ALWAYS AS (lower(normalize(name, NFC) COLLATE "pg_c_utf8")) STORED`; EF `HasComputedColumnSql(..., stored: true)` |
+| `[Sensitive] string NameKey` (read-only, generated; the same personal data as `Name`, G3 M460-05 (a)) | `name_key text not null` | `GENERATED ALWAYS AS (lower(normalize(name, NFC) COLLATE "pg_c_utf8")) STORED`; EF `HasComputedColumnSql(..., stored: true)` |
 | `Instant CreatedAt` | `created_at timestamptz not null` | |
 
 - `ux_categories_tenant_name_key (tenant_id, name_key)` unique, plus `ak_categories_tenant_id (tenant_id, id)`.
 - `ck_categories_name`: `char_length(name) BETWEEN 1 AND 80`.
 - Methods: `static Create(TenantId, CategoryName, Instant)` and `void Rename(CategoryName)`.
 
-**`subcategories`** (`Subcategory`, same shape plus `Guid CategoryId { get; private set; }` → `category_id uuid not null`)
+**`subcategories`** (`Subcategory`, same shape, `[Sensitive]` on both `Name` and `NameKey`, plus `Guid CategoryId { get; private set; }` → `category_id uuid not null`)
 
 - `fk_subcategories_category`: `(tenant_id, category_id)` → `categories (tenant_id, id)`, `NO ACTION`.
 - `ux_subcategories_tenant_category_name_key (tenant_id, category_id, name_key)` unique. It also serves the per-category count and the foreign key's child lookup.
@@ -191,9 +191,11 @@ A self-referencing table would need a check that the parent's parent is `NULL`, 
 
 ### Names, uniqueness and folding (A1, D8)
 
-`Domain/CategoryName` (`readonly record struct`) follows the `AccountName` rules: `Trim()`, 1 to 80 Unicode scalar values, no lone surrogate, no `UnicodeCategory.Control` (this covers line breaks). It adds two refusals:
-- **any `UnicodeCategory.Format` character.** Format characters include every bidirectional control (U+061C, U+200E/F, U+202A–E, U+2066–9), every zero-width character (U+200B–D, U+2060, U+FEFF), the soft hyphen and tag characters. The emoji joiner U+200D is refused too, as D8 asks.
-- **the reserved key**: `Key == "uncategorised"` (DP-3 adds `"uncategorized"`).
+`Domain/CategoryName` (`readonly record struct`) follows the `AccountName` rules and order: `Trim()`, the UTF-16 length bound, then one scan over the input, 1 to 80 Unicode scalar values, no lone surrogate, no `UnicodeCategory.Control`. The scan takes the Unicode category of each **scalar** (`Rune.GetUnicodeCategory`, or `CharUnicodeInfo.GetUnicodeCategory(string, int)`), never of each UTF-16 unit (G3 M460-04 (a)). `Key` is computed only after every check has passed, so `Normalize` never sees invalid UTF-16 (M460-04 (c)). It adds four refusals, each `category_name_invalid`:
+- **line and paragraph separators**: `UnicodeCategory.LineSeparator` (U+2028) and `UnicodeCategory.ParagraphSeparator` (U+2029). They are not `Control`, so without this refusal A1's "line breaks refused" would not hold for them (M460-04 (b)).
+- **any `UnicodeCategory.Format` scalar, in or outside the BMP.** Format characters include every bidirectional control (U+061C, U+200E/F, U+202A–E, U+2066–9), every zero-width character (U+200B–D, U+2060, U+FEFF), the soft hyphen, the tag characters (U+E0001, U+E0020–E007F) and the other supplementary ones (U+1D173–1D17A, U+13430–1343F, U+1BCA0–1BCA3), which a per-unit check would miss. The emoji joiner U+200D is refused too, as D8 asks.
+- **a name with no visible character** (G3 S460-01): after trimming, a name made only of combining marks (`NonSpacingMark`, `EnclosingMark`), variation selectors (U+FE00–FE0F, U+E0100–E01EF) and the fillers U+115F, U+1160, U+3164, U+FFA0 and U+2800. Look-alikes across scripts stay allowed (G3 R-460-HOUSEHOLD).
+- **the reserved keys**: `Key` is `"uncategorised"` or `"uncategorized"` (DP-3, approved), compared on the key.
 
 The stored name is exactly the trimmed input.
 
@@ -218,15 +220,16 @@ The stored name is exactly the trimmed input.
 
 **Why nothing deadlocks and no limit is passed:**
 1. **Limits.** Every create, move and starter accept counts after taking class 0, at READ COMMITTED. The count starts after the lock is granted, so it sees every write committed by earlier holders (#341's argument). Parallel creates of one name serialize the same way, so the second one is refused by the pre-check.
-2. **Non-delete category writes** take class 0 and then class-2c rows only. They never wait for an account, and the only thing that holds class 0 is another category writer.
-   - A rename changes a non-key column, and so does a move (`category_id` is not in the key that transactions reference, `(tenant_id, id)`). Both take `FOR NO KEY UPDATE`, which does not conflict with the `KEY SHARE` of a transaction write.
-   - So assign-versus-move (Story 4) never blocks. An assignment validated against the old parent either commits before the move (then it shows the new category) or reads after it (then it is refused).
+2. **Non-delete category writes** take class 0 and then class-2c rows only. They never wait for an account lock, and the only thing that holds class 0 is another category writer.
+   - **Corrected after G3 (T460-07):** a move changes `subcategories.category_id`, a column of the non-partial unique index `ux_subcategories_tenant_category_name_key`. Postgres therefore takes `FOR UPDATE` on the row, not `FOR NO KEY UPDATE`. A rename very likely does the same through `name_key`, a column of `ux_categories_tenant_name_key` or `ux_subcategories_tenant_category_name_key`, and certainly does under the generated-column fallback. `FOR UPDATE` conflicts with the `KEY SHARE` that a transaction write's foreign-key check takes, so assignments and moves (or renames) of the same entry wait briefly on each other.
+   - **Still no deadlock** (G3 re-walked the locks). A waiting move or rename holds only class 0 and its own class-2c row, and no transaction writer needs class 0. A waiting transaction writer holds its account and transaction rows, which no rename or move needs. `KEY SHARE` requesters are compatible with each other. The wait graph has no cycle.
+   - So assign-versus-move (Story 4) may wait but never deadlocks. An assignment validated against the old parent either commits before the move (then it shows the new category) or reads after it (then it is refused).
 3. **Deletes** take class 0, then 1 (first ensuring the account book exists, through `AccountBooks.EnsureAsync`, extracted from `CreateAccountHandler`), then every account in ascending order. Only then do they write transaction rows, favourites and category rows. While a delete holds every account and the account book:
    - no transaction write, purge or account command runs in the space;
    - no account can be created.
 
    So its bulk updates write only transaction rows whose accounts it holds, which keeps #413's invariant. No other writer holds a class-2c row it needs: every such writer needs class 0 or an account.
-4. **Transaction writes** take class 2, then `KEY SHARE` on category rows. They never wait on class 0. A delete waits for them, and they never wait for a delete partway through, so there is no cycle.
+4. **Transaction writes** take class 2, then `KEY SHARE` on category rows. They never wait on class 0; their `KEY SHARE` can wait on a row that a rename or move holds `FOR UPDATE`, and that wait ends at the rename's or move's commit (rule 2). A delete waits for them, and they never wait for a delete partway through, so there is no cycle.
 5. **Second guard:** the `NO ACTION` foreign keys. Under rule 3 a delete cannot meet a fresh reference. A `23503` there would be a defect: it propagates, and G5's "0 5xx" parallel rows would expose it. For transaction create and edit, a `23503` on `fk_transactions_category` or `fk_transactions_subcategory` maps to `category_unavailable`, as #413 maps the account key.
 
 **Cost:** a delete blocks the space's transaction writes for the length of a few indexed statements. On Free a space has at most 2 accounts. G3 rates the Pro case.
@@ -439,7 +442,7 @@ Everything else stays internal: handlers, locks, `CategoryRemoval`, `CategoryCho
 
 - **D1 Two tables (`categories`, `subcategories`); the transaction stores `category_id` only for a category-only choice and `subcategory_id` only for a choice with a sub-category; the category is derived from the sub-category's parent.** A move writes one row. No ADR.
 - **D2 Composite `(tenant_id, …)` foreign keys, all `NO ACTION`.** The #393 "never cascading" rule is kept; deletes clear references explicitly under the locks. No ADR.
-- **D3 Uniqueness on a key that is NFC plus simple lowercase:** a server pre-check plus a Postgres generated column and unique index, under the `pg_c_utf8` collation; format characters and the reserved name are refused. No ADR (Postgres only, ADR-0007).
+- **D3 Uniqueness on a key that is NFC plus simple lowercase:** a server pre-check plus a Postgres generated column and unique index, under the `pg_c_utf8` collation; format characters (checked per scalar), U+2028/U+2029, names with no visible character and the two reserved names are refused. No ADR (Postgres only, ADR-0007).
 - **D4 A new lock class 0 (`category_books`) ahead of the account book; deletes also take the account book and every account in ascending order.** This extends #413 D3. No ADR.
 - **D5 Limits are Ledger constants through one check class; EP-03 lifts them with one Pro feature key through `Entitlements.Contracts`; no numeric plan value.** No ADR (the EP-02#5 mechanism unchanged; see Q2).
 - **D6 The offer state lives on the category book; a missing row means pending; the first create withdraws the offer (S1).** No Wolverine message. No ADR.
@@ -458,6 +461,11 @@ Everything else stays internal: handlers, locks, `CategoryRemoval`, `CategoryCho
 | DP-2 | Can a balance adjustment (#394) carry a category? G1 is silent. | **No.** The check `ck_transactions_adjustment_category` and the unchanged adjustment routes enforce it. It mirrors A16 (an adjustment has no payee or note). | Someone who wants to sort an adjustment cannot. Lifting the rule later is additive (drop the check, add members to the adjustment request). |
 | DP-3 | D8 refuses the name "Uncategorised". Should "Uncategorized" (US spelling) be refused too? | **Yes,** same meaning, one more reserved key. | Almost none. A person who wants that literal label cannot have it. |
 
+**Marco's answers (2026-12-27, verbatim: "approve DP-1, DP-2 and DP-3 as recommended"):**
+- **DP-1:** #460 keeps S1. S2 (screens), S3 (starter set) and S4 (favourites) become new issues, in that order.
+- **DP-2:** a balance adjustment carries no category (`ck_transactions_adjustment_category`; the adjustment routes are unchanged).
+- **DP-3:** "Uncategorized" is refused too; the reserved keys are `uncategorised` and `uncategorized`.
+
 ## Architecture-test rules to add
 
 Owner: G5 test-engineer, unless marked "G4 fix-up". Every new custom rule gets a red fixture and a green one, and is proven red first.
@@ -475,14 +483,16 @@ Owner: G5 test-engineer, unless marked "G4 fix-up". Every new custom rule gets a
 | R-460-9 | **Audit** (R-413-10). The action and subject code checks list the new codes. The writer's shape and ambient matrix cover them. R-L21's family scan covers them. | Audit | `AuditModelTests`, `AuditWriterTests`, `AuditActionFamilyScanTests` |
 | R-460-10 | **Contract** (R-413-11). The generated document deep-equals `ledger.json`, and the SPA lock equals its hash. | ContractTests | `LedgerOpenApiContractTests`, `SpaLedgerClientLockTests` |
 | R-460-11 | **Limits.** By reflection, `CategoryLimits` holds exactly `CategoriesPerSpace = 5` and `SubcategoriesPerCategory = 5`. Only `CategoryLimitCheck` references them. R-L6 holds (no configuration, options or environment in Ledger). No `FeatureKeys` member is referenced by any category type before EP-03. | Ledger | `LedgerModuleBoundaryTests` |
-| R-460-12 | **Name key parity** (Integration). Over a fixed corpus (ASCII and Latin-1 case pairs, NFD and NFC pairs, Greek, Cyrillic, Turkish dotted and dotless i, German ß), `CategoryName.Key` equals the stored `name_key` read back as the owner role. Every format character in the Story 1 list is refused by `CategoryName`. | Ledger | `CategoryNameKeyParityTests` (new) |
-| R-460-13 | **Personal data** (R-413-16). `[Sensitive]` is on every category and sub-category `Name` (entity, request, DTO). `PersonalDataLogRule` covers the new types. `LedgerLog` takes no name. | Ledger | `PersonalDataLogRuleTests`, `LedgerTelemetryTests` |
+| R-460-12 | **Name key parity** (Integration). Over a fixed corpus (ASCII and Latin-1 case pairs, NFD and NFC pairs, Greek, Cyrillic, Turkish dotted and dotless i, German ß), `CategoryName.Key` equals the stored `name_key` read back as the owner role. Every format character in the Story 1 list, one of each supplementary `Cf` range above, U+2028, U+2029 and each kind of name with no visible character (S460-01) are refused by `CategoryName`. | Ledger | `CategoryNameKeyParityTests` (new) |
+| R-460-13 | **Personal data** (R-413-16). `[Sensitive]` is on every category and sub-category `Name` (entity, request, DTO) and on both entities' `NameKey`. `PersonalDataLogRule` covers the new types. `LedgerLog` takes no name. | Ledger | `PersonalDataLogRuleTests`, `LedgerTelemetryTests` |
 | R-460-14 | **Requests** (R-413-13 extended). No new `*Request` has a member named `id`, `tenantId`, `personId`, `userId`, `favourite`, `limit` or `transactionCount`. Only `CreateTransactionRequest` and `EditTransactionRequest` carry `CategoryId` and `SubcategoryId`. The existing ban on a member named `category` stays (the new members are `categoryId` and `subcategoryId`). | Ledger | `LedgerModuleBoundaryTests` |
 | R-460-15 | **Person id readers, S4** (R-413-12 extended). `ICurrentCaller.get_PersonId` is referenced in Ledger by exactly the four #413 types, plus `SetFavouriteHandler` and `CategoryQueries` (for the caller's own `Favourite` flag; never returned, logged or stored except as `category_favourites.person_id`). | Ledger | `LedgerActorViewTests` |
 
 **G5 behaviour tests, beyond the rules:**
 - every G1 scenario at the level G1's mapping table names;
 - NFR-103's parallel matrices (20 rounds, fresh spaces, 0 5xx, 0 `40P01`): creates at both levels from 0, 4 and 5; moves with creates; deletes with assignments, creates, moves and marks; starter accepts with creates; marks;
+  - **rename against assignments** (G3 M460-03 (b)): a category rename racing 16 transaction creates or edits that assign that category;
+  - **move against assignments** (G3 M460-03 (b)): a sub-category move racing 16 transaction creates or edits that assign that sub-category; no transaction ends with a pair that disagrees with the sub-category's parent;
 - the D7 seeded space;
 - the "a choice deleted while the form is open" API case (409 `category_unavailable`, nothing stored);
 - an undo after a category delete, which returns the transaction uncategorised;
