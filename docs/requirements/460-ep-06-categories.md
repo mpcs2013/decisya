@@ -8,7 +8,7 @@ Plan gate (addendum check): available on every plan, gated by the existing featu
 
 ## Status: PASS
 
-No open question. Q1 to Q9 are answered, and Marco confirmed A11 to A13.
+No open question. Q1 to Q9 and G2's DP-1 to DP-3 are answered, and Marco confirmed A11 to A13. Revised after G2 (`docs/architecture/460-ep-06-categories.md`) and G3 (`docs/security/threat-models/460-ep-06-categories.md`).
 
 ## Decisions (Marco 2026-12-27)
 
@@ -21,17 +21,23 @@ No open question. Q1 to Q9 are answered, and Marco confirmed A11 to A13.
 | D5 | A sub-category can be moved to another category. |
 | D6 | A starter set is offered once when a space is created, opt-in: 4 categories with 3 sub-categories each (shape changed from 5 by D12), in English, German and French. It counts towards the limits, so one category place stays free on Free and each category keeps room for 2 sub-categories of the person's own. The owner can rename and delete them. |
 | D7 | Downgrade from paid to Free: existing categories stay usable and assignable; new ones are refused until the space is under Free's limits; nothing is deleted or hidden. |
-| D8 | Category names are unique in the space, sub-category names unique within their category, ignoring letter case and Unicode form. Bidirectional controls, zero-width characters and the name "Uncategorised" are refused. |
+| D8 | Category names are unique in the space, sub-category names unique within their category, ignoring letter case and Unicode form. Bidirectional controls, zero-width characters and the names "Uncategorised" and "Uncategorized" (D16) are refused. From the security review (S460-01), so is a name with no visible character (D18). |
 | D9 | Sorted by name, ignoring case, at both levels. A "Categories" page in the navigation only; no creating from the transaction form. One list for income and spending. |
 | D10 | Favourites (the star marks in Marco's example) are **in scope** of #460. |
 | D11 | (Q7, "approve Q7 favourites as recommended") Favourites are per person. A person marks or unmarks a category or a sub-category on the categories page and in the transaction form's controls. The controls list favourites first, by name, then the rest. Favourites count towards no plan limit and work the same on every plan. Delete drops the mark; move (and rename) keeps it. |
 | D12 | (Q8, "approve Q8 with 4 groups, Q9 and A11–A13 as recommended") The starter set is Home, Bills & Utilities, Food and Transport, with the sub-categories in Story 6's table. **The German and French wording has not been reviewed by a native speaker.** |
 | D13 | (Q9) Deleting one sub-category leaves its transactions on their category; they lose only the sub-category. The Done-when's "uncategorised" applies to category (group) deletes. |
 | D14 | A11 (the limit lift and the ceiling), A12 (the downgrade rule applies per limit) and A13 (one offer for new and existing spaces) are confirmed as written below. |
+| D15 | (DP-1, "approve DP-1, DP-2 and DP-3 as recommended") #460 is slice S1, API and data. The screens (S2), the starter set (S3) and favourites (S4) become their own issues, in that order. See "Size and split". |
+| D16 | (DP-3) "Uncategorized" (US spelling) is refused as well as "Uncategorised". |
+| D17 | (DP-2) A balance adjustment (#394) carries no category. |
+| D18 | (Consequence of the security review, G3 S460-01; not a decision of Marco's) A name with no visible character, made only of combining marks, variation selectors, or Hangul or Braille fillers, is refused. U+2028 and U+2029 count as line breaks. |
+
+**Intake drift:** EP-06#2 in `docs/intake/decisya-phase1.md` still says "at most 20 custom categories ... no feature key or plan lifts it". D3 reverses it. The intake is not edited here; whether Greenlight is told is Marco's call.
 
 ## The issue text must change
 
-The issue's title ("limit 20") and Done-when ("within the limit of 20") no longer hold; **Marco edits them**. The manifest repeats both and is not edited by this gate. EP-06#2 in the intake also still says 20. Proposed Done-when, mapped to the stories:
+The issue's title ("limit 20") and Done-when ("within the limit of 20") no longer hold; **Marco edits them**. The manifest repeats both and is not edited by this gate. Under D15 #460's Done-when covers S1 only (the architecture note's Q1 table has the wording), and the original screen parts move to S2. The original Done-when, read against the stories (across S1 to S4):
 
 | Done-when part | New reading | Stories |
 | --- | --- | --- |
@@ -49,12 +55,12 @@ The issue's title ("limit 20") and Done-when ("within the limit of 20") no longe
   2. The transaction API and its OpenAPI document gain both members. An edit that changes only them is a real edit, no longer "unchanged". Announce to the readers of `ledger.json`.
   3. The navigation gains a "Categories" page.
   4. Tests that pin the absence of a category must be changed deliberately, not deleted. Announce to test-engineer.
-  5. The closed audit action set grows, and the ledger database role gains new rights, including delete on categories and favourites. NFR-84 is narrowed again; G2 and G3 own the grant.
+  5. The closed audit action set grows, and the ledger database role gains new rights, including delete on categories and sub-categories (and on favourites in S4). NFR-84 and NFR-91 are narrowed again; G2 and G3 own the grant.
   6. No external user exists yet (Phase 1, synthetic data only). Existing transactions read as uncategorised.
 
 ## Assumptions (follow earlier decisions; each can be reversed by Marco in one line)
 
-- A1. Name (both levels): required, trimmed, 1 to 80 characters counted as Unicode scalar values (as account and payee names), control characters and line breaks refused, stored and shown exactly as typed after trimming, never run as markup.
+- A1. Name (both levels): required, trimmed, 1 to 80 characters counted as Unicode scalar values (as account and payee names), control characters and line breaks refused (U+2028 and U+2029 count as line breaks, D18), a name with no visible character refused (D18), stored and shown exactly as typed after trimming, never run as markup.
 - A2. Categories belong to a space, not to an account or a currency. A move of a transaction keeps its category and sub-category.
 - A3. "Uncategorised" is the absence of a category, not a category: it counts towards no limit and cannot be a favourite.
 - A4. Assigning, changing or removing is an edit of the transaction: the #413 rules apply (owner or member, version check, last editor, one audit record).
@@ -98,8 +104,14 @@ Scenario Outline: The name is checked on the server, at both levels
     | an empty name or a name of only spaces                 |
     | a name of 81 characters                                |
     | a name with a control character or a line break        |
+    | a name with U+2028 or U+2029 inside it                 |
     | a name with a bidirectional control or zero-width one  |
+    | a name made only of combining marks                    |
+    | a name made only of variation selectors                |
+    | a name made only of U+115F, U+1160, U+3164 or U+FFA0   |
+    | a name made only of U+2800 (blank Braille pattern)     |
     | the name "Uncategorised" in any letter case            |
+    | the name "Uncategorized" in any letter case            |
     | a field not in the schema (tenant, id, colour)         |
 
 Scenario: The name is kept as typed
@@ -254,6 +266,12 @@ Scenario: A member assigns to the owner's transaction
   Given the owner added a transaction
   When a member assigns a category to it
   Then it is saved and the last editor reads "you" for the member
+
+Scenario: A balance adjustment carries no category  [D17]
+  Given a balance adjustment of an account
+  When a request to add or edit it carries a category or a sub-category
+  Then it is refused as invalid and nothing is stored
+  And the adjustment is listed with no category
 
 Scenario: An income takes the same list
   When a person assigns "Bills" to an income
@@ -533,7 +551,7 @@ Scenario Outline: Another space's entry is never reachable
   And space A is unchanged and no audit record is written
   Examples:
     | action                        |
-    | reads                         |
+    | reads (categories only; a sub-category has no read of its own) |
     | renames                       |
     | moves                         |
     | deletes                       |
@@ -669,13 +687,15 @@ A third level; turning a sub-category into a category or the reverse; the paid-p
 
 ## Size and proposed split (for G2)
 
-Two levels, move, plan limits, the starter set and favourites make this too large for one reviewable PR. Proposed, each slice deliverable on its own, as #413 and #417 were (one issue per PR):
+Two levels, move, plan limits, the starter set and favourites are too large for one reviewable PR. Marco approved the split (D15, G2's DP-1), one issue per PR. **This file stays the shared requirements that the later issues point to.**
 
-1. API and data: Stories 1 to 5 and the server parts of Story 7.
-2. Screens: the categories page, the transaction controls, and the E2E and axe parts.
-3. Starter set (Story 6).
-4. Favourites (Story 8), API and screen.
+| Slice | Issue | Scope from this file |
+| --- | --- | --- |
+| S1 API and data | #460 | The server side of Stories 1 to 5 and of Story 7. |
+| S2 Screens | new, Marco creates it | The screen parts of Stories 1 to 5 (controls, lines, dialog, messages) and of Story 7 (the page, its states, keyboard and axe). |
+| S3 Starter set | new, after S2 | Story 6, API and screen. |
+| S4 Favourites | new, after S3 | Story 8, API and screen, and the favourite parts of Stories 3, 5 and 7. |
 
-The Done-when is met when slices 1 and 2 are in; D6 and D10 are met with slices 3 and 4.
+A scenario, or a step of one, that needs a later slice (a screen, the starter set, a favourite) is tested in that slice's issue. Until S2, the existing transactions page only keeps a transaction's choice unchanged when it saves an edit. D6 and D10 to D12 are met with S3 and S4, outside #460.
 
 <!-- gate: G1 | verdict: PASS | issue: #460 -->
