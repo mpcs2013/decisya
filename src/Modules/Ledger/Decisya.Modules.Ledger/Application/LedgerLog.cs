@@ -17,6 +17,9 @@ internal static partial class LedgerLog
     [LoggerMessage(EventId = 7003, Level = LogLevel.Information, Message = "Ledger: {Operation} {Result}, transaction_id {TransactionId}.")]
     internal static partial void TransactionSucceeded(ILogger logger, string operation, string result, Guid? transactionId);
 
+    [LoggerMessage(EventId = 7004, Level = LogLevel.Information, Message = "Ledger: {Operation} {Result}, entry_id {EntryId}.")]
+    internal static partial void CategorySucceeded(ILogger logger, string operation, string result, Guid? entryId);
+
     [LoggerMessage(EventId = 7001, Level = LogLevel.Warning, Message = "Ledger: {Operation} {Result}, reason {Reason}.")]
     internal static partial void Refused(ILogger logger, string operation, string result, string reason);
 

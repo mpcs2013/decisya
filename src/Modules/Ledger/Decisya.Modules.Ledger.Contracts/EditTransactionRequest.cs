@@ -13,6 +13,8 @@ namespace Decisya.Modules.Ledger.Contracts;
 /// <param name="Amount">ADR-0027 Money in the (destination) account's currency; the amount may change in the same request (no conversion).</param>
 /// <param name="Payee">1 to 80 characters after trimming. Personal data: never logged.</param>
 /// <param name="Note">At most 500 characters after trimming; null or blank removes it. Personal data: never logged.</param>
+/// <param name="CategoryId">The category after the edit, canonical uuid text, or null for none (issue #460). Must be present.</param>
+/// <param name="SubcategoryId">The sub-category of <paramref name="CategoryId"/>, or null. Must be present.</param>
 public sealed record EditTransactionRequest(
     string Version,
     string AccountId,
@@ -20,4 +22,6 @@ public sealed record EditTransactionRequest(
     string Direction,
     MoneyDto Amount,
     [property: Sensitive] string Payee,
-    [property: Sensitive] string? Note);
+    [property: Sensitive] string? Note,
+    string? CategoryId,
+    string? SubcategoryId);

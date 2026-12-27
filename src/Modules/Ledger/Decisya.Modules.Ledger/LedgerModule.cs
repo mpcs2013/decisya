@@ -19,7 +19,7 @@ public static class LedgerModule
     /// <summary>The module's Postgres schema.</summary>
     public const string Schema = "ledger";
 
-    /// <summary>The least-privilege database role the API connects as (G2 D1): SELECT, INSERT and UPDATE on the schema; DELETE on <see cref="AccountsTable"/> and <see cref="TransactionsTable"/> only.</summary>
+    /// <summary>The least-privilege database role the API connects as (G2 D1): SELECT, INSERT and UPDATE on the schema; DELETE on <see cref="AccountsTable"/>, <see cref="TransactionsTable"/>, <see cref="CategoriesTable"/> and <see cref="SubcategoriesTable"/> only.</summary>
     public const string DatabaseRole = "decisya_ledger";
 
     /// <summary>The accounts table: a table the role may <c>DELETE</c> from (issue #393, M393-02).</summary>
@@ -30,6 +30,15 @@ public static class LedgerModule
 
     /// <summary>The payees table: the role may not <c>DELETE</c> from it (issue #413, Q-5 A).</summary>
     public const string PayeesTable = "payees";
+
+    /// <summary>The categories table: the role may <c>DELETE</c> from it (issue #460, M460-02).</summary>
+    public const string CategoriesTable = "categories";
+
+    /// <summary>The sub-categories table: the role may <c>DELETE</c> from it (issue #460, M460-02).</summary>
+    public const string SubcategoriesTable = "subcategories";
+
+    /// <summary>The category books table: the role may not <c>DELETE</c> from it (issue #460).</summary>
+    public const string CategoryBooksTable = "category_books";
 
     /// <summary>The default for the undo extension limit (the Api owns the setting <c>Ledger:UndoMaxExtensions</c>).</summary>
     public const int UndoMaxExtensionsDefault = UndoExtensionLimit.DefaultExtensions;
@@ -99,6 +108,14 @@ public static class LedgerModule
         services.AddScoped<ExtendTransactionUndoHandler>();
         services.AddScoped<TransactionQueries>();
         services.AddScoped<IAccountActivity, TransactionActivity>();
+        services.AddScoped<CreateCategoryHandler>();
+        services.AddScoped<RenameCategoryHandler>();
+        services.AddScoped<DeleteCategoryHandler>();
+        services.AddScoped<CreateSubcategoryHandler>();
+        services.AddScoped<RenameSubcategoryHandler>();
+        services.AddScoped<MoveSubcategoryHandler>();
+        services.AddScoped<DeleteSubcategoryHandler>();
+        services.AddScoped<CategoryQueries>();
 
         services.AddAuthorizationBuilder()
             .AddPolicy(OwnerPolicy, policy => policy
@@ -111,9 +128,10 @@ public static class LedgerModule
     }
 
     /// <summary>
-    /// Maps the sixteen <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
-    /// currency, correct opening balance, delete) and seven for transactions (add, read, edit, delete, undo, extend the
-    /// undo, and the account's register), plus the two balance-adjustment operations (set balance, edit an adjustment).
+    /// Maps the twenty-five <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
+    /// currency, correct opening balance, delete), seven for transactions (add, read, edit, delete, undo, extend the
+    /// undo, and the account's register), the two balance-adjustment operations (set balance, edit an adjustment) and
+    /// nine for categories and sub-categories.
     /// </summary>
     public static RouteGroupBuilder MapLedgerEndpoints(this IEndpointRouteBuilder endpoints)
     {

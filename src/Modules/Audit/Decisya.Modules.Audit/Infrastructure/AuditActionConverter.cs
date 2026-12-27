@@ -23,6 +23,13 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
     internal const string LedgerTransactionUndo = "ledger.transaction.undo";
     internal const string LedgerTransactionUndoExtend = "ledger.transaction.undo_extend";
     internal const string LedgerBalanceAdjustmentCreate = "ledger.transaction.balance_adjustment_create";
+    internal const string LedgerCategoryCreate = "ledger.category.create";
+    internal const string LedgerCategoryRename = "ledger.category.rename";
+    internal const string LedgerCategoryDelete = "ledger.category.delete";
+    internal const string LedgerSubcategoryCreate = "ledger.subcategory.create";
+    internal const string LedgerSubcategoryRename = "ledger.subcategory.rename";
+    internal const string LedgerSubcategoryMove = "ledger.subcategory.move";
+    internal const string LedgerSubcategoryDelete = "ledger.subcategory.delete";
 
     public AuditActionConverter()
         : base(action => ToCode(action), code => FromCode(code))
@@ -45,6 +52,13 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         AuditAction.LedgerTransactionUndo => LedgerTransactionUndo,
         AuditAction.LedgerTransactionUndoExtend => LedgerTransactionUndoExtend,
         AuditAction.LedgerBalanceAdjustmentCreate => LedgerBalanceAdjustmentCreate,
+        AuditAction.LedgerCategoryCreate => LedgerCategoryCreate,
+        AuditAction.LedgerCategoryRename => LedgerCategoryRename,
+        AuditAction.LedgerCategoryDelete => LedgerCategoryDelete,
+        AuditAction.LedgerSubcategoryCreate => LedgerSubcategoryCreate,
+        AuditAction.LedgerSubcategoryRename => LedgerSubcategoryRename,
+        AuditAction.LedgerSubcategoryMove => LedgerSubcategoryMove,
+        AuditAction.LedgerSubcategoryDelete => LedgerSubcategoryDelete,
         _ => throw new ArgumentOutOfRangeException(nameof(action), "The audit action is not defined."),
     };
 
@@ -64,6 +78,13 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         LedgerTransactionUndo => AuditAction.LedgerTransactionUndo,
         LedgerTransactionUndoExtend => AuditAction.LedgerTransactionUndoExtend,
         LedgerBalanceAdjustmentCreate => AuditAction.LedgerBalanceAdjustmentCreate,
+        LedgerCategoryCreate => AuditAction.LedgerCategoryCreate,
+        LedgerCategoryRename => AuditAction.LedgerCategoryRename,
+        LedgerCategoryDelete => AuditAction.LedgerCategoryDelete,
+        LedgerSubcategoryCreate => AuditAction.LedgerSubcategoryCreate,
+        LedgerSubcategoryRename => AuditAction.LedgerSubcategoryRename,
+        LedgerSubcategoryMove => AuditAction.LedgerSubcategoryMove,
+        LedgerSubcategoryDelete => AuditAction.LedgerSubcategoryDelete,
         _ => throw new InvalidOperationException("The stored audit action code is not recognised."),
     };
 }

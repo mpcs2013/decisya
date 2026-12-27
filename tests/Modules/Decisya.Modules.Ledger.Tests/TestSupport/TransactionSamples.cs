@@ -31,6 +31,7 @@ internal static class TransactionSamples
             amountMinor,
             PayeeId,
             TransactionNote.None,
+            CategoryChoice.None,
             actor,
             now ?? Now);
 

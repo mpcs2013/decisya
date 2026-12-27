@@ -14,6 +14,7 @@ public class LedgerApiAntiforgeryTests
 {
     private const string AccountId = "0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c";
     private const string TransactionId = "0194a1c2-7d3e-7b4f-8a5c-2e3f4a5b6c7d";
+    private const string CategoryId = "0194a1c2-7d3e-7b4f-8a5c-3f4a5b6c7d8e";
 
     private readonly KeycloakBffFixture _keycloakFixture;
     private readonly RedisFixture _redisFixture;
@@ -41,7 +42,7 @@ public class LedgerApiAntiforgeryTests
         },
         {
             "PUT", $"/api/ledger/transactions/{TransactionId}",
-            $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}},\"payee\":\"ACME\",\"note\":null}}"
+            $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}},\"payee\":\"ACME\",\"note\":null,\"categoryId\":null,\"subcategoryId\":null}}"
         },
         { "DELETE", $"/api/ledger/transactions/{TransactionId}", string.Empty },
         { "POST", $"/api/ledger/transactions/{TransactionId}/undo", string.Empty },
@@ -56,6 +57,13 @@ public class LedgerApiAntiforgeryTests
             "PUT", $"/api/ledger/transactions/{TransactionId}/balance-adjustment",
             $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}}}}"
         },
+
+        // Issue #460 (G3 M460-01 (e)): a create, a rename, a move and both deletes of the category routes.
+        { "POST", "/api/ledger/categories", "{\"name\":\"Bills\"}" },
+        { "PUT", $"/api/ledger/categories/{CategoryId}/name", "{\"name\":\"Household\"}" },
+        { "PUT", $"/api/ledger/subcategories/{CategoryId}/category", $"{{\"categoryId\":\"{CategoryId}\"}}" },
+        { "DELETE", $"/api/ledger/categories/{CategoryId}", string.Empty },
+        { "DELETE", $"/api/ledger/subcategories/{CategoryId}", string.Empty },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>

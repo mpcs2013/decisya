@@ -77,7 +77,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void No_request_type_has_a_member_named_for_today_a_clock_a_zone_or_the_limit()
     {
         var requests = ContractsAssembly.GetExportedTypes().Where(t => t.Name.EndsWith("Request", StringComparison.Ordinal)).ToList();
-        requests.Should().HaveCount(8, "create, rename, currency change and correction, plus the transaction add and edit (issue #413) and the set-balance create and adjustment edit (issue #394)");
+        requests.Should().HaveCount(10, "create, rename, currency change and correction, plus the transaction add and edit (issue #413), the set-balance create and adjustment edit (issue #394) and the category name and sub-category move (issue #460)");
 
         var names = requests.SelectMany(t => t.GetProperties().Select(p => p.Name)).ToList();
         names.Should().NotBeEmpty();
@@ -122,6 +122,7 @@ public sealed class LedgerOpeningDateRulesTests
 
         members.Should().BeEquivalentTo(
             "TelemetryName", "Schema", "DatabaseRole", "OwnerPolicy", "AccountsTable", "TransactionsTable", "PayeesTable",
+            "CategoriesTable", "SubcategoriesTable", "CategoryBooksTable",
             "UndoMaxExtensionsDefault", "UndoMaxExtensionsMin", "UndoMaxExtensionsMax",
             "OpeningDateMaxDaysAheadDefault", "OpeningDateMaxDaysAheadMin", "OpeningDateMaxDaysAheadMax",
             "AddLedgerModule", "MapLedgerEndpoints");
@@ -132,7 +133,7 @@ public sealed class LedgerOpeningDateRulesTests
     }
 
     [Fact]
-    public void The_contracts_export_the_341_types_plus_the_correction_request_the_transaction_types_the_set_balance_types_and_twenty_nine_codes()
+    public void The_contracts_export_the_341_types_plus_the_correction_transaction_set_balance_and_category_types_and_thirty_five_codes()
     {
         ContractsAssembly.GetExportedTypes().Select(t => t.Name).Should().BeEquivalentTo(
             "AccountDto", "AccountListResponse", "AccountUsageDto", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest",
@@ -140,12 +141,13 @@ public sealed class LedgerOpeningDateRulesTests
             "CreateTransactionRequest", "EditTransactionRequest", "TransactionDto", "TransactionDeletionDto",
             "TransactionListItemDto", "TransactionPageDto", "TransactionDirections", "TransactionActors",
             "TransactionPageSizes", "LedgerHeaders",
-            "BalanceAdjustmentDto", "CreateBalanceAdjustmentRequest", "EditBalanceAdjustmentRequest", "TransactionKinds");
+            "BalanceAdjustmentDto", "CreateBalanceAdjustmentRequest", "EditBalanceAdjustmentRequest", "TransactionKinds",
+            "CategoryDto", "CategoryListResponse", "CategoryNameRequest", "CategoryUsageDto", "MoveSubcategoryRequest", "SubcategoryDto");
 
         typeof(LedgerErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(f => f.IsLiteral)
             .Select(f => (string)f.GetRawConstantValue()!)
-            .Should().HaveCount(29).And.OnlyHaveUniqueItems();
+            .Should().HaveCount(35).And.OnlyHaveUniqueItems();
     }
 
     [Fact]

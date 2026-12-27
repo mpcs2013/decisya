@@ -39,11 +39,13 @@ public static partial class MigrationRunner
     /// <summary>IdentityOps: SELECT and INSERT only (issue #401, ADR-0028): a link is never updated, deleted or truncated by the API role.</summary>
     private static readonly string[] IdentityOpsTablePrivileges = ["SELECT", "INSERT"];
 
-    /// <summary>The per-table <c>DELETE</c> grants of the ledger role: the accounts table and the transactions table (issue #413, the expired-deletion purge). A table added later gets none unless listed here.</summary>
+    /// <summary>The per-table <c>DELETE</c> grants of the ledger role: accounts, transactions (issue #413, the expired-deletion purge), categories and sub-categories (issue #460). A table added later gets none unless listed here.</summary>
     internal static readonly TableGrant[] LedgerTableGrants =
     [
         new TableGrant(LedgerModule.AccountsTable, "DELETE"),
         new TableGrant(LedgerModule.TransactionsTable, "DELETE"),
+        new TableGrant(LedgerModule.CategoriesTable, "DELETE"),
+        new TableGrant(LedgerModule.SubcategoriesTable, "DELETE"),
     ];
 
     /// <summary>A privilege granted on one named table of the module's schema, on top of the schema-wide list.</summary>

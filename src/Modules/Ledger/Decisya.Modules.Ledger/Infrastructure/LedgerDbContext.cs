@@ -11,7 +11,8 @@ namespace Decisya.Modules.Ledger.Infrastructure;
 
 /// <summary>
 /// The Ledger module's <see cref="TenantDbContext"/> (issue #341, module-scaffold step 6; G2). Schema
-/// <c>ledger</c>: tables <c>accounts</c>, <c>account_books</c>, <c>payees</c> and <c>transactions</c>. Public only because the migrator builds it;
+/// <c>ledger</c>: tables <c>accounts</c>, <c>account_books</c>, <c>payees</c>, <c>transactions</c>, <c>categories</c>,
+/// <c>subcategories</c> and <c>category_books</c>. Public only because the migrator builds it;
 /// the <c>DbSet</c>s and the entities are internal.
 /// </summary>
 public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, ICurrentTenant currentTenant)
@@ -27,6 +28,15 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
     internal DbSet<Payee> Payees => Set<Payee>();
 
     internal DbSet<LedgerTransaction> Transactions => Set<LedgerTransaction>();
+
+    internal DbSet<Category> Categories => Set<Category>();
+
+    internal DbSet<Subcategory> Subcategories => Set<Subcategory>();
+
+    internal DbSet<CategoryBook> CategoryBooks => Set<CategoryBook>();
+
+    /// <summary>The database's uniqueness key: the same function as <c>CategoryName.Key</c> (issue #460, G2 Q3).</summary>
+    private const string NameKeySql = "lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")";
 
     protected override void OnTenantModelCreating(ModelBuilder modelBuilder)
     {
@@ -104,6 +114,10 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
                 table.HasCheckConstraint(
                     "ck_transactions_actors",
                     "created_by <> '00000000-0000-0000-0000-000000000000'::uuid AND last_edited_by <> '00000000-0000-0000-0000-000000000000'::uuid");
+                table.HasCheckConstraint("ck_transactions_category_choice", "category_id IS NULL OR subcategory_id IS NULL");
+                table.HasCheckConstraint(
+                    "ck_transactions_adjustment_category",
+                    $"kind = '{TransactionKindConverter.Ordinary}' OR (category_id IS NULL AND subcategory_id IS NULL)");
             });
 
             transaction.HasKey(t => t.Id);
@@ -116,6 +130,8 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
                 .HasConversion<TransactionKindConverter>()
                 .IsRequired();
             transaction.Property(t => t.PayeeId).HasColumnName("payee_id");
+            transaction.Property(t => t.CategoryId).HasColumnName("category_id");
+            transaction.Property(t => t.SubcategoryId).HasColumnName("subcategory_id");
             transaction.Property(t => t.OccurredOn).HasColumnName("occurred_on").IsRequired();
             transaction.Property(t => t.AmountMinor).HasColumnName("amount_minor").IsRequired();
             transaction.Property(t => t.Currency).HasColumnName("currency").HasColumnType("char(3)").IsRequired();
@@ -141,6 +157,25 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
                 .HasPrincipalKey(p => new { p.TenantId, p.Id })
                 .OnDelete(DeleteBehavior.NoAction)
                 .HasConstraintName("fk_transactions_payee");
+            transaction.HasOne<Category>()
+                .WithMany()
+                .HasForeignKey(t => new { t.TenantId, t.CategoryId })
+                .HasPrincipalKey(c => new { c.TenantId, c.Id })
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("fk_transactions_category");
+            transaction.HasOne<Subcategory>()
+                .WithMany()
+                .HasForeignKey(t => new { t.TenantId, t.SubcategoryId })
+                .HasPrincipalKey(s => new { s.TenantId, s.Id })
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("fk_transactions_subcategory");
+
+            transaction.HasIndex(t => new { t.TenantId, t.CategoryId })
+                .IncludeProperties(t => new { t.DeletedAt })
+                .HasDatabaseName("ix_transactions_tenant_category");
+            transaction.HasIndex(t => new { t.TenantId, t.SubcategoryId })
+                .IncludeProperties(t => new { t.DeletedAt })
+                .HasDatabaseName("ix_transactions_tenant_subcategory");
 
             transaction.HasIndex(t => new { t.TenantId, t.AccountId, t.OccurredOn, t.CreatedAt, t.Id })
                 .IncludeProperties(t => new { t.AmountMinor, t.DeletedAt })
@@ -161,6 +196,75 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
             book.Property(b => b.CreatedAt).HasColumnName("created_at").IsRequired();
 
             book.HasIndex(b => b.TenantId).IsUnique().HasDatabaseName("ux_account_books_tenant");
+        });
+
+        modelBuilder.Entity<Category>(category =>
+        {
+            category.ToTable(LedgerModule.CategoriesTable, table =>
+            {
+                table.HasCheckConstraint("ck_categories_name", $"char_length(name) BETWEEN 1 AND {CategoryName.MaxLength}");
+            });
+
+            category.HasKey(c => c.Id);
+            category.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            category.Property(c => c.TenantId).HasColumnName("tenant_id");
+            category.Property(c => c.Name).HasColumnName("name").HasMaxLength(CategoryName.MaxLength).IsRequired();
+            category.Property(c => c.NameKey).HasColumnName("name_key").IsRequired().HasComputedColumnSql(NameKeySql, stored: true);
+            category.Property(c => c.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            category.HasIndex(c => new { c.TenantId, c.NameKey }).IsUnique().HasDatabaseName("ux_categories_tenant_name_key");
+            category.HasAlternateKey(c => new { c.TenantId, c.Id }).HasName("ak_categories_tenant_id");
+        });
+
+        modelBuilder.Entity<Subcategory>(subcategory =>
+        {
+            subcategory.ToTable(LedgerModule.SubcategoriesTable, table =>
+            {
+                table.HasCheckConstraint("ck_subcategories_name", $"char_length(name) BETWEEN 1 AND {CategoryName.MaxLength}");
+            });
+
+            subcategory.HasKey(s => s.Id);
+            subcategory.Property(s => s.Id).HasColumnName("id").ValueGeneratedNever();
+            subcategory.Property(s => s.TenantId).HasColumnName("tenant_id");
+            subcategory.Property(s => s.CategoryId).HasColumnName("category_id").IsRequired();
+            subcategory.Property(s => s.Name).HasColumnName("name").HasMaxLength(CategoryName.MaxLength).IsRequired();
+            subcategory.Property(s => s.NameKey).HasColumnName("name_key").IsRequired().HasComputedColumnSql(NameKeySql, stored: true);
+            subcategory.Property(s => s.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            subcategory.HasOne<Category>()
+                .WithMany()
+                .HasForeignKey(s => new { s.TenantId, s.CategoryId })
+                .HasPrincipalKey(c => new { c.TenantId, c.Id })
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("fk_subcategories_category");
+
+            subcategory.HasIndex(s => new { s.TenantId, s.CategoryId, s.NameKey })
+                .IsUnique()
+                .HasDatabaseName("ux_subcategories_tenant_category_name_key");
+            subcategory.HasAlternateKey(s => new { s.TenantId, s.Id }).HasName("ak_subcategories_tenant_id");
+        });
+
+        modelBuilder.Entity<CategoryBook>(book =>
+        {
+            book.ToTable(LedgerModule.CategoryBooksTable, table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_category_books_starter_offer",
+                    $"starter_offer IN ('{StarterOfferConverter.Pending}', '{StarterOfferConverter.Accepted}', '{StarterOfferConverter.Declined}', '{StarterOfferConverter.Withdrawn}')");
+            });
+
+            book.HasKey(b => b.Id);
+            book.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
+            book.Property(b => b.TenantId).HasColumnName("tenant_id");
+            book.Property(b => b.LockVersion).HasColumnName("lock_version").IsRequired();
+            book.Property(b => b.StarterOffer)
+                .HasColumnName("starter_offer")
+                .HasMaxLength(16)
+                .HasConversion<StarterOfferConverter>()
+                .IsRequired();
+            book.Property(b => b.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            book.HasIndex(b => b.TenantId).IsUnique().HasDatabaseName("ux_category_books_tenant");
         });
     }
 

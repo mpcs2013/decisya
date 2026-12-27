@@ -14,7 +14,8 @@ using Microsoft.Net.Http.Headers;
 namespace Decisya.Modules.Ledger.Endpoints;
 
 /// <summary>
-/// The sixteen <c>/api/ledger</c> operations (issues #341, #393, #413 and #394, G2 "API surface"). The group requires the
+/// The account and transaction operations of <c>/api/ledger</c> (issues #341, #393, #413 and #394, G2 "API surface"); the
+/// category ones are <see cref="CategoryEndpoints"/>'s (#460), mapped into the same group. The group requires the
 /// entitlement policy of <c>ledger.transactions</c>, which both plans hold; each account write also requires
 /// <see cref="LedgerModule.OwnerPolicy"/>, the five transaction writes do not (owners and members write), and every
 /// write carries a <see cref="LedgerOperationMetadata"/>. There is no
@@ -178,6 +179,8 @@ internal static class LedgerEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        CategoryEndpoints.Map(group);
+
         return group;
     }
 
@@ -201,9 +204,15 @@ internal static class LedgerEndpoints
             return Reject(http, logger, operation, error);
         }
 
+        if (!TransactionInput.TryReadChoice(body.CategoryId, body.SubcategoryId, out var categoryId, out var subcategoryId))
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
         var result = await handler
             .HandleAsync(
-                new CreateTransaction(fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note),
+                new CreateTransaction(
+                    fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note, categoryId, subcategoryId),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -255,10 +264,25 @@ internal static class LedgerEndpoints
             return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
         }
 
+        if (!TransactionInput.TryReadChoice(body.CategoryId, body.SubcategoryId, out var categoryId, out var subcategoryId))
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
         var result = await handler
             .HandleAsync(
                 new EditTransaction(
-                    id, version, TransactionKind.Ordinary, fields.AccountId, fields.Date, fields.Direction, fields.Amount, fields.Payee, fields.Note),
+                    id,
+                    version,
+                    TransactionKind.Ordinary,
+                    fields.AccountId,
+                    fields.Date,
+                    fields.Direction,
+                    fields.Amount,
+                    fields.Payee,
+                    fields.Note,
+                    categoryId,
+                    subcategoryId),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -336,7 +360,17 @@ internal static class LedgerEndpoints
         var result = await handler
             .HandleAsync(
                 new EditTransaction(
-                    id, version, TransactionKind.BalanceAdjustment, fields.AccountId, fields.Date, fields.Direction, fields.Amount, null, TransactionNote.None),
+                    id,
+                    version,
+                    TransactionKind.BalanceAdjustment,
+                    fields.AccountId,
+                    fields.Date,
+                    fields.Direction,
+                    fields.Amount,
+                    null,
+                    TransactionNote.None,
+                    null,
+                    null),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -643,7 +677,7 @@ internal static class LedgerEndpoints
     /// Only the canonical hyphenated form (<c>D</c>) is an id; anything else, including braces, no hyphens and an
     /// empty guid's look-alikes, is "not found" (G3 M341-01 (a)).
     /// </summary>
-    private static bool TryReadId(string value, out Guid id) =>
+    internal static bool TryReadId(string value, out Guid id) =>
         Guid.TryParseExact(value, "D", out id) && id != Guid.Empty;
 
     /// <summary>
@@ -651,7 +685,7 @@ internal static class LedgerEndpoints
     /// content type with an absent or <c>utf-8</c> charset, the 4 KiB limit, then the strict parse. A parser
     /// exception is never logged and its message never used: it can echo a member name or a value.
     /// </summary>
-    private static async Task<T?> ReadBodyAsync<T>(HttpContext http, CancellationToken cancellationToken, int maxBytes = MaxBodyBytes)
+    internal static async Task<T?> ReadBodyAsync<T>(HttpContext http, CancellationToken cancellationToken, int maxBytes = MaxBodyBytes)
         where T : class
     {
         var request = http.Request;
@@ -712,7 +746,7 @@ internal static class LedgerEndpoints
     }
 
     /// <summary>A 400 at the endpoint: a count and a Warning with a bounded reason (default <c>invalid</c>), and a body with only the code.</summary>
-    private static ProblemHttpResult Reject(
+    internal static ProblemHttpResult Reject(
         HttpContext http, ILogger logger, string operation, string code, string reason = LedgerTelemetry.ReasonInvalid)
     {
         LedgerWriteReport.Refused(logger, null, operation, reason);
@@ -738,6 +772,7 @@ internal static class LedgerEndpoints
         TransactionOutcome.BalanceUnchanged => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.BalanceUnchanged),
         TransactionOutcome.AdjustmentOutOfRange => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.AdjustmentOutOfRange),
         TransactionOutcome.TransactionKindMismatch => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.TransactionKindMismatch),
+        TransactionOutcome.CategoryUnavailable => Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.CategoryUnavailable),
         _ => throw new InvalidOperationException("The ledger handler returned an undefined outcome."),
     };
 
@@ -766,14 +801,14 @@ internal static class LedgerEndpoints
     };
 
     /// <summary>The one 404: the same body for a missing id, another space's id and a malformed id. No code.</summary>
-    private static ProblemHttpResult NotFound(HttpContext http) => Problem(http, StatusCodes.Status404NotFound);
+    internal static ProblemHttpResult NotFound(HttpContext http) => Problem(http, StatusCodes.Status404NotFound);
 
     /// <summary>
     /// Every problem body carries <c>status</c>, <c>title</c> and <c>traceId</c>, plus a <c>code</c> for a 400 and the
     /// two 409s (and <c>limit</c> and <c>detail</c> for the limit). A 403 and a 404 carry no code. No body
     /// contains an entity, column, value or name.
     /// </summary>
-    private static ProblemHttpResult Problem(
+    internal static ProblemHttpResult Problem(
         HttpContext http, int statusCode, string? code = null, string? detail = null, int? limit = null, int? maxDaysAhead = null)
     {
         var extensions = new Dictionary<string, object?>(StringComparer.Ordinal)

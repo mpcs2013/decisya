@@ -27,7 +27,7 @@ public class AccountCascadeRuleTests
     }
 
     [Fact]
-    public void The_Ledger_transaction_table_points_at_Account_and_Payee_with_no_cascading_key()
+    public void The_Ledger_transaction_table_points_at_its_four_principals_with_no_cascading_key()
     {
         var options = new DbContextOptionsBuilder<LedgerDbContext>().UseNpgsql(ModelOnlyConnectionString).Options;
         using var db = new LedgerDbContext(options, new FixedNoTenant());
@@ -36,9 +36,10 @@ public class AccountCascadeRuleTests
 
         // The rule is not vacuous: the transaction entity declares exactly one key onto each principal.
         var transaction = db.Model.GetEntityTypes().Single(e => e.ClrType.Name == "LedgerTransaction");
-        transaction.GetForeignKeys().Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee");
+        transaction.GetForeignKeys().Select(k => k.PrincipalEntityType.ClrType.Name)
+            .Should().BeEquivalentTo("Account", "Payee", "Category", "Subcategory");
 
-        AccountCascadeRule.LedgerPrincipals.Should().Equal("Account", "Payee");
+        AccountCascadeRule.LedgerPrincipals.Should().Equal("Account", "Payee", "Category", "Subcategory");
         AccountCascadeRule.Violations(db.Model, AccountCascadeRule.LedgerPrincipals).Should().BeEmpty();
     }
 

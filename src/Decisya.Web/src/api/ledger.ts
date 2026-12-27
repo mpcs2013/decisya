@@ -446,6 +446,8 @@ export const WIRE_TRANSACTION_KEYS = [
   'createdBy',
   'lastEditedBy',
   'version',
+  'categoryId',
+  'subcategoryId',
 ] as const;
 export const WIRE_TRANSACTION_ITEM_KEYS = [...WIRE_TRANSACTION_KEYS, 'balanceAfter'] as const;
 export const WIRE_TRANSACTION_PAGE_KEYS = ['items', 'balance', 'pageSize', 'nextCursor'] as const;
@@ -462,6 +464,8 @@ export const WIRE_CREATE_TRANSACTION_KEYS = [
   'amount',
   'payee',
   'note',
+  'categoryId',
+  'subcategoryId',
 ] as const;
 export const WIRE_CREATE_TRANSACTION_REQUIRED_KEYS = [
   'accountId',
@@ -478,6 +482,9 @@ export const WIRE_EDIT_TRANSACTION_KEYS = [
   'amount',
   'payee',
   'note',
+  // Required and nullable: an edit always restates the choice (#460 D9).
+  'categoryId',
+  'subcategoryId',
 ] as const;
 // The closed set of a transaction's kind (#394 Q2 C): the wire enum of ledger.json, nothing else.
 export const TRANSACTION_KINDS = ['ordinary', 'balanceAdjustment'] as const;
@@ -519,9 +526,13 @@ export interface WireCreateTransactionRequest {
   readonly amount: WireMoney;
   readonly payee: string;
   readonly note: string | null;
+  readonly categoryId?: string | null;
+  readonly subcategoryId?: string | null;
 }
 export interface WireEditTransactionRequest extends WireCreateTransactionRequest {
   readonly version: string;
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
 }
 export interface WireCreateBalanceAdjustmentRequest {
   readonly newBalance: WireMoney;
@@ -547,6 +558,9 @@ export interface WireTransaction {
   readonly createdBy: WireActor;
   readonly lastEditedBy: WireActor;
   readonly version: string;
+  /** The effective category: the sub-category's parent when there is a sub-category. */
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
 }
 export interface WireBalanceAdjustment {
   readonly transaction: WireTransaction;
@@ -568,6 +582,43 @@ export interface WireTransactionDeletion {
   readonly extensionsLeft: number;
 }
 
+// The category schemas of ledger.json (#460, slice S1): wire types and key lists only. No screen
+// calls these operations yet (#461), so there is no client function or parser for them.
+export const WIRE_CATEGORY_NAME_KEYS = ['name'] as const;
+export const WIRE_MOVE_SUBCATEGORY_KEYS = ['categoryId'] as const;
+export const WIRE_CATEGORY_USAGE_KEYS = ['used', 'limit'] as const;
+export const WIRE_SUBCATEGORY_KEYS = ['id', 'categoryId', 'name', 'transactionCount'] as const;
+export const WIRE_CATEGORY_KEYS = ['id', 'name', 'transactionCount', 'subcategories', 'subcategoryUsage'] as const;
+export const WIRE_CATEGORY_LIST_KEYS = ['categories', 'usage'] as const;
+
+export interface WireCategoryNameRequest {
+  readonly name: string;
+}
+export interface WireMoveSubcategoryRequest {
+  readonly categoryId: string;
+}
+export interface WireCategoryUsage {
+  readonly used: number;
+  readonly limit: number | null;
+}
+export interface WireSubcategory {
+  readonly id: string;
+  readonly categoryId: string;
+  readonly name: string;
+  readonly transactionCount: number;
+}
+export interface WireCategory {
+  readonly id: string;
+  readonly name: string;
+  readonly transactionCount: number;
+  readonly subcategories: readonly WireSubcategory[];
+  readonly subcategoryUsage: WireCategoryUsage;
+}
+export interface WireCategoryList {
+  readonly categories: readonly WireCategory[];
+  readonly usage: WireCategoryUsage;
+}
+
 /**
  * Client model: the amount is positive and the direction gives the sign; no actor members (Q2 B).
  * The kind decides the rest: an ordinary transaction has a payee, a balance adjustment has neither
@@ -580,6 +631,9 @@ interface TransactionCommon {
   readonly direction: Direction;
   readonly amount: Money;
   readonly version: string;
+  /** The stored choice. A sub-category never comes without its category. */
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
 }
 export type Transaction =
   | (TransactionCommon & { readonly kind: 'ordinary'; readonly payee: string; readonly note: string | null })
@@ -605,6 +659,9 @@ export interface TransactionInput {
   readonly amount: Money;
   readonly payee: string;
   readonly note: string | null;
+  /** The choice to store; an edit passes the one that was read, so it is never dropped. */
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
 }
 
 /** The edit of a balance adjustment: no payee and no note exist for it. */
@@ -693,6 +750,14 @@ function stringOrNull(value: unknown): string | null | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/** A body member that is a canonical id or null; undefined for anything else. */
+function idOrNull(value: unknown): string | null | undefined {
+  if (value === null) {
+    return null;
+  }
+  return isCanonicalId(value) ? value : undefined;
+}
+
 function isTransactionKind(value: unknown): value is TransactionKind {
   return typeof value === 'string' && (TRANSACTION_KINDS as readonly string[]).includes(value);
 }
@@ -717,6 +782,14 @@ function parseTransactionMembers(body: Record<string, unknown>): Transaction | n
   if (note === undefined) {
     return null;
   }
+  const categoryId = idOrNull(body.categoryId);
+  const subcategoryId = idOrNull(body.subcategoryId);
+  if (categoryId === undefined || subcategoryId === undefined) {
+    return null;
+  }
+  if (subcategoryId !== null && categoryId === null) {
+    return null;
+  }
   if (typeof version !== 'string' || !VERSION_PATTERN.test(version)) {
     return null;
   }
@@ -725,7 +798,7 @@ function parseTransactionMembers(body: Record<string, unknown>): Transaction | n
   if (amount === null || amount.minor < 1n) {
     return null;
   }
-  const common = { id, accountId, date, direction, amount, version };
+  const common = { id, accountId, date, direction, amount, version, categoryId, subcategoryId };
   if (kind === 'ordinary') {
     return typeof payee === 'string' ? { ...common, kind, payee, note } : null;
   }
@@ -824,6 +897,9 @@ function transactionPayload(input: TransactionInput): WireCreateTransactionReque
     payee: input.payee,
     // Blank after trimming is null; anything else goes exactly as typed.
     note: input.note !== null && input.note.trim() === '' ? null : input.note,
+    // Optional on a create: an absent member stores no choice. The edit restates both below.
+    ...(input.categoryId === null ? {} : { categoryId: input.categoryId }),
+    ...(input.subcategoryId === null ? {} : { subcategoryId: input.subcategoryId }),
   };
 }
 
@@ -993,7 +1069,12 @@ export async function editTransaction(
   }
   return sendEdit(
     `${TRANSACTIONS_PATH}/${encodeURIComponent(transactionId)}`,
-    () => ({ ...transactionPayload(input), version }),
+    () => ({
+      ...transactionPayload(input),
+      categoryId: input.categoryId,
+      subcategoryId: input.subcategoryId,
+      version,
+    }),
     transactionId,
     input.accountId,
     'ordinary',

@@ -85,7 +85,8 @@ public sealed partial class LedgerEndpointPostgresTests
         var id = transaction.GetProperty("id").GetGuid();
         response.Headers.Location!.OriginalString.Should().Be($"/api/ledger/transactions/{id:D}");
         transaction.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-            ["id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version"]);
+            ["id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version",
+             "categoryId", "subcategoryId"]);
         transaction.GetProperty("accountId").GetGuid().ToString("D").Should().Be(accountId);
         transaction.GetProperty("date").GetString().Should().Be("2026-12-07", "the server's date");
         transaction.GetProperty("direction").GetString().Should().Be("income");

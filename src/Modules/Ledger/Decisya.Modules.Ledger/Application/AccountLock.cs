@@ -27,6 +27,33 @@ internal static class AccountLock
     }
 
     /// <summary>
+    /// Locks every account of the space, in the same ascending ordinal order as <see cref="TakeInOrderAsync"/>, one
+    /// statement per row (issue #460, G2 "Concurrency"). The caller holds the account book, so no account can be
+    /// created or deleted meanwhile. Returns the number of accounts locked.
+    /// </summary>
+    public static async Task<int> TakeAllInOrderAsync(LedgerDbContext db, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        var ids = await db.Accounts
+            .AsNoTracking()
+            .Select(a => a.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        ids.Sort(static (x, y) => string.CompareOrdinal(x.ToString("D"), y.ToString("D")));
+
+        foreach (var id in ids)
+        {
+            if (await TakeAsync(db, id, cancellationToken).ConfigureAwait(false) != 1)
+            {
+                throw new InvalidOperationException("The account lock did not match exactly one row.");
+            }
+        }
+
+        return ids.Count;
+    }
+
+    /// <summary>
     /// Locks one or two accounts, always in ascending order of <c>id.ToString("D")</c> (ordinal), which equals Postgres's
     /// uuid byte order, one statement per row (never one multi-row statement: its row order is not defined). When both
     /// ids are the same account it is locked once and both flags report that one result.

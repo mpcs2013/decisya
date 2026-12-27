@@ -86,7 +86,7 @@ public sealed class AuditBalanceAdjustmentActionTests
     {
         var codes = Enum.GetValues<AuditAction>().Select(a => AuditActionConverter.ToCode(a)).ToList();
 
-        codes.Should().OnlyHaveUniqueItems().And.Contain(StoredCode).And.HaveCount(14);
+        codes.Should().OnlyHaveUniqueItems().And.Contain(StoredCode).And.HaveCount(21);
         foreach (var action in Enum.GetValues<AuditAction>())
         {
             AuditActionConverter.FromCode(AuditActionConverter.ToCode(action)).Should().Be(action);
@@ -108,7 +108,7 @@ public sealed class AuditBalanceAdjustmentActionTests
     [Fact]
     public void The_value_after_the_last_action_is_still_undefined_and_fails_in_the_converter()
     {
-        var act = () => AuditActionConverter.ToCode((AuditAction)15);
+        var act = () => AuditActionConverter.ToCode((AuditAction)22);
 
         act.Should().Throw<ArgumentOutOfRangeException>();
     }

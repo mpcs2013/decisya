@@ -34,6 +34,8 @@ const OTHER_ACCOUNT = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const TX = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d0e';
 const OTHER_TX = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d0f';
 const ADJUSTMENT_TX = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d11';
+const CATEGORY = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d21';
+const SUBCATEGORY = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d22';
 
 function wireTransaction(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const base: WireTransaction = {
@@ -48,6 +50,8 @@ function wireTransaction(overrides: Record<string, unknown> = {}): Record<string
     createdBy: 'you',
     lastEditedBy: 'member',
     version: '3',
+    categoryId: null,
+    subcategoryId: null,
   };
   return { ...base, ...overrides };
 }
@@ -135,6 +139,8 @@ function input(overrides: Partial<TransactionInput> = {}): TransactionInput {
     amount: { minor: 4550n, currency: 'EUR' },
     payee: 'Albert Heijn',
     note: 'weekly shop',
+    categoryId: null,
+    subcategoryId: null,
     ...overrides,
   };
 }
@@ -165,6 +171,8 @@ describe('parseTransaction', () => {
       payee: 'Albert Heijn',
       note: 'weekly shop',
       version: '3',
+      categoryId: null,
+      subcategoryId: null,
     });
     expect(parsed).not.toHaveProperty('createdBy');
     expect(parsed).not.toHaveProperty('lastEditedBy');
@@ -195,8 +203,22 @@ describe('parseTransaction', () => {
     ['a leading-zero version', { version: '01' }],
     ['a numeric version', { version: 3 }],
     ['a too long version', { version: '12345678901234567' }],
+    ['a non-UUID category id', { categoryId: 'nope' }],
+    ['an upper-case category id', { categoryId: CATEGORY.toUpperCase() }],
+    ['an undefined category id', { categoryId: undefined }],
+    ['a numeric sub-category id', { categoryId: CATEGORY, subcategoryId: 5 }],
+    ['an undefined sub-category id', { subcategoryId: undefined }],
+    ['a sub-category without its category', { subcategoryId: SUBCATEGORY }],
   ])('refuses %s', (_name, overrides) => {
     expect(parseTransaction(wireTransaction(overrides))).toBeNull();
+  });
+
+  it.each<[string, string | null, string | null]>([
+    ['no choice', null, null],
+    ['a category only', CATEGORY, null],
+    ['a category and a sub-category', CATEGORY, SUBCATEGORY],
+  ])('reads %s', (_name, categoryId, subcategoryId) => {
+    expect(parseTransaction(wireTransaction({ categoryId, subcategoryId }))).toMatchObject({ categoryId, subcategoryId });
   });
 
   it('reads a balance adjustment: kind balanceAdjustment, payee and note null', () => {
@@ -210,6 +232,8 @@ describe('parseTransaction', () => {
       payee: null,
       note: null,
       version: '3',
+      categoryId: null,
+      subcategoryId: null,
     });
   });
 
@@ -535,8 +559,19 @@ describe('editTransaction', () => {
       amount: { amountMinor: 4550, currency: 'EUR' },
       payee: 'Albert Heijn',
       note: 'weekly shop',
+      categoryId: null,
+      subcategoryId: null,
       version: '3',
     });
+  });
+
+  it.each<[string, string | null, string | null]>([
+    ['a category only', CATEGORY, null],
+    ['a category and a sub-category', CATEGORY, SUBCATEGORY],
+  ])('sends %s back unchanged', async (_name, categoryId, subcategoryId) => {
+    const { deps, calls } = fakeDeps(() => json(200, wireTransaction({ categoryId, subcategoryId })));
+    await editTransaction(TX, '3', input({ categoryId, subcategoryId }), deps);
+    expect(bodyOf(calls[0])).toMatchObject({ categoryId, subcategoryId });
   });
 
   it('carries the destination account and its currency on a move, never a conversion', async () => {

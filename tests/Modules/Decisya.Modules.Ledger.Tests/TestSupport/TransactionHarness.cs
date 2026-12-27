@@ -118,7 +118,7 @@ internal static class TransactionHarness
     {
         using var scope = Act(h, ambient, by);
         var command = new CreateTransaction(
-            input.AccountId, input.Date, input.Direction, AmountOf(input), PayeeOf(input.Payee), NoteOf(input.Note));
+            input.AccountId, input.Date, input.Direction, AmountOf(input), PayeeOf(input.Payee), NoteOf(input.Note), null, null);
         return await scope.ServiceProvider.GetRequiredService<CreateTransactionHandler>().HandleAsync(command, cancellationToken);
     }
 
@@ -142,7 +142,7 @@ internal static class TransactionHarness
         using var scope = Act(h, ambient, by);
         var command = new EditTransaction(
             transactionId, version, TransactionKind.Ordinary, input.AccountId, input.Date, input.Direction, AmountOf(input),
-            PayeeOf(input.Payee), NoteOf(input.Note));
+            PayeeOf(input.Payee), NoteOf(input.Note), null, null);
         return await scope.ServiceProvider.GetRequiredService<EditTransactionHandler>().HandleAsync(command, cancellationToken);
     }
 
@@ -229,7 +229,7 @@ internal static class TransactionHarness
         using var scope = Act(h, ambient, by);
         var command = new EditTransaction(
             transactionId, version, TransactionKind.BalanceAdjustment, input.AccountId, input.Date, input.Direction, AmountOf(input),
-            null, TransactionNote.None);
+            null, TransactionNote.None, null, null);
         return await scope.ServiceProvider.GetRequiredService<EditTransactionHandler>().HandleAsync(command, cancellationToken);
     }
 

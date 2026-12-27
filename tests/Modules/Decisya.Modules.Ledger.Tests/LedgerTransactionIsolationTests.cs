@@ -132,7 +132,7 @@ public sealed class LedgerTransactionIsolationTests(PostgresFixture pg)
         await using (var contextA = h.Context(Space))
         {
             var stub = LedgerTransaction.Record(
-                Space, accountA, Currency.FromCode("EUR"), Day, TransactionDirection.Spending, 100, payeeB, TransactionNote.None, PersonA, Today, inB.Id);
+                Space, accountA, Currency.FromCode("EUR"), Day, TransactionDirection.Spending, 100, payeeB, TransactionNote.None, CategoryChoice.None, PersonA, Today, inB.Id);
             contextA.Transactions.Attach(stub);
             contextA.Transactions.Remove(stub);
 

@@ -46,7 +46,22 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         // Issue #394: the two balance-adjustment operations (set a balance, edit an adjustment), same rule as above.
         ("POST", "/api/ledger/accounts/{accountId}/balance-adjustments", BalanceAdjustmentBody),
         ("PUT", "/api/ledger/transactions/{transactionId}/balance-adjustment", EditAdjustmentBody),
+
+        // Issue #460: the nine category and sub-category operations, same rule as above.
+        ("GET", "/api/ledger/categories", null),
+        ("GET", "/api/ledger/categories/{categoryId}", null),
+        ("POST", "/api/ledger/categories", CategoryNameBody),
+        ("PUT", "/api/ledger/categories/{categoryId}/name", CategoryNameBody),
+        ("DELETE", "/api/ledger/categories/{categoryId}", null),
+        ("POST", "/api/ledger/categories/{categoryId}/subcategories", CategoryNameBody),
+        ("PUT", "/api/ledger/subcategories/{subcategoryId}/name", CategoryNameBody),
+        ("PUT", "/api/ledger/subcategories/{subcategoryId}/category", MoveBody),
+        ("DELETE", "/api/ledger/subcategories/{subcategoryId}", null),
     ];
+
+    private const string CategoryNameBody = """{"name":"Canary category"}""";
+
+    private const string MoveBody = """{"categoryId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c"}""";
 
     private const string BalanceAdjustmentBody =
         """{"newBalance":{"amountMinor":5000,"currency":"EUR"},"expectedBalance":{"amountMinor":1250,"currency":"EUR"}}""";
@@ -55,7 +70,7 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"}}""";
 
     private const string EditBody =
-        """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";
+        """{"version":"1","accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note","categoryId":null,"subcategoryId":null}""";
 
     private const string TransactionBody =
         """{"accountId":"0194a1c2-7d3e-7b4f-8a5c-1d2e3f4a5b6c","date":"2026-11-02","direction":"spending","amount":{"amountMinor":1250,"currency":"EUR"},"payee":"Canary payee","note":"Canary note"}""";
@@ -131,7 +146,9 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
             {
                 var path = pattern
                     .Replace("{accountId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal)
-                    .Replace("{transactionId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
+                    .Replace("{transactionId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal)
+                    .Replace("{categoryId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal)
+                    .Replace("{subcategoryId}", Guid.NewGuid().ToString("D"), StringComparison.Ordinal);
                 string?[] bodies = method is "POST" or "PUT" && validBody is not null ? [validBody, "{}", "{not json"] : [null];
                 foreach (var body in bodies)
                 {
@@ -241,7 +258,7 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
                 (await CallAsync($"{who} list", index, HttpMethod.Get, $"/api/ledger/accounts/{accounts[index]}/transactions")).Status.Should().Be(HttpStatusCode.OK);
                 (await CallAsync(
                     $"{who} edit", index, HttpMethod.Put, $"/api/ledger/transactions/{transactions[index]}",
-                    $$"""{"version":"{{version}}","accountId":"{{accounts[index]}}","date":"2026-11-03","direction":"spending","amount":{"amountMinor":1300,"currency":"EUR"},"payee":"Canary payee","note":null}""")).Status
+                    $$"""{"version":"{{version}}","accountId":"{{accounts[index]}}","date":"2026-11-03","direction":"spending","amount":{"amountMinor":1300,"currency":"EUR"},"payee":"Canary payee","note":null,"categoryId":null,"subcategoryId":null}""")).Status
                     .Should().Be(HttpStatusCode.OK);
                 (await CallAsync($"{who} delete", index, HttpMethod.Delete, $"/api/ledger/transactions/{transactions[index]}", withConfirm: true)).Status.Should().Be(HttpStatusCode.OK);
                 (await CallAsync($"{who} extend", index, HttpMethod.Post, $"/api/ledger/transactions/{transactions[index]}/undo-extension")).Status.Should().Be(HttpStatusCode.OK);

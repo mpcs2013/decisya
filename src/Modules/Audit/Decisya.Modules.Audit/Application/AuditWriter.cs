@@ -123,5 +123,12 @@ internal sealed partial class AuditWriter(ICurrentTenant ambient, ICurrentCaller
             or AuditAction.LedgerTransactionDelete
             or AuditAction.LedgerTransactionUndo
             or AuditAction.LedgerTransactionUndoExtend
-            or AuditAction.LedgerBalanceAdjustmentCreate;
+            or AuditAction.LedgerBalanceAdjustmentCreate
+            or AuditAction.LedgerCategoryCreate
+            or AuditAction.LedgerCategoryRename
+            or AuditAction.LedgerCategoryDelete
+            or AuditAction.LedgerSubcategoryCreate
+            or AuditAction.LedgerSubcategoryRename
+            or AuditAction.LedgerSubcategoryMove
+            or AuditAction.LedgerSubcategoryDelete;
 }

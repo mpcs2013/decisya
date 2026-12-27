@@ -7,7 +7,14 @@ namespace Decisya.Modules.Ledger.Application;
 
 /// <summary>The validated input of an add (the endpoint has already refused every invalid shape). The amount is the request's Money, in the currency it named.</summary>
 internal sealed record CreateTransaction(
-    Guid AccountId, LocalDate Date, TransactionDirection Direction, Money Amount, PayeeName Payee, TransactionNote Note);
+    Guid AccountId,
+    LocalDate Date,
+    TransactionDirection Direction,
+    Money Amount,
+    PayeeName Payee,
+    TransactionNote Note,
+    Guid? CategoryId,
+    Guid? SubcategoryId);
 
 /// <summary>
 /// The validated input of an edit (a move included). <paramref name="ExpectedKind"/> is the kind the route serves: the
@@ -23,7 +30,9 @@ internal sealed record EditTransaction(
     TransactionDirection Direction,
     Money Amount,
     PayeeName? Payee,
-    TransactionNote Note);
+    TransactionNote Note,
+    Guid? CategoryId,
+    Guid? SubcategoryId);
 
 /// <summary>The validated input of a set-balance write (issue #394, D6). Both amounts are the request's Money.</summary>
 internal sealed record CreateBalanceAdjustment(Guid AccountId, Money NewBalance, Money ExpectedBalance);
@@ -54,6 +63,7 @@ internal enum TransactionOutcome
     BalanceUnchanged = 12,
     AdjustmentOutOfRange = 13,
     TransactionKindMismatch = 14,
+    CategoryUnavailable = 15,
 }
 
 /// <summary>

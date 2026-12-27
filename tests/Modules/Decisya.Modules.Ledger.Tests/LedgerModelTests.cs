@@ -24,15 +24,17 @@ public sealed class LedgerModelTests
         model.GetEntityTypes().Single(e => e.ClrType.Name == clrName);
 
     [Fact]
-    public void The_model_holds_exactly_Account_AccountBook_Payee_and_LedgerTransaction_all_tenant_scoped_in_schema_ledger()
+    public void The_model_holds_exactly_the_account_transaction_and_category_entities_all_tenant_scoped_in_schema_ledger()
     {
         using var db = NewContext();
         var entities = db.Model.GetEntityTypes().ToList();
 
-        entities.Select(e => e.ClrType.Name).Should().BeEquivalentTo("Account", "AccountBook", "Payee", "LedgerTransaction");
+        entities.Select(e => e.ClrType.Name).Should().BeEquivalentTo(
+            "Account", "AccountBook", "Payee", "LedgerTransaction", "Category", "Subcategory", "CategoryBook");
         entities.Should().OnlyContain(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType));
         entities.Select(e => e.GetSchema()).Should().OnlyContain(s => s == "ledger");
-        entities.Select(e => e.GetTableName()).Should().BeEquivalentTo("accounts", "account_books", "payees", "transactions");
+        entities.Select(e => e.GetTableName()).Should().BeEquivalentTo(
+            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books");
     }
 
     [Fact]
@@ -86,7 +88,7 @@ public sealed class LedgerModelTests
 
         var instants = properties.Where(p => (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(Instant)).ToList();
         instants.Select(p => p.GetColumnName()).Should().BeEquivalentTo(
-            "created_at", "created_at", "created_at", "created_at", "deleted_at", "undo_until");
+            "created_at", "created_at", "created_at", "created_at", "created_at", "created_at", "created_at", "deleted_at", "undo_until");
         instants.Select(p => p.GetColumnType()).Should().OnlyContain(t => t == "timestamp with time zone");
     }
 
@@ -109,9 +111,30 @@ public sealed class LedgerModelTests
         transaction.GetCheckConstraints().Select(c => c.Name).Should().BeEquivalentTo(
             "ck_transactions_actors", "ck_transactions_amount", "ck_transactions_currency", "ck_transactions_date",
             "ck_transactions_note", "ck_transactions_pending", "ck_transactions_undo_extensions", "ck_transactions_version",
-            "ck_transactions_kind", "ck_transactions_kind_fields");
+            "ck_transactions_kind", "ck_transactions_kind_fields", "ck_transactions_category_choice", "ck_transactions_adjustment_category");
         transaction.GetIndexes().Select(i => i.GetDatabaseName()).Should().BeEquivalentTo(
-            "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee");
+            "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee",
+            "ix_transactions_tenant_category", "ix_transactions_tenant_subcategory");
+
+        // #460: the two category levels, their unique name keys (the stored generated column) and the space's book.
+        var category = Entity(db.GetService<IDesignTimeModel>().Model, "Category");
+        category.GetCheckConstraints().Select(c => c.Name).Should().Equal("ck_categories_name");
+        category.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()).Should().Equal("ak_categories_tenant_id");
+        category.GetIndexes().Should().ContainSingle(i => i.IsUnique).Which.GetDatabaseName().Should().Be("ux_categories_tenant_name_key");
+        category.GetProperty("NameKey").GetComputedColumnSql().Should().NotBeNullOrEmpty();
+        category.GetProperty("NameKey").GetIsStored().Should().BeTrue();
+
+        var subcategory = Entity(db.GetService<IDesignTimeModel>().Model, "Subcategory");
+        subcategory.GetCheckConstraints().Select(c => c.Name).Should().Equal("ck_subcategories_name");
+        subcategory.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()).Should().Equal("ak_subcategories_tenant_id");
+        subcategory.GetIndexes().Should().ContainSingle(i => i.IsUnique).Which.GetDatabaseName()
+            .Should().Be("ux_subcategories_tenant_category_name_key");
+        subcategory.GetProperty("NameKey").GetComputedColumnSql().Should().NotBeNullOrEmpty();
+        subcategory.GetProperty("NameKey").GetIsStored().Should().BeTrue();
+
+        var categoryBook = Entity(db.GetService<IDesignTimeModel>().Model, "CategoryBook");
+        categoryBook.GetCheckConstraints().Select(c => c.Name).Should().Equal("ck_category_books_starter_offer");
+        categoryBook.GetIndexes().Should().ContainSingle(i => i.IsUnique).Which.GetDatabaseName().Should().Be("ux_category_books_tenant");
         transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_pending").GetFilter()
             .Should().Be("deleted_at IS NOT NULL");
         transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_account_order").GetFilter()
@@ -129,14 +152,23 @@ public sealed class LedgerModelTests
     }
 
     [Fact]
-    public void Both_transaction_foreign_keys_are_composite_on_tenant_id_and_never_cascade()
+    public void Every_transaction_and_subcategory_foreign_key_is_composite_on_tenant_id_and_never_cascades()
     {
         using var db = NewContext();
         var keys = Entity(db.Model, "LedgerTransaction").GetForeignKeys().ToList();
 
-        keys.Select(k => k.GetConstraintName()).Should().BeEquivalentTo("fk_transactions_account", "fk_transactions_payee");
+        keys.Select(k => k.GetConstraintName()).Should().BeEquivalentTo(
+            "fk_transactions_account", "fk_transactions_payee", "fk_transactions_category", "fk_transactions_subcategory");
         keys.Should().OnlyContain(k => k.Properties.Count == 2 && k.Properties[0].GetColumnName() == "tenant_id");
-        keys.Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee");
+        keys.Select(k => k.PrincipalEntityType.ClrType.Name).Should().BeEquivalentTo("Account", "Payee", "Category", "Subcategory");
+        keys.Single(k => k.GetConstraintName() == "fk_transactions_category").IsRequired.Should().BeFalse();
+        keys.Single(k => k.GetConstraintName() == "fk_transactions_subcategory").IsRequired.Should().BeFalse();
+
+        var parent = Entity(db.Model, "Subcategory").GetForeignKeys().Should().ContainSingle().Which;
+        parent.GetConstraintName().Should().Be("fk_subcategories_category");
+        parent.Properties.Should().HaveCount(2);
+        parent.Properties[0].GetColumnName().Should().Be("tenant_id");
+        parent.DeleteBehavior.Should().Be(DeleteBehavior.NoAction);
         keys.Should().OnlyContain(k => k.DeleteBehavior == DeleteBehavior.NoAction || k.DeleteBehavior == DeleteBehavior.Restrict);
         keys.Single(k => k.GetConstraintName() == "fk_transactions_account").IsRequired.Should().BeTrue();
         keys.Single(k => k.GetConstraintName() == "fk_transactions_payee").IsRequired
