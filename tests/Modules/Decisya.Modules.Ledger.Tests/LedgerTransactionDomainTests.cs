@@ -27,6 +27,7 @@ public sealed class LedgerTransactionDomainTests
             amount,
             TransactionSamples.PayeeId,
             TransactionNote.None,
+            CategoryChoice.None,
             actor ?? Actor);
 
     // ---- Record ----
@@ -74,6 +75,7 @@ public sealed class LedgerTransactionDomainTests
             100,
             TransactionSamples.PayeeId,
             TransactionNote.None,
+            CategoryChoice.None,
             Actor,
             T);
 
@@ -111,6 +113,7 @@ public sealed class LedgerTransactionDomainTests
             100,
             TransactionSamples.PayeeId,
             TransactionSamples.Note("  Lunch\nwith Ana  "),
+            CategoryChoice.None,
             Actor,
             T);
 
@@ -133,6 +136,7 @@ public sealed class LedgerTransactionDomainTests
             5,
             TransactionSamples.PayeeId,
             TransactionNote.None,
+            CategoryChoice.None,
             Actor,
             T,
             given);
@@ -199,13 +203,17 @@ public sealed class LedgerTransactionDomainTests
         var date = new LocalDate(2026, 12, 10);
         var other = Guid.Parse("0197c8a0-0000-7000-8000-0000000000bb");
 
-        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "ACME", "ACME", TransactionNote.None).Should().BeTrue();
-        transaction.SameAs(other, date, -1000, "ACME", "ACME", TransactionNote.None).Should().BeFalse("another account");
-        transaction.SameAs(TransactionSamples.AccountId, date.PlusDays(1), -1000, "ACME", "ACME", TransactionNote.None).Should().BeFalse("another date");
-        transaction.SameAs(TransactionSamples.AccountId, date, 1000, "ACME", "ACME", TransactionNote.None).Should().BeFalse("another direction");
-        transaction.SameAs(TransactionSamples.AccountId, date, -999, "ACME", "ACME", TransactionNote.None).Should().BeFalse("another amount");
-        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "acme", "ACME", TransactionNote.None).Should().BeFalse("the payee text is case-sensitive");
-        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "ACME", "ACME", TransactionSamples.Note("x")).Should().BeFalse("another note");
+        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "ACME", "ACME", TransactionNote.None, null, null).Should().BeTrue();
+        transaction.SameAs(other, date, -1000, "ACME", "ACME", TransactionNote.None, null, null).Should().BeFalse("another account");
+        transaction.SameAs(TransactionSamples.AccountId, date.PlusDays(1), -1000, "ACME", "ACME", TransactionNote.None, null, null).Should().BeFalse("another date");
+        transaction.SameAs(TransactionSamples.AccountId, date, 1000, "ACME", "ACME", TransactionNote.None, null, null).Should().BeFalse("another direction");
+        transaction.SameAs(TransactionSamples.AccountId, date, -999, "ACME", "ACME", TransactionNote.None, null, null).Should().BeFalse("another amount");
+        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "acme", "ACME", TransactionNote.None, null, null).Should().BeFalse("the payee text is case-sensitive");
+        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "ACME", "ACME", TransactionSamples.Note("x"), null, null).Should().BeFalse("another note");
+        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "ACME", "ACME", TransactionNote.None, Guid.CreateVersion7(), null)
+            .Should().BeFalse("a change of category only is a real edit (#460)");
+        transaction.SameAs(TransactionSamples.AccountId, date, -1000, "ACME", "ACME", TransactionNote.None, null, Guid.CreateVersion7())
+            .Should().BeFalse("a change of sub-category only is a real edit (#460)");
     }
 
     // ---- delete and undo: the window ----

@@ -14,19 +14,20 @@ namespace Decisya.Modules.Ledger.Tests;
 public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
 {
     [Fact]
-    public async Task The_migration_creates_exactly_the_four_ledger_tables_and_the_history_table_in_the_ledger_schema()
+    public async Task The_migration_creates_exactly_the_seven_ledger_tables_and_the_history_table_in_the_ledger_schema()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await CreateAsync(pg, ct);
 
         (await h.QueryAsOwnerAsync(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'ledger' ORDER BY table_name", ct))
-            .Should().Equal("__EFMigrationsHistory", "account_books", "accounts", "payees", "transactions");
+            .Should().Equal(
+                "__EFMigrationsHistory", "account_books", "accounts", "categories", "category_books", "payees", "subcategories", "transactions");
 
         // No ledger table outside the schema.
         (await h.CountAsOwnerAsync(
-            "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('accounts', 'account_books', 'payees', 'transactions') " +
-            "AND table_schema <> 'ledger'", ct))
+            "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('accounts', 'account_books', 'payees', 'transactions', " +
+            "'categories', 'subcategories', 'category_books') AND table_schema <> 'ledger'", ct))
             .Should().Be(0);
     }
 
@@ -35,6 +36,9 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
     [InlineData("account_books")]
     [InlineData("payees")]
     [InlineData("transactions")]
+    [InlineData("categories")]
+    [InlineData("subcategories")]
+    [InlineData("category_books")]
     public async Task Every_ledger_table_has_tenant_id_uuid_not_null_and_an_index_that_starts_with_it(string table)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -151,6 +155,11 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             ("transactions", "ck_transactions_kind"), ("transactions", "ck_transactions_kind_fields"),
             ("transactions", "fk_transactions_account"), ("transactions", "fk_transactions_payee"),
             ("payees", "ck_payees_name"), ("payees", "ak_payees_tenant_id"), ("accounts", "ak_accounts_tenant_id"),
+            ("transactions", "ck_transactions_category_choice"), ("transactions", "ck_transactions_adjustment_category"),
+            ("transactions", "fk_transactions_category"), ("transactions", "fk_transactions_subcategory"),
+            ("categories", "ck_categories_name"), ("categories", "ak_categories_tenant_id"),
+            ("subcategories", "ck_subcategories_name"), ("subcategories", "ak_subcategories_tenant_id"),
+            ("subcategories", "fk_subcategories_category"), ("category_books", "ck_category_books_starter_offer"),
         })
         {
             (await h.CountAsOwnerAsync(
@@ -161,6 +170,8 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         foreach (var name in new[]
         {
             "ux_payees_tenant_name", "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee",
+            "ix_transactions_tenant_category", "ix_transactions_tenant_subcategory", "ux_categories_tenant_name_key",
+            "ux_subcategories_tenant_category_name_key", "ux_category_books_tenant",
         })
         {
             (await h.CountAsOwnerAsync(
@@ -172,8 +183,12 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'ux_payees_tenant_name' AND i.indisunique", ct))
             .Should().Be(1, "one payee per exact name per space");
 
-        // Both foreign keys are composite and never cascade: tenant_id first, ON DELETE NO ACTION ('a').
-        foreach (var name in new[] { "fk_transactions_account", "fk_transactions_payee" })
+        // Every foreign key is composite and never cascades: tenant_id first, ON DELETE NO ACTION ('a').
+        foreach (var name in new[]
+        {
+            "fk_transactions_account", "fk_transactions_payee", "fk_transactions_category", "fk_transactions_subcategory",
+            "fk_subcategories_category",
+        })
         {
             (await h.QueryAsOwnerAsync(
                 $"SELECT array_length(conkey, 1)::text || '/' || confdeltype::text || '/' || confupdtype::text FROM pg_constraint WHERE conname = '{name}'", ct))
@@ -330,22 +345,29 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'transactions' ORDER BY column_name", ct))
             .Should().Equal(
-                "account_id", "amount_minor", "created_at", "created_by", "currency", "deleted_at", "id", "kind", "last_edited_by",
-                "note", "occurred_on", "payee_id", "tenant_id", "undo_extensions", "undo_until", "version");
+                "account_id", "amount_minor", "category_id", "created_at", "created_by", "currency", "deleted_at", "id", "kind",
+                "last_edited_by", "note", "occurred_on", "payee_id", "subcategory_id", "tenant_id", "undo_extensions", "undo_until",
+                "version");
     }
 
     [Fact]
-    public async Task No_ledger_column_holds_a_category_a_direction_a_balance_or_an_email_and_the_person_columns_are_plain_uuids()
+    public async Task No_ledger_column_holds_a_direction_a_balance_or_an_email_and_the_person_and_category_columns_are_plain_uuids()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await CreateAsync(pg, ct);
 
-        // The category is deferred to EP-06, the balance is computed, the direction is the amount's sign (G2).
+        // The balance is computed and the direction is the amount's sign (G2).
         (await h.QueryAsOwnerAsync(
             "SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'ledger' " +
-            "AND (column_name ILIKE '%categor%' OR column_name ILIKE '%direction%' OR column_name ILIKE '%email%' " +
+            "AND (column_name ILIKE '%direction%' OR column_name ILIKE '%email%' " +
             "OR (table_name = 'transactions' AND column_name ILIKE '%balance%'))", ct))
             .Should().BeEmpty();
+
+        // #460: a category reference is an id only, never a name; the pair is never stored twice (the category is derived).
+        (await h.QueryAsOwnerAsync(
+            "SELECT table_name || '.' || column_name || '/' || data_type || '/' || is_nullable FROM information_schema.columns " +
+            "WHERE table_schema = 'ledger' AND column_name ILIKE '%categor%' ORDER BY table_name, column_name", ct))
+            .Should().Equal("subcategories.category_id/uuid/NO", "transactions.category_id/uuid/YES", "transactions.subcategory_id/uuid/YES");
 
         (await h.QueryAsOwnerAsync(
             "SELECT column_name || '/' || data_type || '/' || is_nullable FROM information_schema.columns " +

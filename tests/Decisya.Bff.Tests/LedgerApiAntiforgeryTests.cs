@@ -41,7 +41,7 @@ public class LedgerApiAntiforgeryTests
         },
         {
             "PUT", $"/api/ledger/transactions/{TransactionId}",
-            $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}},\"payee\":\"ACME\",\"note\":null}}"
+            $"{{\"version\":\"1\",\"accountId\":\"{AccountId}\",\"date\":\"2026-11-02\",\"direction\":\"spending\",\"amount\":{{\"amountMinor\":1250,\"currency\":\"EUR\"}},\"payee\":\"ACME\",\"note\":null,\"categoryId\":null,\"subcategoryId\":null}}"
         },
         { "DELETE", $"/api/ledger/transactions/{TransactionId}", string.Empty },
         { "POST", $"/api/ledger/transactions/{TransactionId}/undo", string.Empty },

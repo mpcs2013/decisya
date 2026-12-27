@@ -52,6 +52,7 @@ public sealed class LedgerBalanceAdjustmentDomainTests
             1500,
             TransactionSamples.PayeeId,
             TransactionNote.None,
+            CategoryChoice.None,
             Actor);
 
     // ---- RecordAdjustment ----
@@ -346,7 +347,7 @@ public sealed class LedgerBalanceAdjustmentDomainTests
     {
         var transaction = Adjustment(1000, TransactionDirection.Spending);
 
-        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, null, null, TransactionNote.None).Should().BeTrue();
+        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, null, null, TransactionNote.None, null, null).Should().BeTrue();
     }
 
     [Fact]
@@ -354,8 +355,8 @@ public sealed class LedgerBalanceAdjustmentDomainTests
     {
         var transaction = Adjustment(1000, TransactionDirection.Spending);
 
-        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, "ACME", null, TransactionNote.None).Should().BeFalse();
-        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, null, "ACME", TransactionNote.None).Should().BeFalse();
+        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, "ACME", null, TransactionNote.None, null, null).Should().BeFalse();
+        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, null, "ACME", TransactionNote.None, null, null).Should().BeFalse();
     }
 
     [Fact]
@@ -364,9 +365,9 @@ public sealed class LedgerBalanceAdjustmentDomainTests
         var transaction = Adjustment(1000, TransactionDirection.Spending);
         var other = Guid.Parse("0197c8a0-0000-7000-8000-0000000000bb");
 
-        transaction.SameAs(other, Day, -1000, null, null, TransactionNote.None).Should().BeFalse("another account");
-        transaction.SameAs(TransactionSamples.AccountId, Day.PlusDays(1), -1000, null, null, TransactionNote.None).Should().BeFalse("another date");
-        transaction.SameAs(TransactionSamples.AccountId, Day, 1000, null, null, TransactionNote.None).Should().BeFalse("another direction");
-        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, null, null, TransactionSamples.Note("x")).Should().BeFalse("an adjustment has no note");
+        transaction.SameAs(other, Day, -1000, null, null, TransactionNote.None, null, null).Should().BeFalse("another account");
+        transaction.SameAs(TransactionSamples.AccountId, Day.PlusDays(1), -1000, null, null, TransactionNote.None, null, null).Should().BeFalse("another date");
+        transaction.SameAs(TransactionSamples.AccountId, Day, 1000, null, null, TransactionNote.None, null, null).Should().BeFalse("another direction");
+        transaction.SameAs(TransactionSamples.AccountId, Day, -1000, null, null, TransactionSamples.Note("x"), null, null).Should().BeFalse("an adjustment has no note");
     }
 }

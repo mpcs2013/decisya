@@ -7,8 +7,9 @@ namespace Decisya.ArchitectureTests;
 /// <summary>
 /// Issue #341, G6-341-05 (c), G3 M341-02 (c), threat T341-02; changed by issue #413 (R-413-1). A bulk statement
 /// (<c>ExecuteUpdate(Async)</c>, <c>ExecuteDelete(Async)</c>) bypasses <c>SaveChanges</c> and its guards, so the Ledger
-/// module is allowed exactly the named sites: the two row locks (<c>AccountBookLock.TakeAsync</c>,
-/// <c>AccountLock.TakeAsync</c>) and the one purge (<c>ExpiredTransactionPurge.RunAsync</c>). The rule collects every
+/// module is allowed exactly the named sites: the three row locks (<c>AccountBookLock.TakeAsync</c>,
+/// <c>AccountLock.TakeAsync</c>, <c>CategoryBookLock.TakeAsync</c>), the purge
+/// (<c>ExpiredTransactionPurge.RunAsync</c>) and the clears and deletes of <c>CategoryRemoval</c> (#460). The rule collects every
 /// call site of the two bulk-update names and the two bulk-delete names in the types it covers (including
 /// compiler-generated closures and async state machines, credited to the method a human wrote) and fails when:
 /// <list type="bullet">
@@ -28,11 +29,26 @@ public static class BulkStatementCallSiteRule
     /// <summary>The one permitted bulk-delete site in the Ledger module (the purge of expired deletions), as <c>Namespace.Type.Method</c>.</summary>
     public const string LedgerPurgeSite = "Decisya.Modules.Ledger.Application.ExpiredTransactionPurge.RunAsync";
 
-    /// <summary>The Ledger's exact bulk-update set (R-413-1).</summary>
-    public static IReadOnlyCollection<string> LedgerUpdateSites { get; } = [LedgerLockSite, LedgerAccountLockSite];
+    private const string CategoryRemovalType = "Decisya.Modules.Ledger.Application.CategoryRemoval.";
 
-    /// <summary>The Ledger's exact bulk-delete set (R-413-1).</summary>
-    public static IReadOnlyCollection<string> LedgerDeleteSites { get; } = [LedgerPurgeSite];
+    /// <summary>The Ledger's exact bulk-update set (R-413-1, extended by #460 R-460-1).</summary>
+    public static IReadOnlyCollection<string> LedgerUpdateSites { get; } =
+    [
+        LedgerLockSite,
+        LedgerAccountLockSite,
+        "Decisya.Modules.Ledger.Application.CategoryBookLock.TakeAsync",
+        CategoryRemovalType + "ClearCategoryAsync",
+        CategoryRemovalType + "ClearSubcategoryAsync",
+    ];
+
+    /// <summary>The Ledger's exact bulk-delete set (R-413-1, extended by #460 R-460-1).</summary>
+    public static IReadOnlyCollection<string> LedgerDeleteSites { get; } =
+    [
+        LedgerPurgeSite,
+        CategoryRemovalType + "DeleteCategoryAsync",
+        CategoryRemovalType + "DeleteSubcategoriesOfAsync",
+        CategoryRemovalType + "DeleteSubcategoryAsync",
+    ];
 
     private static readonly HashSet<string> UpdateNames = ["ExecuteUpdate", "ExecuteUpdateAsync"];
     private static readonly HashSet<string> DeleteNames = ["ExecuteDelete", "ExecuteDeleteAsync"];

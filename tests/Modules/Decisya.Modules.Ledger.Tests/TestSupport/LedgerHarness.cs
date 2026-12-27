@@ -294,7 +294,9 @@ internal sealed class LedgerHarness : IAsyncDisposable
     public async Task<long> TotalLedgerRowsAsync(CancellationToken cancellationToken) =>
         await CountAsOwnerAsync(
             "SELECT (SELECT count(*) FROM ledger.accounts) + (SELECT count(*) FROM ledger.account_books) " +
-            "+ (SELECT count(*) FROM ledger.payees) + (SELECT count(*) FROM ledger.transactions)",
+            "+ (SELECT count(*) FROM ledger.payees) + (SELECT count(*) FROM ledger.transactions) " +
+            "+ (SELECT count(*) FROM ledger.categories) + (SELECT count(*) FROM ledger.subcategories) " +
+            "+ (SELECT count(*) FROM ledger.category_books)",
             cancellationToken);
 
     /// <summary>Every audit record of one tenant, read as the owner (the application role cannot SELECT the table).</summary>

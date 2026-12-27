@@ -92,6 +92,11 @@ public class HealthEndpointTests
                 "/api/ledger/accounts/{accountId}/transactions",
                 // #394: set a balance (create) and edit a balance adjustment.
                 "/api/ledger/accounts/{accountId}/balance-adjustments", "/api/ledger/transactions/{transactionId}/balance-adjustment",
+                // #460: the nine category and sub-category operations.
+                "/api/ledger/categories", "/api/ledger/categories", "/api/ledger/categories/{categoryId}",
+                "/api/ledger/categories/{categoryId}", "/api/ledger/categories/{categoryId}/name",
+                "/api/ledger/categories/{categoryId}/subcategories", "/api/ledger/subcategories/{subcategoryId}/name",
+                "/api/ledger/subcategories/{subcategoryId}/category", "/api/ledger/subcategories/{subcategoryId}",
             ]);
     }
 
@@ -120,6 +125,11 @@ public class HealthEndpointTests
                 "/api/ledger/accounts/{accountId}/transactions",
                 // #394: set a balance (create) and edit a balance adjustment.
                 "/api/ledger/accounts/{accountId}/balance-adjustments", "/api/ledger/transactions/{transactionId}/balance-adjustment",
+                // #460: the nine category and sub-category operations.
+                "/api/ledger/categories", "/api/ledger/categories", "/api/ledger/categories/{categoryId}",
+                "/api/ledger/categories/{categoryId}", "/api/ledger/categories/{categoryId}/name",
+                "/api/ledger/categories/{categoryId}/subcategories", "/api/ledger/subcategories/{subcategoryId}/name",
+                "/api/ledger/subcategories/{subcategoryId}/category", "/api/ledger/subcategories/{subcategoryId}",
             ]);
 
         foreach (var endpoint in routeEndpoints)
