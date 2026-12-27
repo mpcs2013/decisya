@@ -6,8 +6,23 @@ Also traced: the G3 MUSTs (`docs/security/threat-models/460-ep-06-categories.md`
 
 ## State of this gate
 
-- **The tests written at G5 have not been built or run.** The caller's brief forbids any `dotnet` command in this run; the orchestrator builds and runs them.
-- **F-1 is open** and makes R-460-12 fail (below). The verdict stays BLOCK until it is fixed and the run is green.
+- **PASS-WITH-NOTES.** Every scenario of S1 and every required test has a row, and the runs below are green.
+- **F-1 is fixed.** F-2, N-1 and N-2 are notes for the #243 backlog at G7.
+- The runs are the orchestrator's, on this branch with the G5 tests (committed at `425a85c`) and then the F-1 fix. The test-engineer ran no `dotnet` command.
+
+## Runs
+
+| Scope | Command or filter | Result |
+| --- | --- | --- |
+| Build | `dotnet build -warnaserror` | 0 errors, 0 warnings (again after the F-1 fix) |
+| Fast lane (Unit, Architecture, Contract) | `dotnet test --filter-not-trait "Category=Integration" --filter-not-trait "Category=AppHost"` | 3569/3569 (again after the F-1 fix) |
+| `Decisya.Api.Tests` | Integration | 372/372 |
+| `Decisya.Bff.Tests` | Integration | 136/136 |
+| `Decisya.Modules.Ledger.Tests` | Integration | first run 361/364 (the three `Key` cases of F-1); after the fix 364/364 |
+| `Decisya.Infrastructure.Migrator.Tests` | Integration | 56/56 (earlier on this branch) |
+| `Decisya.Modules.Audit.Tests` | Integration | 33/33 (earlier on this branch) |
+
+Integration is `dotnet test --project <test project> --filter-trait "Category=Integration"`.
 
 ## Short names
 
@@ -118,7 +133,7 @@ A step of a scenario that needs a screen, the starter set or a favourite is out 
 | G3 M460-03 (a) | Limit matrices, 20 rounds, 0 5xx, 0 `40P01` | `Par` (creates, moves with creates, delete races), `Arch.Every_category_write_takes_the_category_book_before_it_reads_counts_saves_or_appends` | Integration, Architecture |
 | G3 M460-03 (b) | Rename and move each against 16 assignments | `Par.A_rename_and_assignments_at_the_same_time`, `Par.A_move_and_an_assignment_at_the_same_time` | Integration |
 | G3 M460-03 (c) | 23505 to `category_name_in_use`; 23503 to `category_unavailable` | `Api.A_category_name_never_leaves_the_ledger_content`, `Rem.A_foreign_key_violation_on_the_choice_reads_as_category_unavailable` | Integration |
-| G3 M460-04 | Per-scalar checks, separators, reserved keys, 400 before any query | `Dom`, `Api.The_name_is_checked_on_the_server_at_both_levels`, `Api.A_malformed_choice_is_refused_as_invalid`, `Api.A_balance_adjustment_carries_no_category`, `Key.No_accepted_name_is_stored_under_a_reserved_key` (F-1) | Unit, Integration |
+| G3 M460-04 | Per-scalar checks, separators, reserved keys, 400 before any query | `Dom`, `Api.The_name_is_checked_on_the_server_at_both_levels`, `Api.A_malformed_choice_is_refused_as_invalid`, `Api.A_balance_adjustment_carries_no_category`, `Key.No_accepted_name_is_stored_under_a_reserved_key` (F-1, fixed) | Unit, Integration |
 | G3 M460-05 (a) | `[Sensitive]` on names and keys | `LedgerPersonalDataTests.Every_category_and_subcategory_name_member_is_Sensitive` | Architecture |
 | G3 M460-05 (b) | NFR-104 canary with the 16-way race and a forced check violation | `Api.A_category_name_never_leaves_the_ledger_content` | Integration |
 | G3 M460-05 (c) | Seven actions, codes 1 to 21, one record per success, none per refusal | `AuditWriterTests`, `AuditModelAndRegistrationTests`, `AuditModuleBoundaryTests`, `Rem.Each_successful_category_write_leaves_one_audit_record_with_the_entry_id_and_a_refusal_leaves_none` | Unit, Integration |
@@ -133,7 +148,7 @@ A step of a scenario that needs a screen, the starter set or a favourite is out 
 | G2 R-460-9 | Audit checks and family scan | `AuditModelAndRegistrationTests`, `AuditWriterTests`, `AuditActionFamilyScanTests` | Unit, Architecture |
 | G2 R-460-10 | Contract and SPA lock | `LedgerOpenApiContractTests`, `SpaLedgerClientLockTests` | Contract |
 | G2 R-460-11 | The limits are two constants read in one place | `Arch.CategoryLimits_holds_exactly_five_categories_and_five_sub_categories`, `Arch.Only_CategoryLimitCheck_reads_the_limits_and_no_category_code_reads_a_feature_key` | Architecture |
-| G2 R-460-12 | Name key parity and refusals | `Key.The_server_key_equals_the_stored_name_key_over_the_corpus` (**expected red, F-1**), `Dom` | Integration, Unit |
+| G2 R-460-12 | Name key parity and refusals | `Key.The_server_key_equals_the_stored_name_key_over_the_corpus` (green after the F-1 fix), `Dom` | Integration, Unit |
 | G2 R-460-13 | Personal data and log parameters | `LedgerPersonalDataTests`, `PersonalDataLogRuleTests` | Architecture |
 | G2 R-460-14 | Request members | `LedgerModuleBoundaryTests.No_request_carries_an_identity_a_limit_or_a_count_and_only_the_transaction_writes_carry_the_choice` (see note N-2) | Architecture |
 | G2 R-460-15 | Person id readers | out of S1, issue #463 | |
@@ -149,9 +164,9 @@ A transaction is being edited, and its category or sub-category is deleted befor
 
 ## Findings
 
-- **F-1 (Low, open): `CategoryName.Key` differs from `name_key` for U+0130 (capital I with dot).** .NET invariant lowercasing keeps U+0130 unchanged; Postgres `lower` under `pg_c_utf8` maps it to `i`. Exact cases: `"\u0130stanbul"` (server key keeps U+0130, database `istanbul`), and `"Uncategor\u0130sed"` / `"UNCATEGOR\u0130ZED"`, which are accepted and stored under a reserved key. No duplicate can be stored (the unique index is the authority), but the reserved-name check (D8, M460-04 (c)) is bypassed and G2's "same function" is not true. This is from the known behaviour of the two libraries; the run of `Key` will confirm it. Suggested fix (backend-dev, `Domain/CategoryName`): replace U+0130 with `i` in the computed key.
+- **F-1 (Low, Fixed): `CategoryName.Key` differed from `name_key` for U+0130 (capital I with dot).** .NET invariant lowercasing keeps U+0130; Postgres `lower` under `pg_c_utf8` maps it to `i`. The first Ledger run confirmed it with exactly three failures: in the corpus only U+0130 differed, and `"UNCATEGOR\u0130ZED"` and `"Uncategor\u0130sed"` were stored as `uncategorized` and `uncategorised`. backend-dev fixed `Domain/CategoryName`: the key is `Normalize(FormC).ToLowerInvariant().Replace('\u0130', 'i')`, and the reserved check compares that key. Re-run: build 0/0, fast lane 3569/3569, Ledger Integration 364/364.
 - **F-2 (Low, note): a create or edit that races a move can answer with the old category.** The handlers return the requested `categoryId`; a move can commit between the choice check and the row write, so the response pairs the old category with the moved sub-category. The stored row and every later read are right. G2's "either commits before the move or reads after it" misses this third order. No test asserts the response in the race.
 - **N-1:** M460-01 (a) lists `category_name_invalid` among the cases that give 404 for a foreign id. The code refuses an invalid name before any query (M460-04 (d)), so foreign and unknown ids both get the same 400. No information leaks; the test asserts the two answers are identical.
 - **N-2:** R-460-14 says only the two transaction requests carry `CategoryId`; G2's own contract gives `MoveSubcategoryRequest` a `CategoryId` (the target). The test allows it.
 
-<!-- gate: G5 | verdict: BLOCK | issue: #460 -->
+<!-- gate: G5 | verdict: PASS-WITH-NOTES | issue: #460 -->
