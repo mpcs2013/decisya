@@ -58,6 +58,9 @@ function valuesOf(transaction: Transaction): TransactionValues {
     // A balance adjustment has neither a payee nor a note; its form has no such fields (A16).
     payee: transaction.payee ?? '',
     note: transaction.note ?? '',
+    // The choice of the transaction as read, also after "reload latest": a save sends it back.
+    categoryId: transaction.categoryId,
+    subcategoryId: transaction.subcategoryId,
   };
 }
 

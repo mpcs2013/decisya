@@ -19,7 +19,13 @@ import {
   WIRE_ACCOUNT_KEYS,
   WIRE_ACCOUNT_LIST_KEYS,
   WIRE_BALANCE_ADJUSTMENT_KEYS,
+  WIRE_CATEGORY_KEYS,
+  WIRE_CATEGORY_LIST_KEYS,
+  WIRE_CATEGORY_NAME_KEYS,
+  WIRE_CATEGORY_USAGE_KEYS,
   WIRE_CORRECT_KEYS,
+  WIRE_MOVE_SUBCATEGORY_KEYS,
+  WIRE_SUBCATEGORY_KEYS,
   WIRE_CREATE_BALANCE_ADJUSTMENT_KEYS,
   WIRE_EDIT_BALANCE_ADJUSTMENT_KEYS,
   WIRE_CREATE_KEYS,
@@ -260,6 +266,57 @@ describe('ledger.json and the transaction key lists (R-W28)', () => {
       expect(Object.keys(operation?.responses ?? {}), `${verb} ${path}`).toContain(status);
     }
   });
+});
+
+// #460 slice S1: the choice on a transaction, and the category schemas and operations.
+describe('ledger.json and the category part (#460)', () => {
+  it.each(['TransactionDto', 'TransactionListItemDto', 'CreateTransactionRequest', 'EditTransactionRequest'])(
+    '%s: the choice is a nullable uuid',
+    (name) => {
+      const properties = schema(name).properties;
+      for (const member of ['categoryId', 'subcategoryId']) {
+        expect(properties?.[member], member).toMatchObject({ type: ['null', 'string'], format: 'uuid' });
+      }
+    },
+  );
+
+  it.each([
+    ['CategoryNameRequest', WIRE_CATEGORY_NAME_KEYS],
+    ['MoveSubcategoryRequest', WIRE_MOVE_SUBCATEGORY_KEYS],
+    ['CategoryUsageDto', WIRE_CATEGORY_USAGE_KEYS],
+    ['SubcategoryDto', WIRE_SUBCATEGORY_KEYS],
+    ['CategoryDto', WIRE_CATEGORY_KEYS],
+    ['CategoryListResponse', WIRE_CATEGORY_LIST_KEYS],
+  ] as const)('%s has the members of the client type, all required', (name, members) => {
+    const found = schema(name);
+    expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(members));
+    expect(sorted(found.required ?? [])).toEqual(sorted(members));
+  });
+
+  it.each([
+    ['/api/ledger/categories', 'get', ['200', '403']],
+    ['/api/ledger/categories', 'post', ['201', '400', '403', '409']],
+    ['/api/ledger/categories/{categoryId}', 'get', ['200', '403', '404']],
+    ['/api/ledger/categories/{categoryId}', 'delete', ['204', '400', '403', '404']],
+    ['/api/ledger/categories/{categoryId}/name', 'put', ['200', '400', '403', '404', '409']],
+    ['/api/ledger/categories/{categoryId}/subcategories', 'post', ['201', '400', '403', '404', '409']],
+    ['/api/ledger/subcategories/{subcategoryId}/name', 'put', ['200', '400', '403', '404', '409']],
+    ['/api/ledger/subcategories/{subcategoryId}/category', 'put', ['200', '400', '403', '404', '409']],
+    ['/api/ledger/subcategories/{subcategoryId}', 'delete', ['204', '400', '403', '404']],
+  ] as const)('%s %s exists with its statuses', (path, verb, statuses) => {
+    const operation = document.paths[path]?.[verb];
+    expect(operation, `${verb} ${path} exists`).toBeDefined();
+    expect(sorted(Object.keys(operation?.responses ?? {}))).toEqual(sorted(statuses));
+  });
+
+  it.each(['/api/ledger/categories/{categoryId}', '/api/ledger/subcategories/{subcategoryId}'])(
+    'requires the confirm header on DELETE %s',
+    (path) => {
+      const confirm = document.paths[path]?.delete?.parameters?.find((parameter) => parameter.name === CONFIRM_HEADER);
+      expect(confirm?.required).toBe(true);
+      expect(confirm?.schema?.enum).toEqual([CONFIRM_DELETE_VALUE]);
+    },
+  );
 });
 
 describe('the lock file', () => {

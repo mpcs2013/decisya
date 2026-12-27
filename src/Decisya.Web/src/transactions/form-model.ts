@@ -35,9 +35,20 @@ export interface TransactionValues {
   readonly amount: string;
   readonly payee: string;
   readonly note: string;
+  /** The stored choice, carried through unchanged: no field shows or changes it yet (#461). */
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
 }
 
-export const EMPTY_VALUES: TransactionValues = { date: '', direction: '', amount: '', payee: '', note: '' };
+export const EMPTY_VALUES: TransactionValues = {
+  date: '',
+  direction: '',
+  amount: '',
+  payee: '',
+  note: '',
+  categoryId: null,
+  subcategoryId: null,
+};
 
 export type FieldErrors = Partial<Record<FieldName, string>>;
 
@@ -189,6 +200,8 @@ export function validateTransaction(values: TransactionValues, target: Validatio
       amount: { minor: parsed.minor, currency: target.currency },
       payee: values.payee,
       note: values.note.trim() === '' ? null : values.note,
+      categoryId: values.categoryId,
+      subcategoryId: values.subcategoryId,
     },
   };
 }

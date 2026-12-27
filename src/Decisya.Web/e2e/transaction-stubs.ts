@@ -94,6 +94,8 @@ export function transaction(overrides: Partial<WireTransaction> = {}): WireTrans
     createdBy: 'you',
     lastEditedBy: 'you',
     version: '1',
+    categoryId: null,
+    subcategoryId: null,
     ...overrides,
   };
 }
@@ -406,6 +408,8 @@ export async function stubTransactions(
           amount: WireMoney;
           payee: string;
           note: string | null;
+          categoryId?: string | null;
+          subcategoryId?: string | null;
         };
         stub.posts.push({ body, xsrf });
         if (stub.postOutcome !== null) {
@@ -421,6 +425,8 @@ export async function stubTransactions(
           amount: body.amount,
           payee: body.payee,
           note: body.note,
+          categoryId: body.categoryId ?? null,
+          subcategoryId: body.subcategoryId ?? null,
         });
         stub.lines.unshift(made);
         stub.balance = { ...stub.balance, amountMinor: stub.balance.amountMinor + signedMinor(made) };
@@ -456,6 +462,8 @@ export async function stubTransactions(
           amount: WireMoney;
           payee: string;
           note: string | null;
+          categoryId: string | null;
+          subcategoryId: string | null;
         };
         stub.puts.push({ id, body, xsrf });
         if (stub.putOutcome !== null) {
@@ -485,6 +493,8 @@ export async function stubTransactions(
           amount: body.amount,
           payee: body.payee,
           note: body.note,
+          categoryId: body.categoryId,
+          subcategoryId: body.subcategoryId,
           version: String(Number.parseInt(current.version, 10) + 1),
         };
         commitEdit(index, current, saved);

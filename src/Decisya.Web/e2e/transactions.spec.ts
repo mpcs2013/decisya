@@ -311,6 +311,8 @@ test.describe('edit and move', () => {
         amount: { amountMinor: 500, currency: 'EUR' },
         payee: 'Cafe',
         note: null,
+        categoryId: null,
+        subcategoryId: null,
       },
     });
     await expect(lineOf(page, 'Cafe')).toBeVisible();
