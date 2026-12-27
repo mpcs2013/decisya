@@ -51,17 +51,29 @@ internal static class ContainerImages
     // digest sha256:ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a, pushed 2026-12-10
     // 19:08 UTC (cooldown ended 2026-12-17 19:08 UTC), so no waiver. Provenance (N-2, manifest table of
     // 2026-12-12): docker-library/postgres, context 18/alpine3.24; PostgreSQL 18.7 on Alpine 3.24.4. It
-    // clears the OpenSSL and libxml2 rows of the #325 pin b6972e11... (the #347 entries are removed).
-    // Tag state at the commit (2026-12-18): the tag 18-alpine3.24 already resolves to 35e90594..., pushed
-    // 2026-12-16 10:08 UTC, not to this pin. The pin is the digest reviewed under D-8 (a). Commit-day
+    // cleared the OpenSSL and libxml2 rows of the #325 pin b6972e11... (the #347 entries were removed).
+    // Tag state at the commit (2026-12-18): the tag 18-alpine3.24 already resolved to 35e90594..., pushed
+    // 2026-12-16 10:08 UTC, not to that pin. It was the digest reviewed under D-8 (a). Commit-day
     // scan (2026-12-18, Grype v0.120.0): 18 High rows, NO exception (no new exceptions, Marco 2026-12-18):
     // busybox 1.37.0-r31 CVE-2026-140044, CVE-2026-124747, CVE-2026-38753, -38754, -38755 on busybox,
     // busybox-binsh and ssl_client (fixed in r32 to r35), and krb5-libs 1.22.3-r0 CVE-2026-137717,
-    // -144713, -144714 (fixed in 1.22.4-r0). The new head 35e90594... (cooldown ends 2026-12-23 10:08
-    // UTC) has no krb5 row but still busybox r31, so pinning it clears only the krb5 rows; the busybox
-    // rows need an official rebuild with busybox 1.37.0-r35 or later. A follow-up issue owns all of them.
+    // -144713, -144714 (fixed in 1.22.4-r0). The then new head 35e90594... (cooldown to 2026-12-23
+    // 10:08 UTC) had no krb5 row on that day but still busybox r31; the follow-up is issue #427.
     // Earlier pin (#325): b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015.
-    public const string PostgresSha256 = "ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a";
+    // Issue #427 (D-2, Marco 2026-12-27): tag 18-alpine3.24, moved to index digest
+    // sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df. Provenance: the
+    // official-images library/postgres listing for 18-alpine3.24 (GitCommit
+    // 5f4fd2610c1a678ef1bc7ec2962e39f32d895387, Directory 18/alpine3.24), equal to the build
+    // attestation's context; PostgreSQL 18.7 on Alpine 3.24.4. Tag state at the commit: the tag
+    // 18-alpine3.24 resolves to this digest, read two ways on 2026-12-27; index pushed 2026-12-16
+    // 10:08 UTC. No waiver (the cooldown ended 2026-12-23 10:08 UTC). It clears krb5-libs
+    // CVE-2026-137717, -144713 and -144714. It keeps the 15 busybox rows (CVE-2026-124747, -140044,
+    // -38753, -38754, -38755 on busybox, busybox-binsh and ssl_client), with no entry (D-3 (ii)), and
+    // krb5-libs CVE-2026-155441, covered by the #427 item-3 exception while the tag resolves to this
+    // digest. It is an interim pin (#427 D-2): a second PR pins a rebuild with busybox 1.37.0-r35 and
+    // krb5 1.22.5.
+    // Earlier pin (#373): ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a.
+    public const string PostgresSha256 = "35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df";
 
     public const string KeycloakRegistry = "quay.io";
     public const string KeycloakImage = "keycloak/keycloak";

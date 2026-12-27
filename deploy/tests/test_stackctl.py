@@ -754,13 +754,13 @@ class FileContentTests(unittest.TestCase):
         for image in ("api", "bff", "migrator"):
             self.assertEqual(by_image[image]["expires"], "2027-01-18")
             self.assertEqual(by_image[image]["issue"], "#405")
-        caps = {"#373": "2027-01-08"}
+        caps = {"#427": "2027-01-26"}
         pinned = {"postgres": set(), "redis": set(), "keycloak": set()}
         for entry in data["exceptions"]:
             self.assertFalse(entry["image"] == "postgres" and entry["issue"] == "#265",
                              "#325 F-2: the new postgres pin clears zlib, so no postgres entry carries #265")
             if entry["image"] in ("postgres", "redis"):
-                self.assertIn(entry["issue"], caps, "every postgres and redis entry belongs to #373")
+                self.assertIn(entry["issue"], caps, "every postgres and redis entry belongs to #427")
                 self.assertLessEqual(entry["expires"], caps[entry["issue"]])
                 pinned[entry["image"]].add((entry["id"], entry["package"]))
                 span = (datetime.date.fromisoformat(entry["expires"]) - datetime.date.fromisoformat(entry["added"])).days
@@ -774,9 +774,9 @@ class FileContentTests(unittest.TestCase):
                 self.assertLessEqual(entry["expires"], "2027-01-14")
                 pinned["keycloak"].add((entry["id"], entry["package"]))
                 self.assertNotIn("dev-only", entry["justification"], "the justification must describe the deployed context")
-        self.assertEqual(pinned["postgres"], set(), "#373 D-8 (a): no postgres entry")
+        self.assertEqual(pinned["postgres"], {("CVE-2026-155441", "krb5-libs")}, "#427 D-1: postgres carries only the krb5-libs CVE-2026-155441 entry on the interim pin; its busybox rows have no entry (D-3 (ii))")
         self.assertEqual(pinned["redis"], {("CVE-2026-140044", p) for p in ("busybox", "busybox-binsh", "ssl_client")},
-                         "#373 S-5: redis carries exactly the three busybox entries")
+                         "#427 D-3 (i): redis carries exactly the three busybox CVE-2026-140044 entries, renewed in place")
         self.assertEqual(pinned["keycloak"], {("CVE-2026-91403", "java-21-openjdk-headless")},
                          "#411: keycloak carries only E-1; the sqlite, glibc, NSS and guava rows have no entry")
         import datetime
