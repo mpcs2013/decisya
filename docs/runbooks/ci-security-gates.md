@@ -161,6 +161,8 @@ The scan step runs when one of these changes (the `images` lane), on `workflow_d
 
 On the deploy host, `stackctl.py scan` runs the same policy over the eight images a stack would start, and `up` refuses without a fresh green result: `docs/runbooks/deployable-stack.md`, step 6a.
 
+**Before the first deploy** (ADR-0022, [amendment 2026-12-27](../adr/0022-image-scan-pr-delta-gate.md#amendment-2026-12-27-issue-459-upstream-image-findings-in-a-monthly-refresh-before-the-first-deploy), #459, **Proposed**; this applies once Marco accepts it): a red full scan on `main` caused only by upstream rows is not a stop and starts no issue. Record the run in that month's image-refresh issue. "A new finding on a vendor image" below is then done once a month, in that refresh, with no item-3 entries. The `stackctl` gate, the pull-request modes and the strict release and Caddy scans are unchanged.
+
 | # | Step | Visual Studio 2026 | CLI |
 | --- | --- | --- | --- |
 | 1 | Run the scan once for real | browser (Firefox): *Actions → CI → Run workflow*, branch `main` | `gh workflow run CI --ref main`, then `gh run watch` **(unverified)** |
