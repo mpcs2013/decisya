@@ -83,6 +83,10 @@ public sealed class LedgerTransactionKindMigrationTests(PostgresFixture pg)
             .Should().Be(1, "the payee is optional for the adjustment kind");
         (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.\"__EFMigrationsHistory\"", ct)).Should().Be(historyBefore + LaterMigrations);
 
+        // Going back to the previous migration dropped the category tables (#460), and the raw MigrateAsync above created them
+        // again without grants. The real migrator applies the role grants, as a deployment does, before the application reads.
+        await h.RunMigratorAsync(ct);
+
         // The application reads a migrated row: kind ordinary, its payee text, no 5xx on the nullable payee projection.
         var stored = await h.StoredTransactionsAsync(ct);
         stored.Should().HaveCount(3).And.OnlyContain(t => t.Kind == "ordinary" && t.PayeeId == PayeeGuid);

@@ -107,17 +107,7 @@ internal sealed class LedgerHarness : IAsyncDisposable
 
         var created = await pg.CreateEmptyDatabaseAsync(cancellationToken);
 
-        // The migration runs on an unpooled connection string, so it leaves no idle connection behind.
-        var migration = new NpgsqlConnectionStringBuilder(created) { Pooling = false }.ConnectionString;
-        await MigratorGate.WaitAsync(cancellationToken);
-        try
-        {
-            await MigrationRunner.RunAsync(migration, TenancyRolePassword, EntitlementsRolePassword, LedgerRolePassword, IdentityOpsRolePassword, cancellationToken);
-        }
-        finally
-        {
-            MigratorGate.Release();
-        }
+        await RunMigratorOnAsync(created, cancellationToken);
 
         // Bounded pools (the shared container serves test classes in parallel; max_connections is 300): the owner's reads
         // and the handlers' role each get a pool of their own size, cleared on dispose.
@@ -130,6 +120,27 @@ internal sealed class LedgerHarness : IAsyncDisposable
         }.ConnectionString;
 
         return new LedgerHarness(owner, service, configure, servicePoolSize);
+    }
+
+    /// <summary>
+    /// Runs the real migrator again on this database: it applies what is pending and then the role grants. A test that
+    /// rolls a migration back and forward needs it, because a table created again holds no grant until then.
+    /// </summary>
+    public Task RunMigratorAsync(CancellationToken cancellationToken) => RunMigratorOnAsync(OwnerConnectionString, cancellationToken);
+
+    private static async Task RunMigratorOnAsync(string ownerConnectionString, CancellationToken cancellationToken)
+    {
+        // The migration runs on an unpooled connection string, so it leaves no idle connection behind.
+        var migration = new NpgsqlConnectionStringBuilder(ownerConnectionString) { Pooling = false }.ConnectionString;
+        await MigratorGate.WaitAsync(cancellationToken);
+        try
+        {
+            await MigrationRunner.RunAsync(migration, TenancyRolePassword, EntitlementsRolePassword, LedgerRolePassword, IdentityOpsRolePassword, cancellationToken);
+        }
+        finally
+        {
+            MigratorGate.Release();
+        }
     }
 
     /// <summary>A scope that is one request: a fresh tenant resolution, caller and DbContext.</summary>

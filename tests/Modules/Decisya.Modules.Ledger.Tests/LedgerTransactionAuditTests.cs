@@ -337,7 +337,38 @@ public sealed class LedgerTransactionAuditTests(PostgresFixture pg)
             "undo_until:timestamp with time zone",
             "undo_extensions:integer",
             "kind:character varying",
+            "category_id:uuid",
+            "subcategory_id:uuid",
         ];
         columns.Should().BeEquivalentTo(expected);
+
+        // #460: the three category tables hold no person column either. A category name is the space's content
+        // ([Sensitive]), like a payee name, not a person's name or email.
+        var categoryColumns = await h.QueryAsOwnerAsync(
+            "SELECT table_name || '.' || column_name || ':' || data_type FROM information_schema.columns " +
+            "WHERE table_schema = 'ledger' AND table_name IN ('categories', 'subcategories', 'category_books') " +
+            "ORDER BY table_name, ordinal_position",
+            ct);
+
+        string[] expectedCategoryColumns =
+        [
+            "categories.id:uuid",
+            "categories.tenant_id:uuid",
+            "categories.name:character varying",
+            "categories.name_key:text",
+            "categories.created_at:timestamp with time zone",
+            "category_books.id:uuid",
+            "category_books.tenant_id:uuid",
+            "category_books.lock_version:bigint",
+            "category_books.starter_offer:character varying",
+            "category_books.created_at:timestamp with time zone",
+            "subcategories.id:uuid",
+            "subcategories.tenant_id:uuid",
+            "subcategories.category_id:uuid",
+            "subcategories.name:character varying",
+            "subcategories.name_key:text",
+            "subcategories.created_at:timestamp with time zone",
+        ];
+        categoryColumns.Should().BeEquivalentTo(expectedCategoryColumns);
     }
 }
