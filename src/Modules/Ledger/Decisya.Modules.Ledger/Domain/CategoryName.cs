@@ -88,7 +88,8 @@ internal readonly record struct CategoryName
             return false;
         }
 
-        var folded = trimmed.Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        // Parity with pg_c_utf8 simple case mapping: it lowers U+0130 to U+0069, ToLowerInvariant keeps it.
+        var folded = trimmed.Normalize(NormalizationForm.FormC).ToLowerInvariant().Replace('\u0130', 'i');
         if (folded is ReservedBritish or ReservedAmerican)
         {
             return false;

@@ -82,6 +82,30 @@ public class LedgerModuleBoundaryTests
         }
     }
 
+    /// <summary>
+    /// Issue #460, G2 R-460-14: no request names an identity, a plan or a count, and only the two transaction writes carry the
+    /// choice. The sub-category move also has a <c>CategoryId</c>, its target (G2 "Contracts").
+    /// </summary>
+    [Fact]
+    public void No_request_carries_an_identity_a_limit_or_a_count_and_only_the_transaction_writes_carry_the_choice()
+    {
+        string[] forbidden = ["id", "tenantid", "personid", "userid", "favourite", "limit", "transactioncount", "category"];
+        var requests = typeof(Decisya.Modules.Ledger.Contracts.LedgerErrorCodes).Assembly.GetExportedTypes()
+            .Where(t => t.Name.EndsWith("Request", StringComparison.Ordinal))
+            .ToList();
+
+        requests.Should().HaveCountGreaterThanOrEqualTo(10);
+        foreach (var request in requests)
+        {
+            request.GetProperties().Select(p => p.Name.ToLowerInvariant()).Should().NotContain(forbidden, request.Name);
+        }
+
+        requests.Where(r => r.GetProperty("CategoryId") is not null).Select(r => r.Name)
+            .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest", "MoveSubcategoryRequest");
+        requests.Where(r => r.GetProperty("SubcategoryId") is not null).Select(r => r.Name)
+            .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest");
+    }
+
     [Fact]
     public void The_Ledger_module_never_reads_the_system_clock_directly()
     {
