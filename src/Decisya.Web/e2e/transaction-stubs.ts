@@ -36,7 +36,18 @@ import {
   SUBMIT_SET_BALANCE,
   moveSentence,
   previewMessage,
+  CATEGORIES_UNAVAILABLE,
+  CATEGORY_STALE,
+  UNCATEGORISED,
 } from '../src/transactions/messages';
+import {
+  ID_BILLS,
+  ID_WATER,
+  billsList,
+  stubCategories,
+  type CategorySeed,
+  type CategoryStub,
+} from './category-stubs';
 import {
   TRANSACTIONS_MISSING_ACCOUNT_ID,
   TRANSACTIONS_STUB_ACCOUNT_ID,
@@ -156,6 +167,16 @@ export function oldEntry(): WireTransaction {
     amount: { amountMinor: 1250, currency: 'EUR' },
     payee: 'Library',
   });
+}
+
+/** A line with a category only, of billsList() (#461). */
+export function coffeeInBills(overrides: Partial<WireTransaction> = {}): WireTransaction {
+  return transaction({ categoryId: ID_BILLS, ...overrides });
+}
+
+/** A line with a category and a sub-category, of billsList() (#461). */
+export function rentWithWater(overrides: Partial<WireTransaction> = {}): WireTransaction {
+  return { ...rent(), categoryId: ID_BILLS, subcategoryId: ID_WATER, ...overrides };
 }
 
 /** The account the stubbed page shows: EUR, opening date 2026-12-01. */
@@ -759,7 +780,10 @@ export async function installAnnouncementLog(page: Page): Promise<void> {
   });
 }
 
-/** Stubs the capability manifest, the account list (this account and a JPY one) and the register. */
+/**
+ * Stubs the capability manifest, the account list (this account and a JPY one), the register and the
+ * category list (#461: empty unless a test gives one).
+ */
 export async function stubTransactionsPage(
   page: Page,
   lines: readonly WireTransaction[],
@@ -771,8 +795,14 @@ export async function stubTransactionsPage(
     readonly balance?: WireMoney;
     /** Stubs the caller's own role (GET /api/tenancy/me); unset leaves the request alone. */
     readonly role?: RoleStub;
+    /** The category list; empty by default, so no category name collides with a line's text. */
+    readonly categories?: readonly CategorySeed[];
   } = {},
-): Promise<{ readonly accounts: LedgerStub; readonly transactions: TransactionStub }> {
+): Promise<{
+  readonly accounts: LedgerStub;
+  readonly transactions: TransactionStub;
+  readonly categories: CategoryStub;
+}> {
   await stubCapabilities(page, options.transactions ?? true);
   if (options.role !== undefined) {
     await stubRole(page, options.role);
@@ -782,7 +812,8 @@ export async function stubTransactionsPage(
     lines,
     ...(options.balance === undefined ? {} : { balance: options.balance }),
   });
-  return { accounts, transactions };
+  const categories = await stubCategories(page, options.categories ?? []);
+  return { accounts, transactions, categories };
 }
 
 export interface OpenOptions {
@@ -868,6 +899,21 @@ type SetBalanceState =
   | 'set-balance-errors'
   | 'set-balance-changed';
 type AdjustmentState = 'transactions-after-adjustment' | 'edit-adjustment' | 'delete-adjustment-undo';
+type CategoryState =
+  | 'transactions-category-controls'
+  | 'transactions-category-lines'
+  | 'transactions-category-stale'
+  | 'transactions-categories-unavailable';
+
+const CATEGORY_STATES: readonly string[] = [
+  'transactions-category-controls',
+  'transactions-category-lines',
+  'transactions-category-stale',
+  'transactions-categories-unavailable',
+];
+function isCategoryState(state: TransactionsAxeState): state is CategoryState {
+  return CATEGORY_STATES.includes(state);
+}
 
 const SET_BALANCE_STATES: readonly string[] = [
   'set-balance-open',
@@ -900,6 +946,10 @@ export async function reachTransactionsState(
   }
   if (isAdjustmentState(state)) {
     await reachAdjustmentState(page, baseURL, state, hooks);
+    return;
+  }
+  if (isCategoryState(state)) {
+    await reachCategoryState(page, baseURL, state);
     return;
   }
   if (state === 'alice-transactions-denied') {
@@ -1074,6 +1124,51 @@ async function reachSetBalanceState(page: Page, baseURL: string, state: SetBalan
       await methodAdjustment(page).check();
       await submitSetBalance(page).click();
       await expect(dialog.getByRole('alert')).toHaveText(BALANCE_CHANGED);
+      return;
+    }
+  }
+}
+
+/** The four category states of #461 (G2 D8). Each asserts its own state before axe runs. */
+async function reachCategoryState(page: Page, baseURL: string, state: CategoryState): Promise<void> {
+  const body = page.getByRole('main');
+  switch (state) {
+    case 'transactions-category-controls': {
+      await stubTransactionsPage(page, [coffee()], { categories: billsList() });
+      await openTransactions(page, baseURL);
+      await page.getByLabel('Category', { exact: true }).selectOption(ID_BILLS);
+      await page.getByLabel('Sub-category', { exact: true }).selectOption(ID_WATER);
+      await expect(page.getByLabel('Sub-category', { exact: true })).toHaveValue(ID_WATER);
+      return;
+    }
+    case 'transactions-category-lines': {
+      await stubTransactionsPage(page, [adjustment(), coffee(), coffeeInBills({ id: ID_OLD }), rentWithWater()], {
+        categories: billsList(),
+      });
+      await openTransactions(page, baseURL);
+      await expect(body.getByText(UNCATEGORISED, { exact: true }).first()).toBeVisible();
+      await expect(page.locator('.subcategory-name')).toHaveText(['Water']);
+      return;
+    }
+    case 'transactions-category-stale': {
+      const stubs = await stubTransactionsPage(page, [rentWithWater()], { categories: billsList() });
+      stubs.transactions.putOutcome = () => {
+        stubs.categories.categories = [];
+        return problem(409, { code: 'ledger.category_unavailable' });
+      };
+      await openTransactions(page, baseURL);
+      await page.getByRole('button', { name: /^Edit Landlord, / }).click();
+      const dialog = editDialog(page);
+      await dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true }).click();
+      await expect(dialog.getByText(CATEGORY_STALE)).toBeVisible();
+      await expect(dialog.getByLabel('Category', { exact: true })).toBeFocused();
+      return;
+    }
+    case 'transactions-categories-unavailable': {
+      const stubs = await stubTransactionsPage(page, [coffeeInBills()]);
+      stubs.categories.listOutcome = problem(500);
+      await openTransactions(page, baseURL);
+      await expect(body.getByText(CATEGORIES_UNAVAILABLE).first()).toBeVisible();
       return;
     }
   }

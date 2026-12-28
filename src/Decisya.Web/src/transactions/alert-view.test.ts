@@ -17,6 +17,7 @@ import {
   BALANCE_ADJUSTMENT_LABEL,
   BALANCE_CHANGED,
   BALANCE_OUT_OF_RANGE,
+  CATEGORY_STALE,
   CHANGED,
   CURRENCY_MISMATCH,
   DELETE_CHANGED,
@@ -77,6 +78,7 @@ describe('the load view', () => {
 
 describe('the add form', () => {
   const rows: Row<Parameters<typeof createFailureView>[0]>[] = [
+    [{ kind: 'category-unavailable' }, CATEGORY_STALE, false],
     [{ kind: 'invalid' }, INVALID, false],
     [{ kind: 'currency-mismatch' }, CURRENCY_MISMATCH, false],
     [{ kind: 'balance-out-of-range' }, BALANCE_OUT_OF_RANGE, false],
@@ -99,6 +101,7 @@ describe('the edit dialog', () => {
     [{ kind: 'changed' }, CHANGED, false],
     [{ kind: 'unchanged' }, UNCHANGED, false],
     [{ kind: 'kind-mismatch' }, KIND_CHANGED, false],
+    [{ kind: 'category-unavailable' }, CATEGORY_STALE, false],
     [{ kind: 'not-found' }, GONE, false],
     [{ kind: 'forbidden' }, WRITE_FORBIDDEN, false],
     [{ kind: 'failed' }, WRITE_FAILED, false],

@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { auditedPages, TRANSACTIONS_STATES, type AuditedPage, type AuditedState } from './audited-pages';
+import {
+  auditedPages,
+  CATEGORIES_STATES,
+  TRANSACTIONS_STATES,
+  type AuditedPage,
+  type AuditedState,
+} from './audited-pages';
+import { reachCategoriesState, type CategoriesAxeState } from './category-stubs';
 import { expect, test } from './fixtures';
 import { reachAccountsState } from './ledger-stubs';
 import { signIn } from './support';
@@ -60,7 +67,11 @@ function targetOf(audited: AuditedPage): string {
     : audited.path;
 }
 
-/** The states of the transactions page (the eleven of #417 and the ten of #394) and the state of its denial page. */
+function isCategoriesState(state: AuditedState): state is CategoriesAxeState {
+  return (CATEGORIES_STATES as readonly string[]).includes(state);
+}
+
+/** The states of the transactions page (#417, #394, #461) and the state of its denial page. */
 function isTransactionsState(state: AuditedState): state is TransactionsAxeState {
   return state === 'alice-transactions-denied' || (TRANSACTIONS_STATES as readonly string[]).includes(state);
 }
@@ -77,6 +88,10 @@ async function scanFirstScreen(page: Page): Promise<void> {
 
 async function reachState(page: Page, baseURL: string, audited: AuditedPage): Promise<void> {
   const target = targetOf(audited);
+  if (isCategoriesState(audited.state)) {
+    await reachCategoriesState(page, baseURL, audited.state);
+    return;
+  }
   if (isTransactionsState(audited.state)) {
     // Stubbed API answers and the interaction the state names (transaction-stubs.ts); the undo states
     // run on real time. Each one asserts its own state before axe runs, so none passes vacuously.
@@ -183,6 +198,13 @@ for (const audited of auditedPages) {
       audited.state === 'accounts-correct-errors' || // the stubbed 400 date refusal
       audited.state === 'transactions-edit-conflict' || // the stubbed 409 version conflict
       audited.state === 'set-balance-changed' || // the stubbed 409 of a stale balance
+      // #461: the stubbed 409s, 404 and 500s of the category states.
+      audited.state === 'categories-form-error' ||
+      audited.state === 'categories-limit-reached' ||
+      audited.state === 'categories-entry-gone' ||
+      audited.state === 'categories-list-failed' ||
+      audited.state === 'transactions-category-stale' ||
+      audited.state === 'transactions-categories-unavailable' ||
       audited.state === 'transactions-not-found'; // the stubbed 404 of the register
 
     await reachState(page, baseURL, audited);

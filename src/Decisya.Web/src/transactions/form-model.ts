@@ -24,8 +24,11 @@ import {
 export const PAYEE_MAX_CODE_POINTS = 80;
 export const NOTE_MAX_CODE_POINTS = 500;
 
-export type FieldName = 'date' | 'direction' | 'amount' | 'payee' | 'note';
-/** Field order, which is also the order focus goes to the first invalid field. */
+export type FieldName = 'date' | 'direction' | 'amount' | 'payee' | 'note' | 'category' | 'subcategory';
+/**
+ * Field order, which is also the order focus goes to the first invalid field. The two category
+ * controls are not in it: nothing is validated for them here, only the server refuses a choice.
+ */
 export const FIELD_ORDER: readonly FieldName[] = ['date', 'direction', 'amount', 'payee', 'note'];
 
 export interface TransactionValues {
@@ -35,7 +38,7 @@ export interface TransactionValues {
   readonly amount: string;
   readonly payee: string;
   readonly note: string;
-  /** The stored choice, carried through unchanged: no field shows or changes it yet (#461). */
+  /** The category choice, carried through as it is: the two controls set it (#461). */
   readonly categoryId: string | null;
   readonly subcategoryId: string | null;
 }

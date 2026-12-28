@@ -409,12 +409,21 @@ describe('R-W26: text stays text and nothing stays on the device', () => {
     }
   });
 
-  it('builds every option from an account name through isolatedText', () => {
-    const withOptions = components.filter((candidate) => /<option\b/.test(candidate.text) && /\.name\b/.test(candidate.text));
-    expect(withOptions.map((candidate) => candidate.name)).toEqual(['src/transactions/EditTransactionDialog.tsx']);
-    for (const candidate of withOptions) {
-      expect(candidate.text, candidate.name).toContain('isolatedText(');
-    }
+  it('builds every option from an account or category name through isolatedText', () => {
+    // #461: the category options take their labels from category-model.ts, which isolates each name.
+    const withOptions = components.filter(
+      (candidate) => /<option\b/.test(candidate.text) && /\.name\b|\bcategoryOptions\(/.test(candidate.text),
+    );
+    expect(withOptions.map((candidate) => candidate.name).sort()).toEqual([
+      'src/transactions/CategoryFields.tsx',
+      'src/transactions/EditTransactionDialog.tsx',
+    ]);
+    expect(source('src/transactions/EditTransactionDialog.tsx').text).toContain('isolatedText(');
+    const fields = source('src/transactions/CategoryFields.tsx').text;
+    expect(fields).toContain('subcategoryOptions(');
+    expect(fields).not.toMatch(/\.name\b/);
+    const model = source('src/transactions/category-model.ts').text;
+    expect(model.match(/label: isolatedText\([a-z]+\.name\)/g)).toHaveLength(2);
   });
 
   it('defines isolatedText once, in src/shared/isolated-text.ts', () => {
@@ -548,6 +557,81 @@ describe('R-W35 (#394): the kind decides, and the subject is text', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('R-W45 (#461): the category side of the screen', () => {
+  const categoryFiles = [
+    'src/transactions/CategoryFields.tsx',
+    'src/transactions/TransactionCategory.tsx',
+    'src/transactions/category-model.ts',
+  ];
+
+  it('renders the category of a line in TransactionCategory.tsx alone, as two elements in bdi', () => {
+    const callers = sources
+      .filter((candidate) => candidate.name !== 'src/transactions/category-model.ts')
+      .filter((candidate) => /\blineChoice\s*\(/.test(candidate.code))
+      .map((candidate) => candidate.name);
+    expect(callers).toEqual(['src/transactions/TransactionCategory.tsx']);
+    const line = source('src/transactions/TransactionCategory.tsx').text;
+    expect(line).toContain('<bdi>{choice.category}</bdi>');
+    expect(line).toContain('<bdi>{choice.subcategory}</bdi>');
+    expect(line.match(/\{choice\.category\}/g)).toHaveLength(1);
+    expect(line.match(/\{choice\.subcategory\}/g)).toHaveLength(1);
+    expect(line).toContain('className="category-name"');
+    expect(line).toContain('className="subcategory-name"');
+  });
+
+  it('renders the two controls for an ordinary transaction only', () => {
+    const holders = components
+      .filter((candidate) => candidate.text.includes('<CategoryFields'))
+      .map((candidate) => candidate.name);
+    expect(holders).toEqual(['src/transactions/TransactionFields.tsx']);
+    const fields = source('src/transactions/TransactionFields.tsx').text;
+    const ordinary = fields.indexOf("{kind === 'ordinary' ? (");
+    const end = fields.indexOf(') : null}', ordinary);
+    expect(ordinary).toBeGreaterThan(0);
+    expect(fields.indexOf('<CategoryFields')).toBeGreaterThan(ordinary);
+    expect(fields.indexOf('<CategoryFields')).toBeLessThan(end);
+  });
+
+  it('reads the list from the two pages only, and defines refreshCategories once (M461-03 a)', () => {
+    const callers = sources
+      .filter((candidate) => candidate.name !== 'src/api/ledger.ts')
+      .filter((candidate) => /\blistCategories\s*\(/.test(candidate.code))
+      .map((candidate) => candidate.name)
+      .sort();
+    expect(callers).toEqual(['src/categories/CategoriesPage.tsx', 'src/transactions/TransactionsPage.tsx']);
+    const definers = sources
+      .filter((candidate) => /\b(?:const|function)\s+refreshCategories\b\s*(?:=|\()/.test(candidate.code))
+      .map((candidate) => candidate.name);
+    expect(definers).toEqual(['src/transactions/TransactionsPage.tsx']);
+    const page = source('src/transactions/TransactionsPage.tsx').code;
+    expect(page.match(/\bconst refreshCategories\b/g)).toHaveLength(1);
+    // Never from an effect of its own: the load, "Show more" and the two forms are the callers.
+    expect(page.match(/\bvoid refreshCategories\(\)/g)).toHaveLength(2);
+  });
+
+  it('re-reads after "reload latest" only for a choice the held list does not hold (rule 5)', () => {
+    const dialog = source('src/transactions/EditTransactionDialog.tsx').code;
+    const reload = dialog.slice(dialog.indexOf('async function reloadLatest'), dialog.indexOf('async function submit'));
+    expect(reload.match(/\brefreshCategories\(\)/g)).toHaveLength(1);
+    expect(reload).toContain('hasMissing([result.transaction], held.list)');
+    expect(reload.indexOf('refreshCategories()')).toBeLessThan(reload.indexOf('inFlight.current = false'));
+    expect(reload.indexOf('refreshCategories()')).toBeLessThan(reload.indexOf('heldChoice('));
+  });
+
+  it.each(['useNavigate', '<Navigate', 'navigate(', 'state='])(
+    'has no %s in the category files (M461-01 b)',
+    (word) => {
+      expect(categoryFiles.filter((name) => source(name).text.includes(word))).toEqual([]);
+    },
+  );
+
+  it('puts no name in an attribute in the category files (M461-01 a)', () => {
+    for (const name of categoryFiles) {
+      expect(source(name).text, name).not.toMatch(/\b(?:title|aria-label|id|href)\s*=\s*\{[^}]*[nN]ame\b/);
+    }
   });
 });
 

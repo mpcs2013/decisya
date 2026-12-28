@@ -30,7 +30,7 @@ test('login, identity, navigation, denial and logout', async ({ page, baseURL, c
   const scenariosAllowed = live['forecasting.scenarios'] === true;
   const expectedNavigation = [
     'Home',
-    ...(transactionsAllowed ? ['Accounts', 'Transactions'] : []),
+    ...(transactionsAllowed ? ['Accounts', 'Transactions', 'Categories'] : []),
     ...(scenariosAllowed ? ['Scenarios'] : []),
   ];
   expect(await navigationNames(page)).toEqual(expectedNavigation);

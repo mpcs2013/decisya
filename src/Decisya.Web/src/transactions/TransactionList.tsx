@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactElement, type RefObject } from 'react';
 import { TRANSACTION_PAGE_SIZES, type TransactionLine, type TransactionPageSize } from '../api/ledger';
+import type { CategoryListState } from './category-model';
 import type { FocusRequest } from './focus-request';
 import {
   BALANCE_AFTER,
@@ -14,10 +15,13 @@ import {
   SHOW_MORE,
 } from './messages';
 import { amountText, directionLabel, isHistory, signedAmountText, type RegisterView } from './register-model';
+import { TransactionCategory } from './TransactionCategory';
 import { TransactionSubject } from './TransactionSubject';
 
 export interface TransactionListProps {
   readonly register: RegisterView;
+  /** The category list the page holds, for the category of each line. */
+  readonly categories: CategoryListState;
   /** The account's opening date: a line dated before it is history (Q3). */
   readonly openingDate: string | null;
   /** The "Transactions" h2: the page and this list both hand focus to it. */
@@ -37,7 +41,7 @@ export interface TransactionListProps {
 /** Date, payee, direction and amount, balance after, the History tag, the note, and the two controls. */
 export function TransactionList(props: TransactionListProps): ReactElement {
   const { register, openingDate, headingRef, pageSize, onPageSize, onShowMore, loadingMore } = props;
-  const { onEdit, onDelete, focusRequest, onFocused } = props;
+  const { onEdit, onDelete, focusRequest, onFocused, categories } = props;
   const sizeId = useId();
   const elements = useRef(new Map<string, HTMLElement>());
 
@@ -123,6 +127,7 @@ export function TransactionList(props: TransactionListProps): ReactElement {
                 <p className="transaction-payee">
                   <TransactionSubject subject={line} />
                 </p>
+                <TransactionCategory line={line} categories={categories} />
                 <p>
                   {directionLabel(line.direction)} {signed}
                 </p>

@@ -18,6 +18,7 @@ import {
   ACCOUNT_GONE,
   BALANCE_CHANGED,
   BALANCE_OUT_OF_RANGE,
+  CATEGORY_STALE,
   CHANGED,
   CURRENCY_MISMATCH,
   DELETE_CHANGED,
@@ -83,6 +84,8 @@ export function createFailureView(result: Exclude<CreateTransactionResult, { kin
       return view(CURRENCY_MISMATCH);
     case 'balance-out-of-range':
       return view(BALANCE_OUT_OF_RANGE);
+    case 'category-unavailable':
+      return view(CATEGORY_STALE);
     case 'not-found':
       return view(GONE);
     default:
@@ -105,6 +108,8 @@ export function editFailureView(result: Exclude<EditTransactionResult, { kind: '
       return view(UNCHANGED);
     case 'kind-mismatch':
       return view(KIND_CHANGED);
+    case 'category-unavailable':
+      return view(CATEGORY_STALE);
     case 'not-found':
       return view(GONE);
     default:
@@ -153,6 +158,9 @@ export function setBalanceFailureView(
       return at('date', openingDateTooFar(result.maxDaysAhead));
     case 'has-transactions':
       return at('dialog', OPENING_HAS_TRANSACTIONS_REFUSED);
+    case 'category-unavailable':
+      // A set-balance write sends no category, so only a faulty server can answer this.
+      return at('dialog', WRITE_FAILED);
     case 'not-found':
       return at('dialog', ACCOUNT_GONE);
     case 'forbidden':

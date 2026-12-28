@@ -103,6 +103,17 @@ export function decimalsText(code: string, places: number): string {
   return `${code} allows at most ${String(places)} decimal places.`;
 }
 
+// Categories (#461 G1). The category and sub-category names themselves are member text, not here.
+export const LABEL_CATEGORY = 'Category';
+export const LABEL_SUBCATEGORY = 'Sub-category';
+export const UNCATEGORISED = 'Uncategorised';
+export const NO_SUBCATEGORY = 'None';
+export const CATEGORY_NOT_AVAILABLE = 'Category not available';
+export const CATEGORIES_UNAVAILABLE = 'Categories could not be loaded.';
+export const CREATE_CATEGORY_LINK = 'Create a category on the Categories page';
+export const CATEGORY_STALE =
+  'That category or sub-category is no longer available, so nothing was saved. Check the category and save again.';
+
 // The page status region
 export const LIST_RELOADED = 'The list changed and was reloaded from the start.';
 export const MOVED_BEFORE = 'Moved to ';

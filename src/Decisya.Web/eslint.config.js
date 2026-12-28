@@ -87,6 +87,7 @@ export default tseslint.config(
       'src/money/**/*.ts',
       'src/api/ledger.ts',
       'src/accounts/**/*.{ts,tsx}',
+      'src/categories/**/*.{ts,tsx}',
       'src/transactions/**/*.{ts,tsx}',
       'src/shared/**/*.{ts,tsx}',
     ],

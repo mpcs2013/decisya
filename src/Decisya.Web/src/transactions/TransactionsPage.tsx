@@ -5,6 +5,7 @@ import {
   DEFAULT_TRANSACTION_PAGE_SIZE,
   extendTransactionUndo,
   listAccounts,
+  listCategories,
   listTransactions,
   undoTransactionDelete,
   type Account,
@@ -28,11 +29,13 @@ import {
   undoFailureView,
   type AlertView,
 } from './alert-view';
+import { hasMissing, type CategoryListState } from './category-model';
 import { DeleteTransactionDialog, type DeleteTarget } from './DeleteTransactionDialog';
 import { EditTransactionDialog } from './EditTransactionDialog';
 import type { FocusRequest, FocusTarget } from './focus-request';
 import {
   BACK_TO_ACCOUNTS,
+  CATEGORIES_UNAVAILABLE,
   END_OF_LIST,
   HEADING_ADD,
   HEADING_BALANCE,
@@ -120,6 +123,9 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
   const [loadingMore, setLoadingMore] = useState(false);
   const [entryAlerts, setEntryAlerts] = useState<Readonly<Record<string, AlertView>>>({});
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const [categories, setCategories] = useState<CategoryListState>({ kind: 'unavailable' });
+  const categoriesRef = useRef<CategoryListState>({ kind: 'unavailable' });
+  const categorySequence = useRef(0);
   const [undo, dispatchRaw] = useReducer(undoReducer, INITIAL_UNDO_STATE);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   const setBalanceRef = useRef<HTMLButtonElement>(null);
@@ -195,27 +201,64 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
   }, [undo.entries, requestFocus]);
 
   /**
-   * Two reads in parallel: the space's accounts (name, currency, opening date, the other accounts)
-   * and the register's first page. A late answer never overwrites a newer one.
+   * One read of the category list. `keep` holds the answer for the page unless a newer read was
+   * started since; a failed read makes the list unavailable and nothing retries it.
+   */
+  const readCategories = useCallback(async (): Promise<{ next: CategoryListState; keep: () => void }> => {
+    categorySequence.current += 1;
+    const sequence = categorySequence.current;
+    const result = await listCategories(deps);
+    const next: CategoryListState =
+      result.kind === 'ok' ? { kind: 'ready', list: result.list } : { kind: 'unavailable' };
+    const keep = (): void => {
+      if (alive.current && sequence === categorySequence.current) {
+        categoriesRef.current = next;
+        setCategories(next);
+      }
+    };
+    return { next, keep };
+  }, [deps]);
+
+  /** The page's one way to read the list again, for itself and for its two forms (#461 D2). */
+  const refreshCategories = useCallback(async (): Promise<CategoryListState> => {
+    const { next, keep } = await readCategories();
+    keep();
+    return next;
+  }, [readCategories]);
+
+  /**
+   * Three reads in parallel: the space's accounts (name, currency, opening date, the other
+   * accounts), the register's first page and the category list. A late answer never overwrites a
+   * newer one, and a failed category read never fails the page.
    */
   const load = useCallback(
     async (after: FocusTarget | null = null): Promise<void> => {
       loadSequence.current += 1;
       const sequence = loadSequence.current;
-      const [accounts, register] = await Promise.all([
+      const [accounts, register, read] = await Promise.all([
         listAccounts(deps),
         listTransactions(accountId, pageSizeRef.current, null, deps),
+        readCategories(),
       ]);
       if (!alive.current || sequence !== loadSequence.current) {
         return;
       }
       const outcome = combineLoad(accounts, register, accountId);
+      read.keep();
       setView(outcome);
       if (outcome.kind === 'ready' && after !== null) {
         requestFocus(after);
       }
+      // Once per register load: a line holds an id the list does not hold.
+      if (
+        outcome.kind === 'ready' &&
+        read.next.kind === 'ready' &&
+        hasMissing(outcome.register.items, read.next.list)
+      ) {
+        void refreshCategories();
+      }
     },
-    [accountId, deps, requestFocus],
+    [accountId, deps, readCategories, refreshCategories, requestFocus],
   );
 
   useEffect(() => {
@@ -494,6 +537,11 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
         }
         cursorRetried.current = false;
         setView((current) => (current.kind === 'ready' ? { ...current, register: joined.view } : current));
+        // Once per page added by "Show more", when it brings such a line.
+        const held = categoriesRef.current;
+        if (held.kind === 'ready' && hasMissing(joined.added, held.list)) {
+          void refreshCategories();
+        }
         const first = joined.added[0];
         const ending = joined.view.nextCursor === null ? ` ${END_OF_LIST}` : '';
         setStatus({ kind: 'message', message: [`${moreShown(joined.added.length)}${ending}`] });
@@ -596,7 +644,10 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
       {ready !== null ? (
         <>
           <h2>{HEADING_ADD}</h2>
+          {categories.kind === 'unavailable' ? <p>{CATEGORIES_UNAVAILABLE}</p> : null}
           <AddTransactionForm
+            categories={categories}
+            refreshCategories={refreshCategories}
             accountId={ready.account.id}
             currency={ready.account.currency}
             deps={deps}
@@ -608,6 +659,7 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
           />
           <TransactionList
             register={ready.register}
+            categories={categories}
             openingDate={ready.account.openingDate}
             headingRef={listHeadingRef}
             pageSize={pageSize}
@@ -644,6 +696,8 @@ export function TransactionsPage(props: TransactionsPageProps): ReactElement {
           accounts={ready.accounts}
           currentAccountId={ready.account.id}
           deps={deps}
+          categories={categories}
+          refreshCategories={refreshCategories}
           onSubmitStart={onSubmitStart}
           onCancel={() => {
             setEditing(null);

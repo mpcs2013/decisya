@@ -3,6 +3,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  CATEGORY_LEG_FACTS,
+  CATEGORY_LEG_SKIPPED_REASON,
+  CATEGORY_ROOM_REQUIRED_MESSAGE,
+  chooseCategoryLeg,
   chooseTransactionsPath,
   compareTransactionsFacts,
   expectedAccountCreates,
@@ -89,6 +93,12 @@ describe('the proof sets', () => {
     'storage-clean',
     'isolation',
     'writes-only-own',
+    // #461 (R-W47): the category leg, on both paths.
+    'category-created',
+    'subcategory-created',
+    'choice-assigned-listed',
+    'subcategory-deleted-keeps-category',
+    'category-deleted-uncategorised',
   ];
   // The facts only the own-accounts path proves: it creates, moves and sets a balance on accounts of its own.
   const ownOnly: TransactionsJourneyFact[] = [
@@ -180,6 +190,41 @@ describe('the proof sets', () => {
   });
 });
 
+describe('the category leg (#461, R-W47)', () => {
+  it.each<[number, number | null, boolean, boolean]>([
+    [0, 5, true, true],
+    [4, 5, false, true],
+    [9, null, true, true],
+    [5, 5, false, false],
+    [7, 5, false, false],
+  ])('%i used of %s, full path required %s: runs %s', (used, limit, requiresFull, run) => {
+    expect(chooseCategoryLeg(used, limit, requiresFull)).toEqual({ ok: true, run });
+  });
+
+  it('fails a required run with no free place', () => {
+    expect(chooseCategoryLeg(5, 5, true)).toEqual({ ok: false, message: CATEGORY_ROOM_REQUIRED_MESSAGE });
+    expect(CATEGORY_LEG_SKIPPED_REASON).toBe('skipped: the space has no free category place');
+  });
+
+  it('takes the five facts out of the set only when the leg is skipped', () => {
+    const rest = REQUIRED_TRANSACTIONS_FACTS['own-accounts'].filter((fact) => !CATEGORY_LEG_FACTS.includes(fact));
+    expect(CATEGORY_LEG_FACTS).toHaveLength(5);
+    expect(compareTransactionsFacts('own-accounts', new Set(rest), false)).toEqual({ missing: [], extra: [] });
+    expect(compareTransactionsFacts('own-accounts', new Set(rest)).missing).toEqual([...CATEGORY_LEG_FACTS]);
+    expect(
+      compareTransactionsFacts('own-accounts', new Set([...rest, 'category-created']), false).extra,
+    ).toEqual(['category-created']);
+  });
+
+  it('adds each fact of the leg in the spec right after an assertion', () => {
+    const spec = readFileSync(join(webRoot, 'e2e/transactions-journey.spec.ts'), 'utf8');
+    expect(spec).toContain('chooseCategoryLeg(');
+    for (const fact of CATEGORY_LEG_FACTS) {
+      expect(spec, fact).toMatch(new RegExp(`(?:expect[^\\n]*|\\);)\\n\\s*prove\\('${fact}'\\);`));
+    }
+  });
+});
+
 describe('every write addresses a transaction of this run (M417-05)', () => {
   const own = ['7d1e2f30-4a51-4b62-8c73-9d84ea95fb06', '8e2f3041-5b62-4c73-9d84-ea95fb06ac17'];
   const foreign = '00000000-0000-4000-8000-000000000001';
@@ -231,7 +276,7 @@ describe('the spec of the journey observes and never fulfils (M417-05)', () => {
   });
 
   it('proves a fact only through prove(), and checks the set at the end', () => {
-    expect(spec).toContain('compareTransactionsFacts(path, proved)');
+    expect(spec).toContain('compareTransactionsFacts(path, proved, categoryLeg)');
     expect(spec).toContain('transactions-journey-path');
     expect(spec).toContain('writesOutsideRun(everCreatedIds, observedWrites)');
     expect(spec).toContain('chooseTransactionsPath(');

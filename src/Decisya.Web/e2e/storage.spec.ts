@@ -1,5 +1,34 @@
 import type { BrowserContext, Page } from '@playwright/test';
+import {
+  CONFIRM_DELETE,
+  DELETE_ACTION,
+  MOVE_ACTION,
+  RENAME_ACTION,
+  SUBMIT_CREATE_CATEGORY,
+  SUBMIT_MOVE,
+  SUBMIT_RENAME,
+} from '../src/categories/messages';
+import {
+  ID_BILLS,
+  ID_GAS,
+  ID_TRAVEL_CATEGORY,
+  ID_WATER,
+  categoryHeading,
+  categoryStatus,
+  control,
+  openCategories,
+  seed,
+  sub,
+} from './category-stubs';
 import { expect, test } from './fixtures';
+import {
+  LABEL_COFFEE,
+  coffeeInBills,
+  editButton,
+  editDialog,
+  openTransactions,
+  stubTransactionsPage,
+} from './transaction-stubs';
 import {
   isAllowed,
   LEGAL_LANGUAGES,
@@ -74,6 +103,99 @@ async function expectCookies(context: BrowserContext, names: readonly string[]):
     })
     .toEqual(expect.arrayContaining([...names]));
 }
+
+// #461 M461-01 c: category and sub-category names stay text, on the screen, and nowhere else.
+const MARKUP_NAME = '<img src=x onerror=alert(1)>';
+const RTL_NAME = 'שלום עולם';
+
+/** Every place a name must never reach, read as one text. */
+async function addressAndDevice(page: Page): Promise<string> {
+  return page.evaluate(() =>
+    JSON.stringify([
+      document.title,
+      window.location.href,
+      decodeURIComponent(window.location.href),
+      window.history.state,
+      Object.entries(window.localStorage),
+      Object.entries(window.sessionStorage),
+    ]),
+  );
+}
+
+async function expectNoName(page: Page, after: string): Promise<void> {
+  const state = await addressAndDevice(page);
+  for (const name of [MARKUP_NAME, RTL_NAME, 'onerror']) {
+    expect(state, after).not.toContain(name);
+  }
+}
+
+test('category names are text, and reach no title, address, history state or web storage', async ({ page, baseURL }) => {
+  if (baseURL === undefined) {
+    throw new Error('The Playwright config must set baseURL.');
+  }
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await openCategories(page, baseURL, {
+    categories: [
+      seed(ID_BILLS, MARKUP_NAME, [sub(ID_WATER, RTL_NAME)]),
+      seed(ID_TRAVEL_CATEGORY, RTL_NAME, [sub(ID_GAS, MARKUP_NAME)]),
+    ],
+  });
+  const noImage = async (): Promise<void> => {
+    await expect(page.locator('main img, main [onerror]')).toHaveCount(0);
+  };
+  await noImage();
+  await expectNoName(page, 'list');
+
+  await page.getByLabel('Category name', { exact: true }).fill(`${MARKUP_NAME} 2`);
+  await control(page, SUBMIT_CREATE_CATEGORY).click();
+  await expect(categoryHeading(page, `${MARKUP_NAME} 2`)).toBeFocused();
+  await expectNoName(page, 'create');
+
+  await control(page, `${RENAME_ACTION} ${RTL_NAME}`).click();
+  await page.getByLabel(`New name for ${RTL_NAME}`, { exact: true }).fill(`${RTL_NAME} 2`);
+  await control(page, SUBMIT_RENAME).click();
+  await expect(categoryHeading(page, `${RTL_NAME} 2`)).toBeFocused();
+  await expectNoName(page, 'rename');
+
+  await control(page, `${MOVE_ACTION} ${RTL_NAME}, in ${MARKUP_NAME}`).click();
+  await control(page, SUBMIT_MOVE).click();
+  await expect(categoryStatus(page)).toContainText('Sub-category moved');
+  await noImage();
+  await expectNoName(page, 'move');
+
+  await control(page, `${DELETE_ACTION} ${MARKUP_NAME}`).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await noImage();
+  await expectNoName(page, 'delete dialog');
+  await control(page, CONFIRM_DELETE).click();
+  await expect(categoryStatus(page)).toContainText('Deleted');
+  await noImage();
+  await expectNoName(page, 'delete');
+  expect(dialogs).toEqual([]);
+});
+
+test('category names on a line and in the controls are text and stay out of the address and storage', async ({
+  page,
+  baseURL,
+}) => {
+  if (baseURL === undefined) {
+    throw new Error('The Playwright config must set baseURL.');
+  }
+  await stubTransactionsPage(page, [coffeeInBills({ subcategoryId: ID_WATER })], {
+    categories: [seed(ID_BILLS, MARKUP_NAME, [sub(ID_WATER, RTL_NAME)])],
+  });
+  await openTransactions(page, baseURL);
+  await expect(page.locator('.category-name bdi')).toHaveText(MARKUP_NAME);
+  await expect(page.locator('.subcategory-name bdi')).toHaveText(RTL_NAME);
+  await editButton(page, LABEL_COFFEE).click();
+  await expect(editDialog(page)).toBeVisible();
+  await expect(page.locator('main img')).toHaveCount(0);
+  await expectNoName(page, 'transactions page and edit dialog');
+});
 
 test('the allowlist file is read and holds entries', () => {
   expect(allowlist.length).toBeGreaterThanOrEqual(10);

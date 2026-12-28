@@ -2,6 +2,15 @@ import { randomBytes } from 'node:crypto';
 import type { BrowserContext, Page, Request as PwRequest } from '@playwright/test';
 import { SUBMIT_CREATE } from '../src/accounts/messages';
 import {
+  ADD_SUBCATEGORY_ACTION,
+  CONFIRM_DELETE as CONFIRM_CATEGORY_DELETE,
+  DELETE_ACTION as DELETE_ENTRY_ACTION,
+  HIDDEN_IN,
+  HIDDEN_TO,
+  SUBMIT_ADD_SUBCATEGORY,
+  SUBMIT_CREATE_CATEGORY,
+} from '../src/categories/messages';
+import {
   BALANCE_ADJUSTMENT_LABEL,
   DELETE_ACTION,
   EDIT_ACTION,
@@ -16,6 +25,7 @@ import {
   SUBMIT_ADD,
   SUBMIT_SAVE,
   SUBMIT_SET_BALANCE,
+  UNCATEGORISED,
   extensionsLeftText,
   moveSentence,
 } from '../src/transactions/messages';
@@ -23,6 +33,8 @@ import { expect, test } from './fixtures';
 import { isAllowed, readAllowlist } from './legal-data';
 import { accountsJourneyRequiresFullPath, accountsOwnerFor, otherAccountsOwnerFor, signIn } from './support';
 import {
+  CATEGORY_LEG_SKIPPED_REASON,
+  chooseCategoryLeg,
   chooseTransactionsPath,
   compareTransactionsFacts,
   expectedAccountCreates,
@@ -103,6 +115,38 @@ function isAdjust(request: PwRequest): boolean {
 async function hasXsrfHeader(request: PwRequest): Promise<boolean> {
   const value = (await request.allHeaders())['x-xsrf-token'];
   return value !== undefined && value !== '';
+}
+
+async function readCategoryUsage(page: Page): Promise<{ used: number; limit: number | null }> {
+  const answer = await page.evaluate(async () => {
+    const response = await fetch('/api/ledger/categories', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    const body = response.status === 200 ? ((await response.json()) as { usage: { used: number; limit: number | null } }) : null;
+    return { status: response.status, usage: body?.usage ?? null };
+  });
+  expect(answer.status, 'the category list answers 200').toBe(200);
+  if (answer.usage === null) {
+    throw new Error('The transactions journey needs a readable category list.');
+  }
+  return answer.usage;
+}
+
+/** The click's own write: its request and its answer. */
+async function writeBy(
+  page: Page,
+  method: string,
+  path: RegExp,
+  act: () => Promise<void>,
+): Promise<{ request: PwRequest; status: number; body: unknown }> {
+  const responded = page.waitForResponse(
+    (response) => path.test(new URL(response.url()).pathname) && response.request().method() === method,
+  );
+  await act();
+  const response = await responded;
+  const status = response.status();
+  return { request: response.request(), status, body: status === 204 ? null : ((await response.json()) as unknown) };
 }
 
 async function readUsage(page: Page): Promise<{ status: number; used: number | null; limit: number | null }> {
@@ -189,6 +233,10 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
   const noteText = noteCanary(token);
   const eurName = `Ledger EUR ${token}`;
   const jpyName = `Ledger JPY ${token}`;
+  // Unique per run, so local leftovers cannot make a name "already used".
+  const categoryName = `Cat-${token}`;
+  const subcategoryName = `Sub-${token}`;
+  let categoryLeg = true;
   const everCreatedIds: string[] = [];
   const observedWrites: string[] = [];
   const createdAccountNames: string[] = [];
@@ -347,6 +395,93 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
     await expect(page.locator('.status-message').filter({ hasText: `Transaction added: ${payeeText}` })).toBeVisible();
     await expect(page.getByLabel('Date', { exact: true })).toBeFocused();
     prove('add-listed');
+  });
+
+  // #461: the real serializer against the client's parsers, and the confirm header through the BFF
+  // on the new routes. The leg deletes what it creates.
+  await test.step('categories: create both levels, assign, then delete each', async () => {
+    const holderPath = `/accounts/${holderId}/transactions`;
+    async function openCategoriesPage(): Promise<void> {
+      await page.goto('/categories');
+      await expect(page.getByRole('heading', { level: 1, name: 'Categories', exact: true })).toBeVisible();
+      await expect(page.locator('.limit-use')).toBeVisible();
+    }
+    async function openHolder(): Promise<void> {
+      await page.goto(holderPath);
+      await expect(lineOf(page, payeeText)).toBeVisible();
+    }
+    async function deleteEntry(accessibleName: string, path: RegExp): Promise<void> {
+      await openCategoriesPage();
+      await page.getByRole('button', { name: accessibleName, exact: true }).click();
+      const written = await writeBy(page, 'DELETE', path, async () => {
+        await page.getByRole('button', { name: CONFIRM_CATEGORY_DELETE, exact: true }).click();
+      });
+      expect(written.status).toBe(204);
+      expect(await hasXsrfHeader(written.request), 'the delete carries X-XSRF-TOKEN').toBe(true);
+      expect((await written.request.allHeaders())['decisya-confirm'], 'the delete carries the confirm header').toBe('delete');
+      await openHolder();
+    }
+
+    await openCategoriesPage();
+    const usage = await readCategoryUsage(page);
+    const leg = chooseCategoryLeg(usage.used, usage.limit, requiresFull);
+    if (!leg.ok) {
+      throw new Error(leg.message); // before the leg writes anything
+    }
+    categoryLeg = leg.run;
+    if (!leg.run) {
+      testInfo.annotations.push({ type: 'transactions-journey-categories', description: CATEGORY_LEG_SKIPPED_REASON });
+      console.log(`transactions-journey-categories: ${CATEGORY_LEG_SKIPPED_REASON}`);
+      await openHolder();
+      return;
+    }
+
+    await page.getByLabel('Category name', { exact: true }).fill(categoryName);
+    const category = await writeBy(page, 'POST', /^\/api\/ledger\/categories$/, async () => {
+      await page.getByRole('button', { name: SUBMIT_CREATE_CATEGORY, exact: true }).click();
+    });
+    expect(category.status).toBe(201);
+    expect(await hasXsrfHeader(category.request), 'the create carries X-XSRF-TOKEN').toBe(true);
+    const categoryId = (category.body as { id: string }).id;
+    await expect(page.getByRole('heading', { level: 3, name: categoryName, exact: true })).toBeFocused();
+    prove('category-created');
+
+    await page
+      .getByRole('button', { name: `${ADD_SUBCATEGORY_ACTION}${HIDDEN_TO}${categoryName}`, exact: true })
+      .click();
+    await page.getByLabel('Sub-category name', { exact: true }).fill(subcategoryName);
+    const subcategory = await writeBy(page, 'POST', /^\/api\/ledger\/categories\/[0-9a-f-]{36}\/subcategories$/, async () => {
+      await page.getByRole('button', { name: SUBMIT_ADD_SUBCATEGORY, exact: true }).click();
+    });
+    expect(subcategory.status).toBe(201);
+    const subcategoryId = (subcategory.body as { id: string }).id;
+    await expect(page.locator('.entry-name').filter({ hasText: subcategoryName })).toBeFocused();
+    prove('subcategory-created');
+
+    await openHolder();
+    await lineButton(page, EDIT_ACTION, payeeText).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction', exact: true });
+    await dialog.getByLabel('Category', { exact: true }).selectOption(categoryId);
+    await dialog.getByLabel('Sub-category', { exact: true }).selectOption(subcategoryId);
+    const assigned = await writeBy(page, 'PUT', ITEM_PATH, async () => {
+      await dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true }).click();
+    });
+    expect(assigned.status).toBe(200);
+    expect(assigned.request.postDataJSON() as unknown).toMatchObject({ categoryId, subcategoryId });
+    const chosen = lineOf(page, payeeText).locator('.transaction-category span');
+    await expect(chosen).toHaveText([categoryName, subcategoryName]);
+    prove('choice-assigned-listed');
+
+    await deleteEntry(
+      `${DELETE_ENTRY_ACTION} ${subcategoryName}${HIDDEN_IN}${categoryName}`,
+      /^\/api\/ledger\/subcategories\/[0-9a-f-]{36}$/,
+    );
+    await expect(chosen).toHaveText([categoryName]);
+    prove('subcategory-deleted-keeps-category');
+
+    await deleteEntry(`${DELETE_ENTRY_ACTION} ${categoryName}`, /^\/api\/ledger\/categories\/[0-9a-f-]{36}$/);
+    await expect(lineOf(page, payeeText).locator('.transaction-category')).toHaveText(UNCATEGORISED);
+    prove('category-deleted-uncategorised');
   });
 
   await test.step('edit the payee with the version the server gave', async () => {
@@ -576,7 +711,7 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
       ...state.sessionEntries,
       ...state.databases,
     ].join('\n');
-    for (const secret of [payeeText, editedPayee, noteText, ...createdAccountNames, holderName]) {
+    for (const secret of [payeeText, editedPayee, noteText, categoryName, subcategoryName, ...createdAccountNames, holderName]) {
       expect(haystack, 'device state holds a canary text').not.toContain(secret);
     }
     expect(state.title).toBe(TRANSACTIONS_TITLE);
@@ -614,6 +749,6 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
   prove('writes-only-own');
   expect(observedWrites.length, 'the journey observed its own writes').toBeGreaterThan(0);
 
-  const { missing, extra } = compareTransactionsFacts(path, proved);
+  const { missing, extra } = compareTransactionsFacts(path, proved, categoryLeg);
   expect({ missing, extra }, `facts proved on the ${path} path`).toEqual({ missing: [], extra: [] });
 });

@@ -1257,7 +1257,7 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
     await expect(page.getByRole('button', { name: 'Rename Everyday', exact: true })).toBeVisible();
     await expect(submitButton(page)).toBeVisible();
     const stops: { label: string; outlined: boolean }[] = [];
-    for (let index = 0; index < 18; index += 1) {
+    for (let index = 0; index < 19; index += 1) {
       await page.keyboard.press('Tab');
       stops.push(await activeStop(page));
     }
@@ -1267,6 +1267,7 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
       'Home',
       'Accounts',
       'Transactions',
+      'Categories',
       'Transactions of Everyday',
       'Rename Everyday',
       'Correct opening balance of Everyday',

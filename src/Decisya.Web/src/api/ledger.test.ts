@@ -1,18 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFetchLike } from './bff';
 import {
+  CONFIRM_HEADER,
   correctOpeningBalance,
   createAccount,
+  createCategory,
+  createSubcategory,
+  createTransaction,
   deleteAccount,
+  deleteCategory,
+  deleteSubcategory,
+  editTransaction,
   listAccounts,
+  listCategories,
+  moveSubcategory,
   parseAccount,
   parseAccountList,
+  parseCategory,
+  parseCategoryList,
   parseLimitRefusal,
   parseOpeningDateRefusal,
+  parseSubcategory,
   renameAccount,
+  renameCategory,
+  renameSubcategory,
   type LedgerDeps,
   type WireAccount,
   type WireAccountList,
+  type WireCategory,
+  type WireSubcategory,
 } from './ledger';
 
 // R-W9 (ledger) and M342-02: what crosses the wire is fixed in both directions.
@@ -576,5 +592,283 @@ describe('deleteAccount (R-W19)', () => {
 
   it('maps a thrown fetch to a failure', async () => {
     expect(await deleteAccount(ID_A, { fetch: () => Promise.reject(new TypeError('network')) })).toEqual({ kind: 'failed' });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The categories client (#461, R-W46; G3 M461-05)
+// ---------------------------------------------------------------------------------------------
+
+const CAT = 'b1000000-0000-4000-8000-000000000001';
+const CAT_B = 'b1000000-0000-4000-8000-000000000002';
+const SUB = 'b2000000-0000-4000-8000-000000000001';
+const SUB_B = 'b2000000-0000-4000-8000-000000000002';
+
+function wireSub(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const base: WireSubcategory = { id: SUB, categoryId: CAT, name: 'Water', transactionCount: 1 };
+  return { ...base, ...overrides };
+}
+
+function wireCategory(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const base: WireCategory = {
+    id: CAT,
+    name: 'Bills',
+    transactionCount: 3,
+    subcategories: [wireSub() as unknown as WireSubcategory],
+    subcategoryUsage: { used: 1, limit: 5 },
+  };
+  return { ...base, ...overrides };
+}
+
+function wireCategories(categories: unknown[], usage: unknown = { used: 1, limit: 5 }): unknown {
+  return { categories, usage };
+}
+
+function without(body: Record<string, unknown>, key: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(body).filter(([name]) => name !== key));
+}
+
+describe('the category parsers fail closed (M461-05 b)', () => {
+  it('reads a list in the order received, member by member', () => {
+    const second = wireCategory({ id: CAT_B, name: 'Alpha', subcategories: [] });
+    const parsed = parseCategoryList(wireCategories([wireCategory({ extra: 1 }), second], { used: 2, limit: null }));
+    expect(parsed?.categories.map((category) => category.name)).toEqual(['Bills', 'Alpha']);
+    expect(parsed?.usage).toEqual({ used: 2, limit: null });
+    expect(parsed?.categories[0]).not.toHaveProperty('extra');
+    expect(parseSubcategory(wireSub())).toEqual(wireSub());
+  });
+
+  it.each(['id', 'categoryId', 'name', 'transactionCount'])('a sub-category without %s', (key) => {
+    expect(parseSubcategory(without(wireSub(), key))).toBeNull();
+    expect(parseCategory(wireCategory({ subcategories: [without(wireSub(), key)] }))).toBeNull();
+  });
+
+  it.each(['id', 'name', 'transactionCount', 'subcategories', 'subcategoryUsage'])('a category without %s', (key) => {
+    expect(parseCategory(without(wireCategory(), key))).toBeNull();
+    expect(parseCategoryList(wireCategories([without(wireCategory(), key)]))).toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ['a list without usage', { categories: [] }],
+    ['a list without categories', { usage: { used: 0, limit: 5 } }],
+    ['a bad category id', wireCategories([wireCategory({ id: '../x', subcategories: [] })])],
+    ['a bad sub-category id', wireCategories([wireCategory({ subcategories: [wireSub({ id: CAT.toUpperCase() })] })])],
+    ['a name that is not a string', wireCategories([wireCategory({ name: 7 })])],
+    ['a negative count', wireCategories([wireCategory({ transactionCount: -1 })])],
+    ['a fractional count', wireCategories([wireCategory({ subcategories: [wireSub({ transactionCount: 1.5 })] })])],
+    ['a used count that is a string', wireCategories([], { used: '1', limit: 5 })],
+    ['a negative cap', wireCategories([], { used: 0, limit: -1 })],
+    ['a bad usage of a category', wireCategories([wireCategory({ subcategoryUsage: { used: 1 } })])],
+    ['a sub-category of another parent', wireCategories([wireCategory({ subcategories: [wireSub({ categoryId: CAT_B })] })])],
+    ['two categories with one id', wireCategories([wireCategory(), wireCategory({ subcategories: [] })])],
+    ['two sub-categories with one id in one category', wireCategories([wireCategory({ subcategories: [wireSub(), wireSub()] })])],
+    [
+      'one sub-category id under two categories',
+      wireCategories([wireCategory(), wireCategory({ id: CAT_B, subcategories: [wireSub({ categoryId: CAT_B })] })]),
+    ],
+  ])('refuses %s as a whole', (_name, body) => {
+    expect(parseCategoryList(body)).toBeNull();
+  });
+});
+
+describe('the category writes and the read (R-W46, M461-05)', () => {
+  it('reads the list with a GET of the fixed path', async () => {
+    const { deps, calls } = fakeDeps(() => json(200, wireCategories([wireCategory()])));
+    expect((await listCategories(deps)).kind).toBe('ok');
+    expect(calls[0]?.path).toBe('/api/ledger/categories');
+    expect(calls[0]?.init.method).toBe('GET');
+    expect(calls[0]?.init.body).toBeUndefined();
+  });
+
+  it.each([
+    [401, 'session-ended'],
+    [403, 'forbidden'],
+    [429, 'rate-limited'],
+    [500, 'failed'],
+    [200, 'failed'],
+  ])('maps a list answer %i to %s', async (status, kind) => {
+    const { deps } = fakeDeps(() => json(status, {}));
+    expect(await listCategories(deps)).toEqual({ kind });
+  });
+
+  type Write = (deps: LedgerDeps) => Promise<{ readonly kind: string }>;
+  const NAME = '  <b>Food</b> ';
+  const writes: readonly [string, Write, string, string, unknown, number, () => unknown, string][] = [
+    ['createCategory', (deps) => createCategory(NAME, deps), 'POST', '/api/ledger/categories', { name: NAME }, 201, () => wireCategory(), 'created'],
+    [
+      'renameCategory',
+      (deps) => renameCategory(CAT, NAME, deps),
+      'PUT',
+      `/api/ledger/categories/${CAT}/name`,
+      { name: NAME },
+      200,
+      () => wireCategory(),
+      'renamed',
+    ],
+    [
+      'createSubcategory',
+      (deps) => createSubcategory(CAT, NAME, deps),
+      'POST',
+      `/api/ledger/categories/${CAT}/subcategories`,
+      { name: NAME },
+      201,
+      () => wireSub(),
+      'created',
+    ],
+    [
+      'renameSubcategory',
+      (deps) => renameSubcategory(SUB, NAME, deps),
+      'PUT',
+      `/api/ledger/subcategories/${SUB}/name`,
+      { name: NAME },
+      200,
+      () => wireSub(),
+      'renamed',
+    ],
+    [
+      'moveSubcategory',
+      (deps) => moveSubcategory(SUB, CAT_B, deps),
+      'PUT',
+      `/api/ledger/subcategories/${SUB}/category`,
+      { categoryId: CAT_B },
+      200,
+      () => wireSub({ categoryId: CAT_B }),
+      'moved',
+    ],
+  ];
+
+  it.each(writes)(
+    '%s sends the fixed method and path, the name only in the body, and no confirm header',
+    async (_name, send, method, path, body, status, answer, kind) => {
+      const { deps, calls } = fakeDeps(() => json(status, answer()));
+      expect((await send(deps)).kind).toBe(kind);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.path).toBe(path);
+      expect(calls[0]?.init.method).toBe(method);
+      expect(JSON.parse(calls[0]?.init.body as string)).toEqual(body);
+      expect(new Headers(calls[0]?.init.headers).has(CONFIRM_HEADER)).toBe(false);
+    },
+  );
+
+  it.each(writes)('%s maps the other statuses and an unusable success', async (_name, send, _m, _p, _b, status) => {
+    for (const [answered, kind] of [
+      [401, 'session-ended'],
+      [403, 'forbidden'],
+      [429, 'rate-limited'],
+      [500, 'failed'],
+      [status, 'failed'],
+    ] as const) {
+      const { deps } = fakeDeps(() => json(answered, {}));
+      expect(await send(deps), String(answered)).toEqual({ kind });
+    }
+  });
+
+  it.each<[string, Write, number, unknown]>([
+    ['a rename of another category', (deps) => renameCategory(CAT_B, 'x', deps), 200, wireCategory()],
+    ['a new sub-category of another category', (deps) => createSubcategory(CAT_B, 'x', deps), 201, wireSub()],
+    ['a rename of another sub-category', (deps) => renameSubcategory(SUB_B, 'x', deps), 200, wireSub()],
+    ['a move of another sub-category', (deps) => moveSubcategory(SUB_B, CAT_B, deps), 200, wireSub({ categoryId: CAT_B })],
+    ['a move to another category', (deps) => moveSubcategory(SUB, CAT_B, deps), 200, wireSub()],
+  ])('refuses %s as the answer (M461-05 c)', async (_name, send, status, body) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await send(deps)).toEqual({ kind: 'failed' });
+  });
+
+  const nameCode = { code: 'ledger.category_name_invalid' };
+  const inUse = { code: 'ledger.category_name_in_use' };
+  const unchanged = { code: 'ledger.category_unchanged' };
+  const categoriesFull = { code: 'ledger.category_limit_reached', limit: 5 };
+  const subcategoriesFull = { code: 'ledger.subcategory_limit_reached', limit: 5 };
+
+  it.each<[string, Write, number, unknown, unknown]>([
+    ['create, name', (deps) => createCategory('x', deps), 400, nameCode, { kind: 'name-invalid' }],
+    ['create, other 400', (deps) => createCategory('x', deps), 400, { code: 'ledger.body_invalid' }, { kind: 'failed' }],
+    ['create, in use', (deps) => createCategory('x', deps), 409, inUse, { kind: 'name-in-use' }],
+    ['create, full', (deps) => createCategory('x', deps), 409, categoriesFull, { kind: 'limit-reached', level: 'category', limit: 5 }],
+    [
+      'create, full with no number',
+      (deps) => createCategory('x', deps),
+      409,
+      { code: 'ledger.category_limit_reached', limit: '5' },
+      { kind: 'limit-reached', level: 'category', limit: null },
+    ],
+    ['create, 404', (deps) => createCategory('x', deps), 404, {}, { kind: 'failed' }],
+    ['rename, name', (deps) => renameCategory(CAT, 'x', deps), 400, nameCode, { kind: 'name-invalid' }],
+    ['rename, gone', (deps) => renameCategory(CAT, 'x', deps), 404, {}, { kind: 'not-found' }],
+    ['rename, in use', (deps) => renameCategory(CAT, 'x', deps), 409, inUse, { kind: 'name-in-use' }],
+    ['rename, unchanged', (deps) => renameCategory(CAT, 'x', deps), 409, unchanged, { kind: 'unchanged' }],
+    ['add, gone', (deps) => createSubcategory(CAT, 'x', deps), 404, {}, { kind: 'not-found' }],
+    ['add, full', (deps) => createSubcategory(CAT, 'x', deps), 409, subcategoriesFull, { kind: 'limit-reached', level: 'subcategory', limit: 5 }],
+    ['sub rename, unchanged', (deps) => renameSubcategory(SUB, 'x', deps), 409, unchanged, { kind: 'unchanged' }],
+    ['move, 400', (deps) => moveSubcategory(SUB, CAT_B, deps), 400, nameCode, { kind: 'failed' }],
+    ['move, gone', (deps) => moveSubcategory(SUB, CAT_B, deps), 404, {}, { kind: 'not-found' }],
+    ['move, unchanged', (deps) => moveSubcategory(SUB, CAT_B, deps), 409, unchanged, { kind: 'unchanged' }],
+    ['move, in use', (deps) => moveSubcategory(SUB, CAT_B, deps), 409, inUse, { kind: 'name-in-use' }],
+    ['move, full', (deps) => moveSubcategory(SUB, CAT_B, deps), 409, subcategoriesFull, { kind: 'limit-reached', level: 'subcategory', limit: 5 }],
+  ])('maps the refusal: %s', async (_name, send, status, body, expected) => {
+    const { deps } = fakeDeps(() => json(status, body));
+    expect(await send(deps)).toEqual(expected);
+  });
+
+  const badIds = ['..', '%2e%2e', 'a/b', CAT.toUpperCase(), '', ' ', `${CAT}/../x`, `${CAT}?x=1`];
+
+  it.each(badIds)('makes no request at all for the id "%s" (M461-05 a)', async (id) => {
+    const { deps, calls } = fakeDeps(() => new Response(null, { status: 204 }));
+    for (const send of [
+      () => renameCategory(id, 'x', deps),
+      () => deleteCategory(id, deps),
+      () => createSubcategory(id, 'x', deps),
+      () => renameSubcategory(id, 'x', deps),
+      () => moveSubcategory(id, CAT, deps),
+      () => moveSubcategory(SUB, id, deps),
+      () => deleteSubcategory(id, deps),
+    ]) {
+      expect(await send()).toEqual({ kind: 'failed' });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each<[string, (deps: LedgerDeps) => Promise<unknown>, string]>([
+    ['deleteCategory', (deps) => deleteCategory(CAT, deps), `/api/ledger/categories/${CAT}`],
+    ['deleteSubcategory', (deps) => deleteSubcategory(SUB, deps), `/api/ledger/subcategories/${SUB}`],
+  ])('%s sends the confirm header and no body, and maps its answers', async (_name, send, path) => {
+    const { deps, calls } = fakeDeps(() => new Response(null, { status: 204 }));
+    expect(await send(deps)).toEqual({ kind: 'deleted' });
+    expect(calls[0]?.path).toBe(path);
+    expect(calls[0]?.init.method).toBe('DELETE');
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(new Headers(calls[0]?.init.headers).get(CONFIRM_HEADER)).toBe('delete');
+    for (const [status, kind] of [
+      [404, 'not-found'],
+      [400, 'failed'],
+      [403, 'forbidden'],
+      [429, 'rate-limited'],
+      [200, 'failed'],
+    ] as const) {
+      expect(await send(fakeDeps(() => json(status, {})).deps), String(status)).toEqual({ kind });
+    }
+  });
+});
+
+describe('a transaction write refused for its category (#461)', () => {
+  const input = {
+    accountId: ID_A,
+    date: '2026-12-10',
+    direction: 'spending',
+    amount: { minor: 450n, currency: 'EUR' },
+    payee: 'Shop',
+    note: null,
+    categoryId: CAT,
+    subcategoryId: null,
+  } as const;
+
+  it('maps 409 ledger.category_unavailable on a create and on an edit, and on no other status', async () => {
+    const refused = { code: 'ledger.category_unavailable' };
+    const conflict = fakeDeps(() => json(409, refused)).deps;
+    expect(await createTransaction(input, conflict)).toEqual({ kind: 'category-unavailable' });
+    expect(await editTransaction(ID_B, '1', input, fakeDeps(() => json(409, refused)).deps)).toEqual({
+      kind: 'category-unavailable',
+    });
+    expect(await createTransaction(input, fakeDeps(() => json(500, refused)).deps)).toEqual({ kind: 'failed' });
   });
 });

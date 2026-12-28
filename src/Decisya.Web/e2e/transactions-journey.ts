@@ -27,7 +27,41 @@ export type TransactionsJourneyFact =
   | 'final-delete-pending'
   | 'storage-clean'
   | 'isolation'
-  | 'writes-only-own';
+  | 'writes-only-own'
+  /** #461: the category leg, on both paths; skipped only when the space has no free category place. */
+  | 'category-created'
+  | 'subcategory-created'
+  | 'choice-assigned-listed'
+  | 'subcategory-deleted-keeps-category'
+  | 'category-deleted-uncategorised';
+
+export const CATEGORY_LEG_FACTS: readonly TransactionsJourneyFact[] = [
+  'category-created',
+  'subcategory-created',
+  'choice-assigned-listed',
+  'subcategory-deleted-keeps-category',
+  'category-deleted-uncategorised',
+];
+
+export const CATEGORY_ROOM_REQUIRED_MESSAGE =
+  'The category leg of the transactions journey needs a free category place here: this user’s space has none.';
+export const CATEGORY_LEG_SKIPPED_REASON = 'skipped: the space has no free category place';
+
+export type CategoryLegChoice =
+  | { readonly ok: true; readonly run: boolean }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * Whether the category leg runs, from the list's usage (`limit` null = none). With a free place it
+ * runs. Without one, a run that requires the full path (CI) fails before the leg writes, and a
+ * persistent local stack skips it with a named reason.
+ */
+export function chooseCategoryLeg(used: number, limit: number | null, requiresFull: boolean): CategoryLegChoice {
+  if (limit === null || used < limit) {
+    return { ok: true, run: true };
+  }
+  return requiresFull ? { ok: false, message: CATEGORY_ROOM_REQUIRED_MESSAGE } : { ok: true, run: false };
+}
 
 export const OWN_ACCOUNTS_REQUIRED_MESSAGE =
   'The transactions journey needs the own-accounts path here: this user’s space has no room for two more accounts.';
@@ -83,6 +117,7 @@ const ALL_FACTS: readonly TransactionsJourneyFact[] = [
   'storage-clean',
   'isolation',
   'writes-only-own',
+  ...CATEGORY_LEG_FACTS,
 ];
 
 /**
@@ -109,12 +144,18 @@ export const REQUIRED_TRANSACTIONS_FACTS: Readonly<
   ),
 };
 
-/** What an observed set lacks and what it holds beyond the path's set; both must be empty. */
+/**
+ * What an observed set lacks and what it holds beyond the path's set; both must be empty. A skipped
+ * category leg takes its five facts out of the set: proving one of them then counts as extra.
+ */
 export function compareTransactionsFacts(
   path: TransactionsJourneyPath,
   proved: ReadonlySet<TransactionsJourneyFact>,
+  categoryLeg = true,
 ): { readonly missing: TransactionsJourneyFact[]; readonly extra: TransactionsJourneyFact[] } {
-  const required = REQUIRED_TRANSACTIONS_FACTS[path];
+  const required = REQUIRED_TRANSACTIONS_FACTS[path].filter(
+    (fact) => categoryLeg || !CATEGORY_LEG_FACTS.includes(fact),
+  );
   return {
     missing: required.filter((fact) => !proved.has(fact)),
     extra: [...proved].filter((fact) => !required.includes(fact)),
