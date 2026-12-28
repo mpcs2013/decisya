@@ -1146,7 +1146,9 @@ async function reachCategoryState(page: Page, baseURL: string, state: CategorySt
         categories: billsList(),
       });
       await openTransactions(page, baseURL);
-      await expect(body.getByText(UNCATEGORISED, { exact: true }).first()).toBeVisible();
+      // The line's own text: a text search over main would resolve the hidden <option> of the add
+      // form's select, which Playwright's Firefox must never do.
+      await expect(page.locator('li.transaction .transaction-category').filter({ hasText: UNCATEGORISED })).toBeVisible();
       await expect(page.locator('.subcategory-name')).toHaveText(['Water']);
       return;
     }
