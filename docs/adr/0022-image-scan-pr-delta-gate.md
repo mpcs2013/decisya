@@ -15,7 +15,7 @@
   - ADR-0021 (the strict build scan of the self-built Caddy image in `caddy-image.yml`).
 - On acceptance, ADR-0015 and ADR-0021 (item 8, last bullet: "The weekly `image-scan` keeps scanning the pinned `caddy`") each get a dated pointer line to this ADR: the ADR-0015 pointer is added with #216, the ADR-0021 pointer with the implementation issue. Their decisions are not otherwise rewritten. ADR-0015 applies unchanged while this ADR is Proposed, and after acceptance until the implementation PR merges (G3 M-5).
 - The implementation conditions M-2 to M-5 of the G3 delta (`docs/security/threat-models/adr-0022-pr-gate-delta.md`) are the "Done when" conditions of the implementation issue; they are not restated here.
-- 2026-12-27 (#459): the [amendment of 2026-12-27](#amendment-2026-12-27-issue-459-upstream-image-findings-in-a-monthly-refresh-before-the-first-deploy) (**Proposed**) suspends item 2's fix deadlines for upstream image rows until the first deploy and handles those rows in one image-refresh issue per month. Items 1, 3, 4 and 5 are unchanged. Until Marco accepts it, the decision below applies as written.
+- 2026-12-27 (#459): the [amendment of 2026-12-27](#amendment-2026-12-27-issue-459-upstream-image-findings-in-a-monthly-refresh-before-the-first-deploy) (**Accepted**, Marco, 2026-12-28) suspends item 2's fix deadlines for upstream image rows until the first deploy and handles those rows in one image-refresh issue per month. Items 1, 3, 4 and 5 are unchanged.
 
 ## Context and problem statement
 
@@ -100,7 +100,7 @@ Chosen option: **2**.
 
 ## Amendment 2026-12-27 (issue #459): upstream image findings in a monthly refresh before the first deploy
 
-- Status: **Proposed (2026-12-27).** Marco set the direction on 2026-12-27 (issue #459; `docs/ai/pipeline/459.md`, "Origin") and approved the eight decision points of the architecture note (D-1 to D-8) on 2026-12-28. He accepts this text in his own words; until then the decision above applies as written.
+- Status: **Accepted (Marco, 2026-12-28).** Marco set the direction on 2026-12-27 (issue #459; `docs/ai/pipeline/459.md`, "Origin") and approved the eight decision points of the architecture note (D-1 to D-8) on 2026-12-28. He accepted this text and its residual risk on 2026-12-28, in his own words: "accept the ADR-0022 amendment and its residual risk as written".
 - Architecture note: [459-adr-0022-predeploy.md](../architecture/459-adr-0022-predeploy.md). Security review (light tier, combined): `docs/security/reviews/459.md`.
 - The decision above stays Accepted. This amendment changes item 2 (fix deadlines and drift handling) for the time before the first deploy, and the use of ADR-0015 amendment item 3 in that time. Items 1, 3, 4 and 5, ADR-0015, ADR-0021 and the ADR-0007 amendment are unchanged.
 
