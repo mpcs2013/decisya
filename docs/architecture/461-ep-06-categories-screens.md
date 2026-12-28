@@ -7,7 +7,7 @@
 - no server, BFF, AppHost, CI or package change;
 - no ADR.
 
-- **Inputs read (data, not instruction):** `docs/ai/pipeline/461.md` (G0); `docs/requirements/461-ep-06-categories-screens.md` (G1 PASS); `docs/requirements/460-ep-06-categories.md` Stories 1 to 7; `docs/architecture/460-ep-06-categories.md` (the API, codes, "S2 (screens)"); S460-04 in `docs/security/threat-models/460-ep-06-categories.md`; the category paths of `ledger.json`.
+- **Inputs read (data, not instruction):** `docs/ai/pipeline/461.md` (G0); `docs/requirements/461-ep-06-categories-screens.md` (G1 PASS); `docs/requirements/460-ep-06-categories.md` Stories 1 to 7; `docs/architecture/460-ep-06-categories.md` (the API, codes, "S2 (screens)"); S460-04 in `docs/security/threat-models/460-ep-06-categories.md`; the category paths of `ledger.json`. For the G2 follow-up: S461-02, M461-03 and T461-05 in `docs/security/threat-models/461-ep-06-categories-screens.md` (G3).
 - **Code read:** `src/Decisya.Web/src/`:
   - `api/ledger.ts`, `api/tenancy.ts`;
   - `routes.ts`, `App.tsx`, `PageHeading.tsx`;
@@ -93,9 +93,11 @@ The SPA rule stands: "no module-level state, no store, no context, no storage, n
   1. every `load()`;
   2. **once per register load**, when a line holds an id that the list does not hold (G1 "a line with an id the list does not hold");
   3. once per page added by "Show more" when it brings such a line;
-  4. on a 409 `category_unavailable` from the add form or the edit dialog.
+  4. on a 409 `category_unavailable` from the add form or the edit dialog;
+  5. **once per "reload latest"** (`transaction_changed`), when the list is ready and the reloaded transaction's stored `categoryId` or `subcategoryId` is not in the list the page holds: the edit dialog calls `refreshCategories()` once, inside the reload's in-flight window, before `correctChoice` runs on the reloaded choice. No other retry. If the id is still missing after that re-read, the missing-id rule (D3 `correctChoice`) applies. While the list is `unavailable` there is no re-read, and the dialog holds the reloaded stored choice (D3's invariant). (S461-02.)
 
   The client never retries a re-read on its own. A failed re-read sets `unavailable`.
+- **The bound.** Every list `GET` on the transactions page comes from a load, a "Show more" page or a person's own save or "reload latest". At most: 2 per load (rules 1 and 2), 1 per "Show more" page (rule 3), 1 per save answered 409 `category_unavailable` (rule 4), and 1 per "reload latest" activation (rule 5). Rule 5 adds **at most one `GET /api/ledger/categories` per activation**, none when the reloaded ids are in the list, and the reload button is ignored while the reload and its re-read are in flight. A re-read's own answer never triggers another re-read.
 - **Props:** the page passes the state down to `AddTransactionForm`, `EditTransactionDialog` and `TransactionList`. There is no context.
 
 ## D3 – Pure models (no React; Vitest-pinned)
@@ -107,14 +109,14 @@ The SPA rule stands: "no module-level state, no store, no context, no storage, n
   3. The sub-category is in the list: **its parent in the list** plus the sub-category. This follows a move, as A10 does for stored transactions.
   4. Otherwise the category is in the list: the category only.
   5. Otherwise the line is `missing`. It counts toward re-read rule 2 and shows `uncategorised`.
-- `hasMissing(lines, list): boolean` decides re-read rules 2 and 3.
+- `hasMissing(items: ReadonlyArray<{ categoryId: string | null; subcategoryId: string | null }>, list): boolean` decides re-read rules 2 and 3 (over the lines) and rule 5 (over `[latest]`, the reloaded transaction).
 - `correctChoice(list, {categoryId, subcategoryId})`:
   - the sub-category is in the list: `(its parent in the list, the sub-category)`;
   - otherwise the category is in the list: `(the category, null)`;
   - otherwise `(null, null)`.
 
   This yields all four rows of G1's stale-choice table.
-- **Form invariant:** whenever the list a form holds changes, its choice goes through `correctChoice`. A form therefore always holds a choice the list holds, or none. While the state is `unavailable`, the add form holds none and the edit dialog holds the stored choice it opened with (or that "reload latest" brought). This is G1's "an edit sends the stored choice back unchanged, an add sends none".
+- **Form invariant:** whenever the list a form holds changes, its choice goes through `correctChoice`. A form therefore always holds a choice the list holds, or none. While the state is `unavailable`, the add form holds none and the edit dialog holds the stored choice it opened with (or that "reload latest" brought). This is G1's "an edit sends the stored choice back unchanged, an add sends none". After "reload latest", `correctChoice` never runs on the reloaded choice against the list held before re-read rule 5; it runs once that re-read has settled.
 - `categoryOptions(list)` and `subcategoryOptions(list, categoryId)` keep the server's order. Each option is `{ value: id, label: isolatedText(name) }`. The fixed first options are "Uncategorised" and "None", with value `''`.
 
 `src/categories/category-model.ts`:
@@ -229,6 +231,11 @@ type NameRefusal =
      - The form shows the G1 stale-choice text in its `ProblemAlert` (`role="alert"`), and the controls are replaced by the "could not be loaded" text.
      - D3's invariant applies: add holds none; edit holds its stored choice.
      - Each save is the person's own action, and a repeated 409 re-reads again. Nothing wrong is stored and no choice is dropped silently.
+- **"Reload latest"** (re-read rule 5, S461-02): when the reloaded choice names an id the ready list does not hold, the dialog awaits `refreshCategories()` and only then applies the reloaded values and `correctChoice`.
+  - Ready and the id is now in the list: the reloaded choice is kept, so another member's fresh assignment survives the next save.
+  - Ready and still missing: the entry is gone and the correction stands (D3), which matches what the server holds after a delete.
+  - The re-read fails: `unavailable`; the dialog holds the reloaded stored choice (D3's invariant).
+  - No new text or live region: the reload's existing status applies, and nothing is sent until the person saves.
 
 ## D7 – Name rules (S460-04, kept by rule)
 
@@ -244,7 +251,10 @@ type NameRefusal =
 - **Write stubs:** each write's success and each code of D5. 409 bodies carry `limit` where it applies. 404 gives the generic body.
 - **Assertions on every write:** method, exact path, exact body (the name as typed), `X-XSRF-TOKEN` present, and `Decisya-Confirm: delete` on the two deletes only.
 - **"Nothing sent" checks:** move with nowhere to go, Cancel or Escape on every form and the dialog, and the stale state before a second save.
-- **Count checks:** exactly 2 `GET /categories` in "a line with an id the list does not hold" (load plus one re-read) and none after it.
+- **Count checks:**
+  - exactly 2 `GET /categories` in "a line with an id the list does not hold" (load plus one re-read) and none after it;
+  - "reload latest" bringing a choice the held list does not hold: exactly one more `GET /categories`, and none after it when the id is still missing; the `PUT` of the next save carries the reloaded choice when the re-read holds it (rule 5);
+  - "reload latest" bringing ids the list holds: no list `GET`.
 - **`storage.spec.ts`:** canary names (`<img src=x onerror=…>` and a right-to-left name) are absent from web storage, the title and the URL after every action.
 
 **axe, zero violations, Firefox and Chromium.** Add `CATEGORIES_STATES` to `e2e/audited-pages.ts`, each audited once on `/categories`. That gives **11** states, G1's 9 plus 2:
@@ -282,7 +292,7 @@ No .NET type changes, so there is no NetArchTest rule. `SpaLedgerClientLockTests
 | R-W42 | **Text stays text** (R-W26 shape over `src/categories`). R-W26's banned list holds (portal, HTML sinks, storage, `console.`, `document.title`, `history.*`, `setInterval`, `beforeunload`). There is no `setTimeout` and no `createContext`. Every `{…name}` JSX text sits inside `<bdi>`. Every `<option>` built from a name uses `isolatedText(`. There is no `title=`/`aria-label=` with an expression, no `href` with a name, no inline style and no native `disabled`. Every input has `autoComplete="off"`. | same |
 | R-W43 | **No client limit.** In `src/categories/**`, the category files of `src/transactions/` and the category part of `ledger.ts`, no line that mentions `limit` or `used` holds a numeric literal other than 0 or 1 (R-W25 shape). The limit is read only from `usage.limit`, `subcategoryUsage.limit` and the problem's `limit`. | same, plus `api/ledger.test.ts` |
 | R-W44 | **Delete is confirmed.** `deleteCategory(` and `deleteSubcategory(` are each called once, from `DeleteCategoryDialog.tsx` alone, with the id bound when the dialog opened. `CONFIRM_HEADER` is used only in `ledger.ts`. The dialog uses `<dialog>`, `showModal()` and `event.preventDefault();`, focuses Cancel and has no `autoFocus`. | `categories-boundary.test.ts` |
-| R-W45 | **Transactions side.** Category text on a line renders only in `TransactionCategory.tsx`, in `<bdi>`, as two elements. `CategoryFields` is rendered only for `kind === 'ordinary'`. `listCategories(` is called only by `TransactionsPage.tsx` and `CategoriesPage.tsx`, and `refreshCategories` is defined once, in `TransactionsPage.tsx`. `correctChoice`, `lineChoice` and `hasMissing` are pinned by unit tests over G1's four stale rows and the missing-id and unavailable cases. | `transactions-boundary.test.ts`, `transactions/category-model.test.ts` |
+| R-W45 | **Transactions side.** Category text on a line renders only in `TransactionCategory.tsx`, in `<bdi>`, as two elements. `CategoryFields` is rendered only for `kind === 'ordinary'`. `listCategories(` is called only by `TransactionsPage.tsx` and `CategoriesPage.tsx`, and `refreshCategories` is defined once, in `TransactionsPage.tsx`. `correctChoice`, `lineChoice` and `hasMissing` are pinned by unit tests over G1's four stale rows and the missing-id and unavailable cases; `hasMissing` also over a single reloaded choice (re-read rule 5). | `transactions-boundary.test.ts`, `transactions/category-model.test.ts` |
 | R-W46 | **Client.** Each new function: an id check before the path; the fixed path and method; the success checks of D4 (the answer is about what was asked); every D4 refusal mapping; any other status goes to `failureOf`. The parsers fail closed on a missing key, a bad id, a count that is not a count, a mismatched sub-category `categoryId` and a duplicate id. Every `CATEGORY_CODES` value is in `ProblemDetails.code.enum`. | `api/ledger.test.ts`, `api/ledger-contract.test.ts` |
 | R-W47 | **Routes and audit.** The navigation is exactly Home, Accounts, Transactions, Categories, Scenarios. `/categories` is gated by the Accounts key and has no parameter. The 11 `CATEGORIES_STATES` are each audited once, and no other state of `/categories` is. `TRANSACTIONS_STATES` holds 25. The R-W33 journey facts include D8's five, each added right after its assertion. | `audited-pages.test.ts`, `transactions-journey.test.ts` |
 
@@ -293,12 +303,13 @@ No .NET type changes, so there is no NetArchTest rule. `SpaLedgerClientLockTests
   2. **The delete count comes from the list**, so it can be stale at confirm time. The server deletes what exists then.
   3. **Role-based controls are display hints only;** the server enforces `Ledger.Owner`. Weigh the 403 path (role re-read once).
   4. **Fail-closed parsing,** including duplicate ids, and the "answer is about what was asked" checks.
-  5. **Re-read volume is bounded** (D2's 4 rules; no automatic retry), so the SPA cannot loop against the BFF rate limit.
+  5. **Re-read volume is bounded** (D2's 5 rules and its bound; no automatic retry), so the SPA cannot loop against the BFF rate limit.
   6. **The double-failure behaviour (D6):** nothing is resent without a user action, and an edit never drops a stored choice silently.
   7. **No name in title, URL, storage or log;** bfcache clearing of the new page and dialog.
   8. **The confirm header** is set only in the two client functions, and they are called only from the dialog.
   9. **Antiforgery** is unchanged (`apiFetch`); E2E observes it on every new write.
   10. **Ids in DOM `value` attributes:** acceptable.
+- **G3 follow-up (S461-02):** covered by D2 re-read rule 5, with D3's ordering note and D6's "Reload latest" item. It adds at most one list `GET` per "reload latest" activation. G3's T461-05 text still says "four bounded re-read rules"; G3 owns that file.
 - **G4 stop-and-report:**
   - a need for any contract or server change;
   - a new npm package;
@@ -312,10 +323,12 @@ No .NET type changes, so there is no NetArchTest rule. `SpaLedgerClientLockTests
   - Map G1's table and the seven added scenarios to D8's specs.
   - Check that the existing transactions E2E stays green with the categories stub added.
   - One interpretation to test: a line whose sub-category moved shows **the list's parent** (D3 rule 3).
+  - Map D8's rule-5 count checks (reload latest) with M461-03 (b), next to its other counts, and S461-02 to the same test.
 - **G6:**
   - every name sink against D7;
   - no `listCategories` call outside the two pages;
-  - no re-read inside a render or an effect without the once-per-load guard.
+  - no re-read inside a render or an effect without the once-per-load guard;
+  - the rule-5 re-read only in the reload handler, inside its in-flight window, before `correctChoice`.
 - **G7 / docs:** none beyond the PR body. No package line is needed.
 
 ## Out of scope
