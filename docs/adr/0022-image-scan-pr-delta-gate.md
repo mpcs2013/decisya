@@ -129,7 +129,7 @@ Forces:
    - in a build input of our own Caddy image (ADR-0021: the Go toolchain and modules, BusyBox, distroless);
    - in a release base (`.github/release/**`) of `api`, `bff` or `migrator`.
 
-   A row in a package Decisya chooses (NuGet, npm) or in Decisya's own code is not upstream. NuGetAudit, `npm audit`, G3 and G6 keep handling those, and a High or Medium flaw in Decisya's own code is still reported at once. `CLAUDE.md`'s working agreements say so in one line under the two finding rules, added with #459 (D-6): "These two rules cover findings in Decisya's own code and configuration. Upstream image rows follow ADR-0022 as amended on 2026-12-27 (#459): before the first deploy, one image-refresh issue a month."
+   A row in a package Decisya chooses (NuGet, npm) or in Decisya's own code is not upstream. NuGetAudit, `npm audit`, G3 and G6 keep handling those, and a High or Medium flaw in Decisya's own code is still reported at once. `CLAUDE.md`'s working agreements say so in one line under the two finding rules, added with #459 (D-6, worded as a carve-out after the combined review, L-1): "These two rules apply to every finding except upstream image rows (ADR-0022, amendment of 2026-12-27, decision 1): before the first deploy, those rows go to one image-refresh issue a month." Every other finding keeps both rules: Decisya's code and configuration, NuGet and npm packages, Ostium packages, pinned actions and tools.
 2. **The first deploy** is the first time the stack, or any of its images, runs on a host other than a developer machine or an ephemeral CI runner, by any route, or serves anyone other than Marco. `stackctl` stays the only allowed route (item 4).
 3. **Before the first deploy:**
    - Upstream rows get no fix deadline (item 2's 7, 14 and 30 days do not run) and no item-3 exception work: no item-3 entry is added or renewed for them.
@@ -143,7 +143,7 @@ Forces:
 5. **Unchanged:**
    - `stackctl` (`up`, `realm rebuild`, `keyring prepare`; `check` reports) still refuses any High or Critical without an active exception, on a fresh full scan of every image the stack starts (item 4).
    - The pull-request `image-scan` keeps item 1: delta, gate-change, validator, and the full-scan fallback.
-   - The release scan and the Caddy build scan stay strict (item 3, ADR-0021 item 5). A release or a new Caddy image is not published while one of its images has a High or Critical without an approved exception. It waits for the refresh, or for an exception under the usual rules. No release-please PR is merged before that month's refresh has passed, so that a red release scan does not leave a tag without images.
+   - The release scan and the Caddy build scan stay strict (item 3, ADR-0021 item 5). A release or a new Caddy image is not published while one of its images has a High or Critical without an approved exception. It waits for the refresh, or for an exception under the usual rules. A release-please PR is merged only when that month's refresh has passed and the latest strict release scan of `main` is green. That scan is the Release workflow's `build` on the latest pull request that ran it, or a `workflow_dispatch` dry run on `main`. A release-base row can appear after the refresh, so the refresh alone is not enough. This keeps a red release scan from leaving a tag without images, because release-please creates the tag and the release before `build` runs.
    - Product code keeps full G3 and G6.
    - Exceptions already in `exceptions.json` keep their dates. When one lapses, its rows go into the next refresh.
    - #454 and #427's PR-2 fold into the first refresh, **#465** "chore(images): image refresh 2027-01" (created by Marco on 2026-12-28), planned for the week of 2027-01-11. It deals with the entries that lapse: `keycloak` on 2027-01-14; `api`, `bff`, `migrator` and `caddy` on 2027-01-18; `postgres` and `redis` on 2027-01-26.
@@ -159,5 +159,16 @@ Forces:
   - The weekly scheduled run can stay red for weeks. A red run then says less, and a regression of our own can hide behind it until someone reads the rows.
   - A release or a new Caddy image can wait up to a month, because its strict scan is unchanged.
   - The first-deploy issue gets bigger: a refresh, then every row closed before `stackctl up`.
-- **Residual risk, stated plainly.** Before the first deploy, known vulnerable third-party images run on developer machines (AppHost, Testcontainers) and on CI runners, with synthetic data only. These controls **prevent** harm: the `stackctl` gate (a deploy), the strict release and Caddy scans (a publication), and the delta gate (a pin change that adds rows). These **detect** it: the weekly and push full scans on `main`, and the monthly refresh. These are **procedural only**: the definition of the first deploy, the monthly cadence, and never starting the stack on another host by a route other than `stackctl` (an AppHost run or a bare Compose run there is not gated by any code).
+- **Residual risk, stated plainly.** Before the first deploy, known vulnerable third-party images run on developer machines (AppHost, Testcontainers) and on CI runners, with synthetic data only.
+  - These controls **prevent** harm: the `stackctl` gate (a deploy), the strict release and Caddy scans (a publication), and the delta gate (a pin change that adds rows).
+  - These **detect** it: the weekly and push full scans on `main`, and the monthly refresh. A push run on `main` scans only when the images lane changes (`ci.yml`, the `image-scan` step's `if`). The weekly schedule is therefore the only reliable detector, and a new row can show up to 7 days late.
+  - These are **procedural only**, with no code behind them:
+    - the definition of the first deploy;
+    - the monthly cadence;
+    - never starting the stack on another host by a route other than `stackctl` (an AppHost run or a bare Compose run there is not gated by any code);
+    - D-2, the release-please hold. If it is broken, the result is a tag and a release without images, not a vulnerable publication;
+    - D-3, a left-out rebuild is recorded;
+    - D-7, the red-run record;
+    - the judgement that a red run is caused only by upstream rows. Each FAIL row must be an upstream row by decision 1; a scan problem (`SCAN NOT TRUSTED`, a configuration or validator error, R-1) is never "upstream only" (M-4).
+  - While a release-base row is open, the Release workflow's `build` is also red on pull requests that touch its `pull_request` paths (package files, `.github/release/**`, `.github/image-scan/**` and more). It is not a required check, so it does not stop those pull requests. It means no release-please PR is merged yet.
 - Enforced by: no new code. The existing tests keep the gates that stay unchanged: `deploy/tests/test_stackctl.py` (the freshness gate), `.claude/tests/test_image_scan.py` and `.claude/tests/test_image_scan_delta.py` (strict D-2 on the release path, the delta and gate-change modes), and `.claude/tests/test_ruleset.py` (`image-scan` stays a required check).
