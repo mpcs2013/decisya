@@ -2,7 +2,7 @@
 
 ## Context
 
-Issue #459 writes down a policy direction Marco set on 2026-12-27 (manifest `docs/ai/pipeline/459.md`, "Origin" and G0). The change class is docs-only, on the light tier: G1, G4 and G5 are skipped with his approval, and one combined security review follows (G6, which carries G3's `N/A`).
+Issue #459 writes down a policy direction Marco set on 2026-12-27 (manifest `docs/ai/pipeline/459.md`, "Origin" and G0). The change class is docs-only, on the light tier: G1, G4 and G5 are skipped with his approval, and one combined security review follows (G6). Because D-6 adds a line to `CLAUDE.md`, a review-required path, that review carries a G3 threat delta, not `N/A` (manifest, "Consequence of D-6 for the gates").
 
 - Decision: **[ADR-0022](../adr/0022-image-scan-pr-delta-gate.md), amendment 2026-12-27**, status **Proposed**. Marco accepts it in his own words. The orchestrator then sets it to Accepted, as for #414.
 - It amends ADR-0022 item 2 (fix deadlines from first seen) and the use of ADR-0015 amendment item 3 for the time before the first deploy. It is an amendment, not a new ADR (adr-writer step 3), because option 2 stays the decision: the delta PR gate, drift on a schedule, and strict release and deploy. Only when item 2's deadlines start, and how drift is batched, change.
@@ -48,13 +48,13 @@ flowchart LR
 | A red scan on `main` blocks no PR or release | **Holds** | Required checks are judged on the PR's own run. The ruleset's strict policy asks that the branch be up to date, not that `main` be green. `release.yml` and `caddy-image.yml` do not depend on CI runs (no `workflow_run`, no `needs` across workflows), and release-please does not read the result. |
 | The release workflow's strict scan | **Unchanged, and it can block a release** | `release.yml` `build` runs `release_images.py inspect` with strict D-2 on `api`, `bff` and `migrator`, release-base rows included. Item 3 never applies there, so a fixed base row cannot be excepted. It is not a required check, but `publish` runs only after a green `build`. **release-please creates the GitHub release and tag before `build` runs**, so a red release scan leaves a tag with no images (existing behaviour). The libc6 entries (`CVE-2016-20013`, #405) lapse on 2027-01-18; after that every release is red until a refresh deals with them. |
 | The Caddy build scan | **Unchanged, and it can block a Caddy update** | `caddy-image.yml` scans our Caddy strictly before publishing (ADR-0021 item 5). A refresh whose Caddy build still has an unfixed High or Critical publishes no new image unless an exception is approved. Such an exception is not item 3 (item 3 never applies to an own build). |
-| Product code keeps full G3/G6, and a High or Medium flaw in our code is reported at once | **Holds** | `CLAUDE.md` and the issue skill are unchanged. NuGetAudit and `npm audit` still fail `build-test` on every code PR when an advisory is published. Those are dependency rows, not image rows, and are outside this amendment. |
+| Product code keeps full G3/G6, and a High or Medium flaw in our code is reported at once | **Holds** | The issue skill is unchanged. `CLAUDE.md` gains one line under the two finding rules (D-6) that limits them to Decisya's own code and configuration and sends upstream image rows to this amendment; the rules themselves are unchanged. NuGetAudit and `npm audit` still fail `build-test` on every code PR when an advisory is published. Those are dependency rows, not image rows, and are outside this amendment. |
 | Existing exceptions keep their dates | **Holds, with a test to note** | No test reads the real clock against `exceptions.json`. An expired entry is ignored (`validate_exceptions`), and in `delta` mode its row is at the base (raw), so it does not block a PR. **But** `deploy/tests/test_stackctl.py` `test_the_libc6_exceptions_on_the_request_path_expire_in_30_days` asserts the live file's exact issue numbers, ids and expiry caps. Any refresh that adds, removes or renews an entry must edit that test, which is on a review-required path and is test-engineer work. |
 
 ## Decisions
 
 - The pre-deploy mode for upstream image rows, the monthly refresh and the exit trigger: **ADR-0022 amendment 2026-12-27** (Proposed).
-- No platform invariant in `CLAUDE.md` changes. The working agreement "A PR fixes High and Medium findings … A High or Medium security flaw is reported at once" needs a reading for upstream rows (decision point D-6).
+- No platform invariant in `CLAUDE.md` changes. The working agreement "A PR fixes High and Medium findings … A High or Medium security flaw is reported at once" gets its reading for upstream rows in one added line (D-6, approved 2026-12-28; written by the main session in this PR): "These two rules cover findings in Decisya's own code and configuration. Upstream image rows follow ADR-0022 as amended on 2026-12-27 (#459): before the first deploy, one image-refresh issue a month."
 - No new ADR, because the decision itself (option 2) stands.
 
 ## Architecture-test rules to add
@@ -69,10 +69,28 @@ None. No boundary is introduced, and no code changes. The existing tests that ho
 | `docs/adr/0015-container-image-cve-scan-grype.md` | A dated pointer line in the header |
 | `docs/runbooks/ci-security-gates.md` | A "Before the first deploy" paragraph in "Image CVE scan". It adds no step, so there is no tool table |
 | `docs/adr/README.md` | Row 0022: the amendment, Proposed |
+| `CLAUDE.md` | One line under the two finding rules in "Keep issues small" (D-6). Project layer: written by the main session, not in this lane |
 
 Deliberately left unchanged: ADR-0021 (T2 allows an early Go builder move but never requires one, so not using it before the first deploy changes nothing there), the ADR-0007 amendment (its pin rules apply to each refresh), `docs/runbooks/deployable-stack.md` (the `stackctl` steps are unchanged), and every manifest.
 
 ## Decision points for Marco (each with a recommendation and its risks)
+
+**Marco's answer (2026-12-28, verbatim): "approve D-1 to D-8 for #459 as recommended".** Each point below records what was decided and where the amendment now says it:
+
+| Point | Decided | Where in the amendment |
+| --- | --- | --- |
+| D-1 | The first deploy is any run of the stack or its images on a host other than a developer machine or an ephemeral CI runner, by any route, or serving anyone but Marco | Decision 2 (unchanged text) |
+| D-2 | The release and Caddy strict scans stay strict; no release-please PR is merged before the month's refresh has passed | Decision 5, release bullet (the release-please sentence added) |
+| D-3 | A rebuild that adds a row is left out for the month and recorded, unless Marco decides otherwise | Decision 3, third qualifying condition (unchanged text) |
+| D-4 | The refresh issue runs Light tier with G0, G4 (pin edits are code), one combined security review carrying a G3 threat delta (review-required paths), and G7, on the host | Decision 3, refresh bullet (was "Light tier" only) |
+| D-5 | #223 lands before or with the first-deploy issue | Decision 4 (sentence added) |
+| D-6 | One line in `CLAUDE.md` under the two finding rules, added by the main session in this PR (quoted in "Decisions" above) | Decision 1 (the line quoted) |
+| D-7 | The red-run record lives in the refresh issue's manifest; Marco copies it to the issue when he closes it | Decision 3, red-run bullet (was "recorded in that month's refresh issue") |
+| D-8 | The first refresh issue is **#465** "chore(images): image refresh 2027-01", created by Marco on 2026-12-28, holding #454 and #427's PR-2, planned for the week of 2027-01-11; lapse dates `keycloak` 2027-01-14, `api`/`bff`/`migrator`/`caddy` 2027-01-18, `postgres`/`redis` 2027-01-26 (checked against `.github/image-scan/exceptions.json`) | Decision 5, last bullet |
+
+These answers settle the points; they are not the acceptance of the amendment text, which stays **Proposed** until Marco accepts it in his own words at G7.
+
+The points as put to Marco:
 
 1. **D-1: What counts as "the first deploy".** *Recommended (written in the amendment):* the first time the stack, or any of its images, runs on a host other than a developer machine or an ephemeral CI runner, **by any route**, or serves anyone other than you. The NAS (#132), the VPS (#29) and the restore drill on a fresh host (#30) each count, whichever comes first.
    - *Risk:* a demo for someone else, even from your own machine, ends the mode and starts the deadlines.
@@ -98,8 +116,8 @@ Deliberately left unchanged: ADR-0021 (T2 allows an early Go builder move but ne
 
 ## Notes for later gates
 
-- **G6 (combined review):** check the claim table above against the same code, in particular the four PR edge cases, the release-please ordering and the live-file assertion in `test_stackctl.py`. Rule on whether the residual risk is stated in full (prevent, detect, procedural).
-- **G7:** Done-when needs Marco's acceptance in his own words (the orchestrator then sets the status to Accepted in ADR-0022, the ADR-0015 pointer, the runbook paragraph and the README row) and the first refresh issue (D-8). Until both exist, the PR body uses `Refs #459`, not a closing keyword.
+- **G6 (combined review, with the G3 threat delta for the `CLAUDE.md` line):** check the claim table above against the same code, in particular the four PR edge cases, the release-please ordering and the live-file assertion in `test_stackctl.py`. Rule on whether the residual risk is stated in full (prevent, detect, procedural), and on whether the D-6 line narrows the finding rules only for upstream image rows.
+- **G7:** Done-when needs Marco's acceptance of the amendment text in his own words (the orchestrator then sets the status to Accepted in ADR-0022, the ADR-0015 pointer, the runbook paragraph and the README row). The first refresh issue exists (#465, D-8). Until the acceptance is given, the PR body uses `Refs #459`, not a closing keyword.
 - **First refresh issue (its G2 or G4):** edit `test_the_libc6_exceptions_on_the_request_path_expire_in_30_days` in the same PR as any change to `exceptions.json`.
 
 <!-- gate: G2 | verdict: PASS-WITH-NOTES | issue: #459 -->

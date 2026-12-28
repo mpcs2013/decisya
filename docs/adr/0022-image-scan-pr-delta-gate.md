@@ -100,7 +100,7 @@ Chosen option: **2**.
 
 ## Amendment 2026-12-27 (issue #459): upstream image findings in a monthly refresh before the first deploy
 
-- Status: **Proposed (2026-12-27).** Marco set the direction on 2026-12-27 (issue #459; `docs/ai/pipeline/459.md`, "Origin"). He accepts this text in his own words; until then the decision above applies as written.
+- Status: **Proposed (2026-12-27).** Marco set the direction on 2026-12-27 (issue #459; `docs/ai/pipeline/459.md`, "Origin") and approved the eight decision points of the architecture note (D-1 to D-8) on 2026-12-28. He accepts this text in his own words; until then the decision above applies as written.
 - Architecture note: [459-adr-0022-predeploy.md](../architecture/459-adr-0022-predeploy.md). Security review (light tier, combined): `docs/security/reviews/459.md`.
 - The decision above stays Accepted. This amendment changes item 2 (fix deadlines and drift handling) for the time before the first deploy, and the use of ADR-0015 amendment item 3 in that time. Items 1, 3, 4 and 5, ADR-0015, ADR-0021 and the ADR-0007 amendment are unchanged.
 
@@ -129,24 +129,24 @@ Forces:
    - in a build input of our own Caddy image (ADR-0021: the Go toolchain and modules, BusyBox, distroless);
    - in a release base (`.github/release/**`) of `api`, `bff` or `migrator`.
 
-   A row in a package Decisya chooses (NuGet, npm) or in Decisya's own code is not upstream. NuGetAudit, `npm audit`, G3 and G6 keep handling those, and a High or Medium flaw in Decisya's own code is still reported at once.
+   A row in a package Decisya chooses (NuGet, npm) or in Decisya's own code is not upstream. NuGetAudit, `npm audit`, G3 and G6 keep handling those, and a High or Medium flaw in Decisya's own code is still reported at once. `CLAUDE.md`'s working agreements say so in one line under the two finding rules, added with #459 (D-6): "These two rules cover findings in Decisya's own code and configuration. Upstream image rows follow ADR-0022 as amended on 2026-12-27 (#459): before the first deploy, one image-refresh issue a month."
 2. **The first deploy** is the first time the stack, or any of its images, runs on a host other than a developer machine or an ephemeral CI runner, by any route, or serves anyone other than Marco. `stackctl` stays the only allowed route (item 4).
 3. **Before the first deploy:**
    - Upstream rows get no fix deadline (item 2's 7, 14 and 30 days do not run) and no item-3 exception work: no item-3 entry is added or renewed for them.
-   - **One image-refresh issue per month** (Light tier) takes every qualifying upstream rebuild at once. A rebuild qualifies when:
+   - **One image-refresh issue per month** takes every qualifying upstream rebuild at once. It runs on the Light tier with G0, G4 (a pin edit is code), one combined security review that carries a G3 threat delta (the pins sit on review-required paths), and G7, on the host (`.devcontainer/**` changes). A rebuild qualifies when:
      - it is at least 7 days old on the day the refresh PR is opened (ADR-0014 cooldown), with no waiver. ADR-0021 T2 allows an early Go builder move but never requires one, and the refresh does not use it;
      - the pin rules allow it (the ADR-0007 amendment for Postgres, ADR-0021 for the Caddy inputs);
      - it passes item 1: it adds no High or Critical row against the current pin. A rebuild that adds one is left out that month and recorded, unless Marco decides otherwise.
-   - A red `image-scan` on `main` (the schedule, a push run or a dispatch) caused only by upstream rows is accepted between refreshes. It is not a stop and starts no new issue. The run is recorded in that month's refresh issue.
+   - A red `image-scan` on `main` (the schedule, a push run or a dispatch) caused only by upstream rows is accepted between refreshes. It is not a stop and starts no new issue. The orchestrator records the run in the manifest of that month's refresh issue (`docs/ai/pipeline/<n>.md`), and Marco copies the record to the issue when he closes it.
    - Dependabot `docker` PRs for these images are taken over by the refresh. They are not merged on their own.
-4. **Leaving this mode.** The issue that prepares the first deploy (#29, #132 or whichever comes first) runs a refresh first. It closes every row with a pin or an approved exception before `stackctl up`, and item 4 refuses otherwise. From that day item 2 applies as written. Fix deadlines (Critical 7 days, High 30 days, High on the request path 14 days) count from that day for every row still open. A row first seen earlier counts as first seen on that day.
+4. **Leaving this mode.** The issue that prepares the first deploy (#29, #132 or whichever comes first) runs a refresh first. It closes every row with a pin or an approved exception before `stackctl up`, and item 4 refuses otherwise. #223 (the daily drift run, the tracking issue and the deadline constants) lands before or with that issue. From that day item 2 applies as written. Fix deadlines (Critical 7 days, High 30 days, High on the request path 14 days) count from that day for every row still open. A row first seen earlier counts as first seen on that day.
 5. **Unchanged:**
    - `stackctl` (`up`, `realm rebuild`, `keyring prepare`; `check` reports) still refuses any High or Critical without an active exception, on a fresh full scan of every image the stack starts (item 4).
    - The pull-request `image-scan` keeps item 1: delta, gate-change, validator, and the full-scan fallback.
-   - The release scan and the Caddy build scan stay strict (item 3, ADR-0021 item 5). A release or a new Caddy image is not published while one of its images has a High or Critical without an approved exception. It waits for the refresh, or for an exception under the usual rules.
+   - The release scan and the Caddy build scan stay strict (item 3, ADR-0021 item 5). A release or a new Caddy image is not published while one of its images has a High or Critical without an approved exception. It waits for the refresh, or for an exception under the usual rules. No release-please PR is merged before that month's refresh has passed, so that a red release scan does not leave a tag without images.
    - Product code keeps full G3 and G6.
    - Exceptions already in `exceptions.json` keep their dates. When one lapses, its rows go into the next refresh.
-   - #454 and #427's PR-2 fold into the first refresh.
+   - #454 and #427's PR-2 fold into the first refresh, **#465** "chore(images): image refresh 2027-01" (created by Marco on 2026-12-28), planned for the week of 2027-01-11. It deals with the entries that lapse: `keycloak` on 2027-01-14; `api`, `bff`, `migrator` and `caddy` on 2027-01-18; `postgres` and `redis` on 2027-01-26.
 
 ### Consequences
 
