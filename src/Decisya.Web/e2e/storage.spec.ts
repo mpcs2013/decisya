@@ -1,9 +1,11 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import {
+  ADD_SUBCATEGORY_ACTION,
   CONFIRM_DELETE,
   DELETE_ACTION,
   MOVE_ACTION,
   RENAME_ACTION,
+  SUBMIT_ADD_SUBCATEGORY,
   SUBMIT_CREATE_CATEGORY,
   SUBMIT_MOVE,
   SUBMIT_RENAME,
@@ -166,6 +168,33 @@ test('category names are text, and reach no title, address, history state or web
   await expect(categoryStatus(page)).toContainText('Sub-category moved');
   await noImage();
   await expectNoName(page, 'move');
+
+  const parent = `${MARKUP_NAME} 2`;
+  const added = `${MARKUP_NAME} sub`;
+  const renamed = `${RTL_NAME} sub 2`;
+  await control(page, `${ADD_SUBCATEGORY_ACTION} to ${parent}`).click();
+  await page.getByLabel('Sub-category name', { exact: true }).fill(added);
+  await control(page, SUBMIT_ADD_SUBCATEGORY).click();
+  await expect(categoryStatus(page)).toContainText('Sub-category added');
+  await noImage();
+  await expectNoName(page, 'add a sub-category');
+
+  await control(page, `${RENAME_ACTION} ${added}, in ${parent}`).click();
+  await page.getByLabel(`New name for ${added}`, { exact: true }).fill(renamed);
+  await control(page, SUBMIT_RENAME).click();
+  await expect(categoryStatus(page)).toContainText('Renamed to');
+  await noImage();
+  await expectNoName(page, 'rename a sub-category');
+
+  await control(page, `${DELETE_ACTION} ${renamed}, in ${parent}`).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await noImage();
+  await expectNoName(page, 'sub-category delete dialog');
+  await control(page, CONFIRM_DELETE).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(categoryStatus(page)).toContainText('Deleted');
+  await noImage();
+  await expectNoName(page, 'delete a sub-category');
 
   await control(page, `${DELETE_ACTION} ${MARKUP_NAME}`).click();
   await expect(page.getByRole('dialog')).toBeVisible();

@@ -7,6 +7,8 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { deleteCategory, deleteSubcategory, type DeleteEntryResult, type LedgerDeps } from '../api/ledger';
+import { ProblemAlert } from '../shared/ProblemAlert';
+import { writeFailureView, type AlertView } from './alert-view';
 import type { DeleteSummary } from './category-model';
 import {
   CANCEL_DELETE,
@@ -49,6 +51,7 @@ export function DeleteCategoryDialog(props: DeleteCategoryDialogProps): ReactEle
   const cancelRef = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [alert, setAlert] = useState<AlertView | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -74,6 +77,7 @@ export function DeleteCategoryDialog(props: DeleteCategoryDialogProps): ReactEle
     if (inFlight.current) {
       return;
     }
+    setAlert(null);
     onSubmitStart();
     inFlight.current = true;
     setBusy(true);
@@ -86,6 +90,10 @@ export function DeleteCategoryDialog(props: DeleteCategoryDialogProps): ReactEle
     } finally {
       inFlight.current = false;
       setBusy(false);
+    }
+    // A success or a gone entry closes the dialog; every failure is said here and focus stays.
+    if (result.kind !== 'deleted' && result.kind !== 'not-found') {
+      setAlert(writeFailureView(result));
     }
     onOutcome(result);
   }
@@ -122,6 +130,7 @@ export function DeleteCategoryDialog(props: DeleteCategoryDialogProps): ReactEle
         ) : null}
         <p>{NO_TRANSACTION_DELETED}</p>
       </div>
+      {alert !== null ? <ProblemAlert text={alert.text} signIn={alert.signIn} /> : null}
       <div className="actions">
         <button type="button" className="secondary" ref={cancelRef} onClick={cancel}>
           {CANCEL_DELETE}

@@ -1168,7 +1168,217 @@ test.describe('categories on the lines and in the forms (#461)', () => {
   });
 });
 
+test.describe('choosing, changing and keeping a choice (#461)', () => {
+  /** Opens the edit dialog of the coffee line, lets the test choose, saves and waits for the close. */
+  async function editCoffee(page: Page, choose: (dialog: Scope) => Promise<unknown>): Promise<void> {
+    await editButton(page, LABEL_COFFEE).click();
+    const dialog = editDialog(page);
+    await choose(dialog);
+    await dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  test('a space above the limits offers and assigns every entry', async ({ page, baseURL }) => {
+    const categoryId = (index: number): string => `b4000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+    const subcategoryId = (index: number): string => `b5000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+    const many = Array.from({ length: 7 }, (_, index) =>
+      seed(
+        categoryId(index),
+        `Group ${String(index)}`,
+        index === 6
+          ? Array.from({ length: 8 }, (_unused, inner) => sub(subcategoryId(inner), `Part ${String(inner)}`))
+          : [],
+      ),
+    );
+    const stubs = await openWith(page, baseURL, [], many);
+    const main = page.getByRole('main');
+    expect(await optionTexts(categorySelect(main))).toEqual([
+      'Uncategorised',
+      ...Array.from({ length: 7 }, (_, index) => `Group ${String(index)}`),
+    ]);
+    await fillAdd(page);
+    await categorySelect(main).selectOption(categoryId(6));
+    expect(await optionTexts(subcategorySelect(main))).toEqual([
+      'None',
+      ...Array.from({ length: 8 }, (_, index) => `Part ${String(index)}`),
+    ]);
+    await subcategorySelect(main).selectOption(subcategoryId(7));
+    await addButton(page).click();
+    await expect(categoryTextOf(page, 'Typed payee').locator('span')).toHaveText(['Group 6', 'Part 7']);
+    expect(stubs.transactions.posts[0]?.body).toMatchObject({
+      categoryId: categoryId(6),
+      subcategoryId: subcategoryId(7),
+    });
+  });
+
+  test('an add with a category only shows the category alone', async ({ page, baseURL }) => {
+    const stubs = await openWith(page, baseURL, [], billsList());
+    await fillAdd(page);
+    await categorySelect(page.getByRole('main')).selectOption(ID_BILLS);
+    await addButton(page).click();
+    await expect(categoryTextOf(page, 'Typed payee').locator('span')).toHaveText(['Bills']);
+    expect(stubs.transactions.posts[0]?.body).toMatchObject({ categoryId: ID_BILLS });
+    expect(stubs.transactions.posts[0]?.body).not.toHaveProperty('subcategoryId');
+  });
+
+  test('a person narrows, changes and removes a choice, and sees it on the line', async ({ page, baseURL }) => {
+    const stubs = await openWith(page, baseURL, [coffeeInBills()], billsList());
+    const shown = categoryTextOf(page, 'Coffee House');
+    const lastPut = (): unknown => stubs.transactions.puts.at(-1)?.body;
+
+    // Category only to both levels.
+    await editCoffee(page, (dialog) => subcategorySelect(dialog).selectOption(ID_WATER));
+    await expect(shown.locator('span')).toHaveText(['Bills', 'Water']);
+    expect(lastPut()).toMatchObject({ categoryId: ID_BILLS, subcategoryId: ID_WATER });
+
+    // Both levels to the category only.
+    await editCoffee(page, (dialog) => subcategorySelect(dialog).selectOption({ value: '' }));
+    await expect(shown.locator('span')).toHaveText(['Bills']);
+    expect(lastPut()).toMatchObject({ categoryId: ID_BILLS, subcategoryId: null });
+
+    // Both levels to another category.
+    await editCoffee(page, (dialog) => subcategorySelect(dialog).selectOption(ID_GAS));
+    await expect(shown.locator('span')).toHaveText(['Bills', 'gas']);
+    await editCoffee(page, (dialog) => categorySelect(dialog).selectOption(ID_TRAVEL_CATEGORY));
+    await expect(shown.locator('span')).toHaveText(['Travel']);
+    expect(lastPut()).toMatchObject({ categoryId: ID_TRAVEL_CATEGORY, subcategoryId: null });
+
+    // To no choice.
+    await editCoffee(page, (dialog) => categorySelect(dialog).selectOption({ value: '' }));
+    await expect(shown).toHaveText('Uncategorised');
+    expect(lastPut()).toMatchObject({ categoryId: null, subcategoryId: null });
+    expect(stubs.transactions.puts).toHaveLength(5);
+  });
+
+  test('a member assigns a category to a transaction', async ({ page, baseURL }) => {
+    const stubs = await stubTransactionsPage(page, [transaction({ createdBy: 'member' })], {
+      categories: billsList(),
+      role: 'member',
+    });
+    await openTransactions(page, requireBase(baseURL));
+    await expect(categorySelect(page.getByRole('main'))).toBeVisible();
+    await editCoffee(page, async (dialog) => {
+      await expect(subcategorySelect(dialog)).toBeVisible();
+      await categorySelect(dialog).selectOption(ID_BILLS);
+    });
+    await expect(categoryTextOf(page, 'Coffee House').locator('span')).toHaveText(['Bills']);
+    expect(stubs.transactions.puts[0]?.body).toMatchObject({ categoryId: ID_BILLS, subcategoryId: null });
+  });
+
+  test('an income takes the same list', async ({ page, baseURL }) => {
+    const stubs = await openWith(page, baseURL, [], billsList());
+    const main = page.getByRole('main');
+    const spendingChoices = await optionTexts(categorySelect(main));
+    await fillAdd(page);
+    await page.getByLabel('Income', { exact: true }).check();
+    expect(await optionTexts(categorySelect(main))).toEqual(spendingChoices);
+    await categorySelect(main).selectOption(ID_BILLS);
+    await addButton(page).click();
+    await expect(categoryTextOf(page, 'Typed payee').locator('span')).toHaveText(['Bills']);
+    expect(stubs.transactions.posts[0]?.body).toMatchObject({ direction: 'income', categoryId: ID_BILLS });
+  });
+
+  test('the choice stays through an amount change and a move to a JPY account', async ({ page, baseURL }) => {
+    const stubs = await openWith(page, baseURL, [coffeeInBills({ subcategoryId: ID_WATER })], billsList());
+    await editCoffee(page, (dialog) => dialog.getByLabel('Amount in EUR', { exact: true }).fill('9.00'));
+    const changed = editButton(page, 'Coffee House, 2026-12-05, -9.00 EUR');
+    await expect(changed).toBeVisible();
+    expect(stubs.transactions.puts[0]?.body).toMatchObject({ categoryId: ID_BILLS, subcategoryId: ID_WATER });
+
+    await changed.click();
+    const dialog = editDialog(page);
+    await dialog.getByLabel('Account', { exact: true }).selectOption(ID_TRAVEL);
+    await dialog.getByLabel('Amount in JPY', { exact: true }).fill('9');
+    await dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(stubs.transactions.puts[1]?.body).toMatchObject({
+      accountId: ID_TRAVEL,
+      categoryId: ID_BILLS,
+      subcategoryId: ID_WATER,
+    });
+  });
+
+  test('undo brings the line back with its category and sub-category', async ({ page, baseURL }) => {
+    await stubTransactionsPage(page, [rentWithWater()], { categories: billsList() });
+    await openTransactions(page, requireBase(baseURL), { clock: true });
+    await deleteLine(page, { id: ID_RENT, line: LABEL_RENT, entry: 'Landlord' });
+    await expect(lineOf(page, 'Landlord')).toHaveCount(0);
+    await undoButton(page, 'Landlord').click();
+    await expect(categoryTextOf(page, 'Landlord').locator('span')).toHaveText(['Bills', 'Water']);
+  });
+
+  test('assign and remove a category by keyboard alone', async ({ page, baseURL }) => {
+    const stubs = await openWith(page, baseURL, [coffee()], billsList());
+    const dialog = editDialog(page);
+    /** From the date field: direction, amount, payee, note, category. */
+    async function openAndTabToCategory(): Promise<void> {
+      await page.keyboard.press('Enter');
+      await expect(dialog.getByLabel('Date', { exact: true })).toBeFocused();
+      for (let step = 0; step < 5; step += 1) {
+        await page.keyboard.press('Tab');
+      }
+      await expect(categorySelect(dialog)).toBeFocused();
+    }
+    /** From the sub-category: account, cancel, save. */
+    async function tabToSaveAndPress(): Promise<void> {
+      for (let step = 0; step < 3; step += 1) {
+        await page.keyboard.press('Tab');
+      }
+      await expect(dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toHaveCount(0);
+    }
+
+    await editButton(page, LABEL_COFFEE).focus();
+    await openAndTabToCategory();
+    await page.keyboard.press('ArrowDown');
+    await expect(categorySelect(dialog)).toHaveValue(ID_BILLS);
+    await page.keyboard.press('Tab');
+    await expect(subcategorySelect(dialog)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(subcategorySelect(dialog)).toHaveValue(ID_WATER);
+    await tabToSaveAndPress();
+    await expect(categoryTextOf(page, 'Coffee House').locator('span')).toHaveText(['Bills', 'Water']);
+    expect(stubs.transactions.puts[0]?.body).toMatchObject({ categoryId: ID_BILLS, subcategoryId: ID_WATER });
+
+    await expect(editButton(page, LABEL_COFFEE)).toBeFocused();
+    await openAndTabToCategory();
+    await page.keyboard.press('ArrowUp');
+    await expect(categorySelect(dialog)).toHaveValue('');
+    await expect(subcategorySelect(dialog)).toHaveValue('');
+    await page.keyboard.press('Tab');
+    await expect(subcategorySelect(dialog)).toBeFocused();
+    await tabToSaveAndPress();
+    await expect(categoryTextOf(page, 'Coffee House')).toHaveText('Uncategorised');
+    expect(stubs.transactions.puts[1]?.body).toMatchObject({ categoryId: null, subcategoryId: null });
+  });
+});
+
 test.describe('the category list is never read in a loop (M461-03 b)', () => {
+  test('two lines with unknown ids cause one more read, not one per line', async ({ page, baseURL }) => {
+    const stubs = await openWith(
+      page,
+      baseURL,
+      [
+        transaction({ categoryId: ID_UNKNOWN }),
+        transaction({
+          id: '00000000-0000-4000-8000-000000000701',
+          payee: 'Grocer',
+          categoryId: ID_BILLS,
+          subcategoryId: ID_UNKNOWN,
+        }),
+      ],
+      billsList(),
+    );
+    await expect.poll(() => stubs.categories.listCount).toBe(2);
+    await editButton(page, LABEL_COFFEE).click();
+    await expect(editDialog(page).getByLabel('Date', { exact: true })).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(stubs.categories.listCount).toBe(2);
+  });
+
+
   for (const missing of ['category', 'sub-category'] as const) {
     test(`a line with a ${missing} the list does not hold: one more read and no third`, async ({ page, baseURL }) => {
       const line =

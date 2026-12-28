@@ -23,7 +23,7 @@ import {
   categoryLimitText,
   subcategoryLimitText,
 } from '../src/categories/messages';
-import { SESSION_ENDED, TOO_MANY_REQUESTS } from '../src/shared/messages';
+import { SESSION_ENDED, SIGN_IN_LABEL, TOO_MANY_REQUESTS } from '../src/shared/messages';
 import {
   ID_BILLS,
   ID_GAS,
@@ -210,6 +210,7 @@ test.describe('controls by role (S461-01)', () => {
     await page.waitForTimeout(300);
     expect(roleReads).toBe(2);
     expect(stub.writes).toHaveLength(1);
+    expect(stub.listCount).toBe(2);
   });
 });
 
@@ -304,6 +305,83 @@ test.describe('the writes', () => {
       { method: 'DELETE', path: `/api/ledger/subcategories/${ID_GAS}`, body: null, xsrf: true, confirm: 'delete' },
       { method: 'DELETE', path: `/api/ledger/categories/${ID_BILLS}`, body: null, xsrf: true, confirm: 'delete' },
     ]);
+  });
+
+  test('a member creates both levels in an empty space, and the use reads 1 of 5', async ({ page, baseURL }) => {
+    const stub = await openCategories(page, requireBase(baseURL), { categories: [], role: 'member' });
+
+    await nameField(page).fill('Bills');
+    await control(page, SUBMIT_CREATE_CATEGORY).click();
+    await expect(categoryHeading(page, 'Bills')).toBeFocused();
+    await control(page, `${ADD_SUBCATEGORY_ACTION} to Bills`).click();
+    await page.getByLabel('Sub-category name', { exact: true }).fill('Electricity');
+    await control(page, SUBMIT_ADD_SUBCATEGORY).click();
+    await expect(subcategoryName(page, 'Electricity')).toBeFocused();
+
+    await expect(categoryHeading(page, 'Bills')).toBeVisible();
+    await expect(page.locator('.limit-use')).toHaveText('1 of 5 categories used');
+    await expect(categoryItem(page, 'Bills')).toContainText('1 of 5 sub-categories used');
+    expect(stub.writes.map((write) => write.method)).toEqual(['POST', 'POST']);
+  });
+
+  test('deleting at the limit frees a place', async ({ page, baseURL }) => {
+    const five = Array.from({ length: 5 }, (_, index) =>
+      seed(`b4000000-0000-4000-8000-${String(index).padStart(12, '0')}`, `Group ${String(index)}`),
+    );
+    const stub = await openCategories(page, requireBase(baseURL), { categories: five });
+    await expect(page.locator('.limit-use')).toHaveText('5 of 5 categories used');
+
+    await control(page, `${DELETE_ACTION} Group 2`).click();
+    await control(page, CONFIRM_DELETE).click();
+    await expect(page.locator('.limit-use')).toHaveText('4 of 5 categories used');
+
+    await nameField(page).fill('New group');
+    await control(page, SUBMIT_CREATE_CATEGORY).click();
+    await expect(categoryStatus(page)).toHaveText('Category added: New group.');
+    await expect(categoryHeading(page, 'New group')).toBeVisible();
+    await expect(page.locator('.limit-use')).toHaveText('5 of 5 categories used');
+    expect(stub.writes.map((write) => write.method)).toEqual(['DELETE', 'POST']);
+  });
+
+  test('a delete answered 500 keeps the dialog, reads the list once and sends nothing again', async ({
+    page,
+    baseURL,
+    monitor,
+  }) => {
+    monitor.allowConsoleErrors = true; // the browser logs the stubbed 500
+    const stub = await openCategories(page, requireBase(baseURL), {
+      prepare: (prepared) => {
+        prepared.writeOutcome = () => categoryProblem(500);
+      },
+    });
+    await control(page, `${DELETE_ACTION} Bills`).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete Bills and its 2 sub-categories?', exact: true });
+    await dialog.getByRole('button', { name: CONFIRM_DELETE, exact: true }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(WRITE_FAILED);
+    await expect.poll(() => stub.listCount).toBe(2);
+    await page.waitForTimeout(300);
+    expect(stub.listCount).toBe(2);
+    expect(stub.writes).toHaveLength(1);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: CONFIRM_DELETE, exact: true })).toBeFocused();
+  });
+
+  test('a delete answered 401 shows the sign-in prompt in the dialog', async ({ page, baseURL, monitor }) => {
+    monitor.allowConsoleErrors = true; // the browser logs the stubbed 401
+    const stub = await openCategories(page, requireBase(baseURL), {
+      prepare: (prepared) => {
+        prepared.writeOutcome = () => categoryProblem(401);
+      },
+    });
+    await control(page, `${DELETE_ACTION} Bills`).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete Bills and its 2 sub-categories?', exact: true });
+    await dialog.getByRole('button', { name: CONFIRM_DELETE, exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText(SESSION_ENDED);
+    await expect(dialog.getByRole('link', { name: SIGN_IN_LABEL, exact: true })).toHaveAttribute(
+      'href',
+      /^\/bff\/login\?returnUrl=/,
+    );
+    expect(stub.writes).toHaveLength(1);
   });
 
   interface Refusal {
@@ -593,6 +671,13 @@ test.describe('keyboard and reflow', () => {
     await page.keyboard.press('Enter');
     await expect(categoryHeading(page, 'Home')).toBeFocused();
 
+    await control(page, `${ADD_SUBCATEGORY_ACTION} to Travel`).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Sub-category name', { exact: true })).toBeFocused();
+    await page.keyboard.type('Fuel');
+    await page.keyboard.press('Enter');
+    await expect(subcategoryName(page, 'Fuel')).toBeFocused();
+
     await control(page, `${RENAME_ACTION} Home`).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+a');
@@ -614,7 +699,7 @@ test.describe('keyboard and reflow', () => {
     await expect(control(page, CONFIRM_DELETE)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(listHeadingOfCategories(page)).toBeFocused();
-    expect(stub.writes).toHaveLength(4);
+    expect(stub.writes).toHaveLength(5);
   });
 
   test('the page and the dialog need no horizontal scrolling at 320 CSS pixels', async ({ page, baseURL }) => {
