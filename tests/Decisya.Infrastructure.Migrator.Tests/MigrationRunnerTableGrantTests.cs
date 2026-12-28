@@ -14,24 +14,28 @@ public sealed class MigrationRunnerTableGrantTests
     private const string History = "__EFMigrationsHistory";
 
     [Fact]
-    public void The_ledger_role_holds_exactly_two_per_table_grants_DELETE_on_the_accounts_and_transactions_tables()
+    public void The_ledger_role_holds_exactly_four_per_table_DELETE_grants_on_accounts_transactions_categories_and_subcategories()
     {
-        // #413 G2 R-413-9: DELETE on accounts (#393) and on transactions (the purge of expired deletions); never on
-        // payees (G2 Q-5 A) or account_books.
+        // #413 G2 R-413-9: DELETE on accounts (#393) and on transactions (the purge of expired deletions); #460 adds the
+        // two category levels; never on payees (G2 Q-5 A), account_books or category_books.
         MigrationRunner.LedgerTableGrants.Should().BeEquivalentTo(
         [
             new MigrationRunner.TableGrant(LedgerModule.AccountsTable, "DELETE"),
             new MigrationRunner.TableGrant(LedgerModule.TransactionsTable, "DELETE"),
+            new MigrationRunner.TableGrant(LedgerModule.CategoriesTable, "DELETE"),
+            new MigrationRunner.TableGrant(LedgerModule.SubcategoriesTable, "DELETE"),
         ]);
         LedgerModule.AccountsTable.Should().Be("accounts");
         LedgerModule.TransactionsTable.Should().Be("transactions");
+        LedgerModule.CategoriesTable.Should().Be("categories");
+        LedgerModule.SubcategoriesTable.Should().Be("subcategories");
     }
 
     [Fact]
-    public void The_ledger_role_holds_no_DELETE_on_the_payees_or_account_books_tables()
+    public void The_ledger_role_holds_no_DELETE_on_the_payees_account_books_or_category_books_tables()
     {
         MigrationRunner.LedgerTableGrants.Select(g => g.Table).Should()
-            .NotContain([LedgerModule.PayeesTable, "account_books"]);
+            .NotContain([LedgerModule.PayeesTable, "account_books", LedgerModule.CategoryBooksTable]);
         MigrationRunner.LedgerTableGrants.Should().OnlyContain(g => g.Privilege == "DELETE");
     }
 

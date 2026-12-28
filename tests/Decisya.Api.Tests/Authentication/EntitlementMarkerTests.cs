@@ -96,7 +96,7 @@ public class EntitlementMarkerTests : IDisposable
         var (fallback, resolved) = await ServicesAsync("/api/ledger");
 
         fallback.AuthenticationSchemes.Should().NotBeEmpty("the live fallback names its scheme, so a dropped Combine is visible here");
-        resolved.Should().HaveCount(16, "the sixteen ledger operations (seven for accounts, nine for transactions)");
+        resolved.Should().HaveCount(25, "the twenty-five ledger operations (seven for accounts, nine for transactions, nine for categories)");
         foreach (var (endpoint, combined) in resolved)
         {
             combined.Should().NotBeNull(Describe(endpoint));
@@ -131,9 +131,11 @@ public class EntitlementMarkerTests : IDisposable
         var (_, resolved) = await ServicesAsync("/api/ledger");
         var endpoints = resolved.Select(r => r.Endpoint).ToList();
 
-        endpoints.Should().HaveCount(16);
+        endpoints.Should().HaveCount(25);
         var accountWrites = 0;
         var transactionWrites = 0;
+        var categoryOwnerWrites = 0;
+        var categoryMemberWrites = 0;
         var reads = 0;
         foreach (var endpoint in endpoints)
         {
@@ -155,6 +157,21 @@ public class EntitlementMarkerTests : IDisposable
                 carriesOwner.Should().BeFalse($"{Describe(endpoint)}: members read (R-L13)");
                 carriesOperation.Should().BeFalse($"{Describe(endpoint)}: a read carries no operation metadata");
             }
+            else if (endpoint.RoutePattern.RawText!.StartsWith("/api/ledger/categories", StringComparison.OrdinalIgnoreCase)
+                || endpoint.RoutePattern.RawText!.StartsWith("/api/ledger/subcategories", StringComparison.OrdinalIgnoreCase))
+            {
+                // #460 (A9): owners and members create; rename, move and delete are the owner's.
+                carriesOperation.Should().BeTrue($"{Describe(endpoint)}: every write carries its operation metadata");
+                if (carriesOwner)
+                {
+                    categoryOwnerWrites++;
+                }
+                else
+                {
+                    categoryMemberWrites++;
+                    method.Should().Be("POST", $"{Describe(endpoint)}: only the two creates are open to members");
+                }
+            }
             else if (isAccountRoute)
             {
                 accountWrites++;
@@ -169,19 +186,21 @@ public class EntitlementMarkerTests : IDisposable
             }
         }
 
-        reads.Should().Be(4, "accounts list, account, transaction, register");
+        reads.Should().Be(6, "accounts list, account, transaction, register, categories list, category");
+        categoryOwnerWrites.Should().Be(5, "two renames, the move and two deletes");
+        categoryMemberWrites.Should().Be(2, "the two creates");
         accountWrites.Should().Be(5);
         transactionWrites.Should().Be(7, "five transaction writes plus the set-balance create and the balance-adjustment edit (#394, Q4 A)");
     }
 
     /// <summary>
-    /// Issue #394, G2 R-394-6 and G3 M394-01 (b): a positive list, so no test exempts a path prefix and no count is lowered. The sixteen ledger operations
-    /// by method and pattern: exactly the five account writes carry the owner policy; exactly the seven transaction writes (the two new routes among them,
-    /// <c>POST /accounts/{id}/balance-adjustments</c> and <c>PUT /transactions/{id}/balance-adjustment</c>) carry an operation and no owner policy; the four
-    /// reads carry neither. None carries the membership skip or the no-entitlement marker, and every one holds the entitlement policy of the group.
+    /// Issue #394, G2 R-394-6 and G3 M394-01 (b), extended by #460 (R-460-6): a positive list, so no test exempts a path prefix and no count is lowered. The
+    /// twenty-five ledger operations by method and pattern: exactly the five account writes and the five category renames, move and deletes carry the owner
+    /// policy; the seven transaction writes and the two category creates carry an operation and no owner policy; the six reads carry neither. None carries
+    /// the membership skip or the no-entitlement marker, and every one holds the entitlement policy of the group.
     /// </summary>
     [Fact]
-    public async Task The_ledger_operations_are_exactly_these_sixteen_with_the_owner_policy_on_exactly_the_five_account_writes()
+    public async Task The_ledger_operations_are_exactly_these_twenty_five_with_the_owner_policy_on_exactly_the_account_and_category_owner_writes()
     {
         var (_, resolved) = await ServicesAsync("/api/ledger");
 
@@ -216,6 +235,15 @@ public class EntitlementMarkerTests : IDisposable
             ("POST /api/ledger/transactions/{transactionId}/undo-extension", false, true),
             ("POST /api/ledger/accounts/{accountId}/balance-adjustments", false, true),
             ("PUT /api/ledger/transactions/{transactionId}/balance-adjustment", false, true),
+            ("GET /api/ledger/categories", false, false),
+            ("GET /api/ledger/categories/{categoryId}", false, false),
+            ("POST /api/ledger/categories", false, true),
+            ("PUT /api/ledger/categories/{categoryId}/name", true, true),
+            ("DELETE /api/ledger/categories/{categoryId}", true, true),
+            ("POST /api/ledger/categories/{categoryId}/subcategories", false, true),
+            ("PUT /api/ledger/subcategories/{subcategoryId}/name", true, true),
+            ("PUT /api/ledger/subcategories/{subcategoryId}/category", true, true),
+            ("DELETE /api/ledger/subcategories/{subcategoryId}", true, true),
         };
 
         actual.Select(a => (a.Route, a.Owner, a.Operation)).Should().BeEquivalentTo(expected);

@@ -25,6 +25,9 @@ internal sealed class EditTransactionHandler(
     IClock clock,
     ILogger<EditTransactionHandler> logger)
 {
+    private const string CategoryForeignKey = "fk_transactions_category";
+    private const string SubcategoryForeignKey = "fk_transactions_subcategory";
+
     public async Task<TransactionCommandResult> HandleAsync(EditTransaction command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -135,6 +138,15 @@ internal sealed class EditTransactionHandler(
             return new TransactionCommandResult(TransactionOutcome.CurrencyMismatch);
         }
 
+        // Issue #460: one answer for every choice that is not the space's. An adjustment's command carries no choice.
+        var resolved = await CategoryChoiceResolver
+            .ResolveAsync(db, command.CategoryId, command.SubcategoryId, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolved is not { } choice)
+        {
+            return new TransactionCommandResult(TransactionOutcome.CategoryUnavailable);
+        }
+
         // An adjustment has no payee (issue #394, A16): the stored payee is read for an ordinary row only.
         var isAdjustment = transaction.Kind == TransactionKind.BalanceAdjustment;
         string? storedPayee = null;
@@ -156,7 +168,15 @@ internal sealed class EditTransactionHandler(
 
         var amountMinor = command.Amount.ToMinorUnits();
         var signed = TransactionDirectionText.Signed(command.Direction, amountMinor);
-        if (transaction.SameAs(destinationId, command.Date, signed, isAdjustment ? null : payee?.Value, storedPayee, command.Note))
+        if (transaction.SameAs(
+            destinationId,
+            command.Date,
+            signed,
+            isAdjustment ? null : payee?.Value,
+            storedPayee,
+            command.Note,
+            choice.StoredCategoryId,
+            choice.StoredSubcategoryId))
         {
             return new TransactionCommandResult(TransactionOutcome.TransactionUnchanged);
         }
@@ -189,10 +209,18 @@ internal sealed class EditTransactionHandler(
         else
         {
             var payeeId = await PayeeBook.ResolveAsync(db, tenantId, payee!.Value, now, cancellationToken).ConfigureAwait(false);
-            transaction.Edit(destinationId, destination.Currency, command.Date, command.Direction, amountMinor, payeeId, command.Note, actor);
+            transaction.Edit(destinationId, destination.Currency, command.Date, command.Direction, amountMinor, payeeId, command.Note, choice, actor);
         }
 
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ForeignKeyViolation.Is(ex, CategoryForeignKey)
+            || ForeignKeyViolation.Is(ex, SubcategoryForeignKey))
+        {
+            return new TransactionCommandResult(TransactionOutcome.CategoryUnavailable);
+        }
 
         await audit.AppendAsync(
             new AuditEntry(tenantId, AuditAction.LedgerTransactionUpdate, null, transaction.Id),
@@ -203,7 +231,7 @@ internal sealed class EditTransactionHandler(
         LedgerTelemetry.RecordPurged(purged);
         return new TransactionCommandResult(
             TransactionOutcome.Succeeded,
-            TransactionMapper.ToDto(transaction, isAdjustment ? null : payee!.Value.Value, actor, members),
+            TransactionMapper.ToDto(transaction, isAdjustment ? null : payee!.Value.Value, choice.CategoryId, actor, members),
             null,
             transaction.Id);
     }

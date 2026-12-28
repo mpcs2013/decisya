@@ -40,7 +40,18 @@ public sealed partial class LedgerEndpointPostgresTests
 
     private static string TxEditBody(
         string version, string accountId, string date, string direction, long minor, string currency, string payee, string? note = null) =>
-        JsonSerializer.Serialize(new { version, accountId, date, direction, amount = new { amountMinor = minor, currency }, payee, note });
+        JsonSerializer.Serialize(new
+        {
+            version,
+            accountId,
+            date,
+            direction,
+            amount = new { amountMinor = minor, currency },
+            payee,
+            note,
+            categoryId = (string?)null,
+            subcategoryId = (string?)null,
+        });
 
     private static string TxQuote(string text) => "\"" + text + "\"";
 
@@ -92,6 +103,13 @@ public sealed partial class LedgerEndpointPostgresTests
         else if (version is not null)
         {
             parts.Add("\"note\":null");
+        }
+
+        // #460 (G2 D9): an edit carries both choice members, null allowed; a create leaves them out.
+        if (version is not null && extra?.Contains("categoryId", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            parts.Add("\"categoryId\":null");
+            parts.Add("\"subcategoryId\":null");
         }
 
         if (extra is not null)
@@ -827,7 +845,8 @@ public sealed partial class LedgerEndpointPostgresTests
             foreach (var item in items)
             {
                 item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-                    ["id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter"]);
+                    ["id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter",
+                     "categoryId", "subcategoryId"]);
                 TxActorValues.Should().Contain(item.GetProperty("createdBy").GetString()!);
                 TxActorValues.Should().Contain(item.GetProperty("lastEditedBy").GetString()!);
             }

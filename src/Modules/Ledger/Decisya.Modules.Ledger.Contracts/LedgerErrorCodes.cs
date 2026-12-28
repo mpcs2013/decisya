@@ -92,4 +92,22 @@ public static class LedgerErrorCodes
 
     /// <summary>The transaction's kind does not match the edit route (409).</summary>
     public const string TransactionKindMismatch = "ledger.transaction_kind_mismatch";
+
+    /// <summary>A category or sub-category name is not allowed (400).</summary>
+    public const string CategoryNameInvalid = "ledger.category_name_invalid";
+
+    /// <summary>The name is already in use at the same place (409).</summary>
+    public const string CategoryNameInUse = "ledger.category_name_in_use";
+
+    /// <summary>The space already holds the most categories it may hold (409, the body carries <c>limit</c>).</summary>
+    public const string CategoryLimitReached = "ledger.category_limit_reached";
+
+    /// <summary>The category already holds the most sub-categories it may hold (409, the body carries <c>limit</c>).</summary>
+    public const string SubcategoryLimitReached = "ledger.subcategory_limit_reached";
+
+    /// <summary>A rename to the same name, or a move to the sub-category's own category (409).</summary>
+    public const string CategoryUnchanged = "ledger.category_unchanged";
+
+    /// <summary>A transaction's choice is unknown, deleted, another space's or a sub-category of another category (409).</summary>
+    public const string CategoryUnavailable = "ledger.category_unavailable";
 }

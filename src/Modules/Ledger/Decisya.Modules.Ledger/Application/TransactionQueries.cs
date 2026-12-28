@@ -22,7 +22,9 @@ internal sealed record TransactionRow(
     PersonId LastEditedBy,
     long Version,
     Instant CreatedAt,
-    TransactionKind Kind);
+    TransactionKind Kind,
+    Guid? CategoryId,
+    Guid? SubcategoryId);
 
 /// <summary>
 /// The two transaction reads (issue #413, G2 "TransactionQueries"): one live transaction, and one account's register
@@ -52,6 +54,10 @@ internal sealed class TransactionQueries(
                 {
                     Transaction = t,
                     Payee = db.Payees.Where(p => p.Id == t.PayeeId).Select(p => (string?)p.Name).FirstOrDefault(),
+
+                    // Issue #460: the effective category, COALESCE over the sub-category's current parent.
+                    CategoryId = t.CategoryId
+                        ?? db.Subcategories.Where(s => s.Id == t.SubcategoryId).Select(s => (Guid?)s.CategoryId).FirstOrDefault(),
                 })
                 .SingleOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -69,7 +75,7 @@ internal sealed class TransactionQueries(
             LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
             LedgerTelemetry.Record(LedgerTelemetry.OperationTransactionGet, LedgerTelemetry.ResultOk, LedgerTelemetry.ReasonNone);
 
-            return TransactionMapper.ToDto(found.Transaction, found.Payee, caller.PersonId, members);
+            return TransactionMapper.ToDto(found.Transaction, found.Payee, found.CategoryId, caller.PersonId, members);
         }
         catch (Exception)
         {
@@ -153,6 +159,9 @@ internal sealed class TransactionQueries(
                             t.Version,
                             t.CreatedAt,
                             t.Kind,
+                            CategoryId = t.CategoryId
+                                ?? db.Subcategories.Where(s => s.Id == t.SubcategoryId).Select(s => (Guid?)s.CategoryId).FirstOrDefault(),
+                            t.SubcategoryId,
                         })
                         .ToList(),
                 })
@@ -172,7 +181,7 @@ internal sealed class TransactionQueries(
             {
                 rows.Add(new TransactionRow(
                     row.Id, row.AccountId, row.OccurredOn, row.AmountMinor, row.Payee, row.Note,
-                    row.CreatedBy, row.LastEditedBy, row.Version, row.CreatedAt, row.Kind));
+                    row.CreatedBy, row.LastEditedBy, row.Version, row.CreatedAt, row.Kind, row.CategoryId, row.SubcategoryId));
             }
 
             var hasNext = rows.Count > pageSize;

@@ -523,6 +523,292 @@
         "security": [ { "bffSession": [] } ],
         "x-decisya-feature": "ledger.transactions"
       }
+    },
+    "/api/ledger/categories": {
+      "get": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_ListCategories",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryListResponse" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      },
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_CreateCategory",
+        "parameters": [
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryNameRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": { "Location": { "description": "/api/ledger/categories/{id}", "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/categories/{categoryId}": {
+      "get": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_GetCategory",
+        "parameters": [
+          { "name": "categoryId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDto" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      },
+      "delete": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_DeleteCategory",
+        "parameters": [
+          { "name": "categoryId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "Decisya-Confirm", "in": "header", "required": true, "schema": { "type": "string", "enum": [ "delete" ] } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/categories/{categoryId}/name": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_RenameCategory",
+        "parameters": [
+          { "name": "categoryId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryNameRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/categories/{categoryId}/subcategories": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_CreateSubcategory",
+        "parameters": [
+          { "name": "categoryId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryNameRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": { "Location": { "description": "/api/ledger/categories/{id}", "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubcategoryDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/subcategories/{subcategoryId}/name": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_RenameSubcategory",
+        "parameters": [
+          { "name": "subcategoryId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryNameRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubcategoryDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/subcategories/{subcategoryId}/category": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_MoveSubcategory",
+        "parameters": [
+          { "name": "subcategoryId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MoveSubcategoryRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubcategoryDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/subcategories/{subcategoryId}": {
+      "delete": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_DeleteSubcategory",
+        "parameters": [
+          { "name": "subcategoryId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "Decisya-Confirm", "in": "header", "required": true, "schema": { "type": "string", "enum": [ "delete" ] } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
     }
   },
   "components": {
@@ -642,7 +928,13 @@
               "ledger.balance_changed",
               "ledger.balance_unchanged",
               "ledger.adjustment_out_of_range",
-              "ledger.transaction_kind_mismatch"
+              "ledger.transaction_kind_mismatch",
+              "ledger.category_name_invalid",
+              "ledger.category_name_in_use",
+              "ledger.category_limit_reached",
+              "ledger.subcategory_limit_reached",
+              "ledger.category_unchanged",
+              "ledger.category_unavailable"
             ]
           },
           "limit": { "type": "integer", "format": "int32" },
@@ -666,12 +958,14 @@
           "direction": { "type": "string", "enum": [ "income", "spending" ] },
           "amount": { "required": [ "amountMinor", "currency" ], "type": "object", "properties": { "amountMinor": { "pattern": "^-?(?:0|[1-9]\\d*)$", "type": [ "integer", "string" ], "format": "int64" }, "currency": { "type": "string" } } },
           "payee": { "type": "string" },
-          "note": { "type": [ "null", "string" ] }
+          "note": { "type": [ "null", "string" ] },
+          "categoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "subcategoryId": { "type": [ "null", "string" ], "format": "uuid" }
         },
         "additionalProperties": false
       },
       "EditTransactionRequest": {
-        "required": [ "version", "accountId", "date", "direction", "amount", "payee", "note" ],
+        "required": [ "version", "accountId", "date", "direction", "amount", "payee", "note", "categoryId", "subcategoryId" ],
         "type": "object",
         "properties": {
           "version": { "type": "string" },
@@ -680,7 +974,9 @@
           "direction": { "type": "string", "enum": [ "income", "spending" ] },
           "amount": { "required": [ "amountMinor", "currency" ], "type": "object", "properties": { "amountMinor": { "pattern": "^-?(?:0|[1-9]\\d*)$", "type": [ "integer", "string" ], "format": "int64" }, "currency": { "type": "string" } } },
           "payee": { "type": "string" },
-          "note": { "type": [ "null", "string" ] }
+          "note": { "type": [ "null", "string" ] },
+          "categoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "subcategoryId": { "type": [ "null", "string" ], "format": "uuid" }
         },
         "additionalProperties": false
       },
@@ -714,7 +1010,7 @@
         }
       },
       "TransactionDto": {
-        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version" ],
+        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "categoryId", "subcategoryId" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -727,7 +1023,9 @@
           "note": { "type": [ "null", "string" ] },
           "createdBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "lastEditedBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
-          "version": { "type": "string" }
+          "version": { "type": "string" },
+          "categoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "subcategoryId": { "type": [ "null", "string" ], "format": "uuid" }
         },
         "if": { "required": [ "kind" ], "properties": { "kind": { "const": "balanceAdjustment" } } },
         "then": { "properties": { "payee": { "type": "null" }, "note": { "type": "null" } } },
@@ -744,7 +1042,7 @@
         }
       },
       "TransactionListItemDto": {
-        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter" ],
+        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "note", "createdBy", "lastEditedBy", "version", "balanceAfter", "categoryId", "subcategoryId" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -758,7 +1056,9 @@
           "createdBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "lastEditedBy": { "type": "string", "enum": [ "you", "member", "formerMember" ] },
           "version": { "type": "string" },
-          "balanceAfter": { "$ref": "#/components/schemas/MoneyDto" }
+          "balanceAfter": { "$ref": "#/components/schemas/MoneyDto" },
+          "categoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "subcategoryId": { "type": [ "null", "string" ], "format": "uuid" }
         },
         "if": { "required": [ "kind" ], "properties": { "kind": { "const": "balanceAdjustment" } } },
         "then": { "properties": { "payee": { "type": "null" }, "note": { "type": "null" } } },
@@ -772,6 +1072,59 @@
           "balance": { "$ref": "#/components/schemas/MoneyDto" },
           "pageSize": { "type": "integer", "format": "int32" },
           "nextCursor": { "type": [ "null", "string" ] }
+        }
+      },
+      "CategoryNameRequest": {
+        "required": [ "name" ],
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "MoveSubcategoryRequest": {
+        "required": [ "categoryId" ],
+        "type": "object",
+        "properties": {
+          "categoryId": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "CategoryUsageDto": {
+        "required": [ "used", "limit" ],
+        "type": "object",
+        "properties": {
+          "used": { "type": "integer", "format": "int32" },
+          "limit": { "type": [ "null", "integer" ], "format": "int32" }
+        }
+      },
+      "SubcategoryDto": {
+        "required": [ "id", "categoryId", "name", "transactionCount" ],
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "categoryId": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "transactionCount": { "type": "integer", "format": "int32" }
+        }
+      },
+      "CategoryDto": {
+        "required": [ "id", "name", "transactionCount", "subcategories", "subcategoryUsage" ],
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "transactionCount": { "type": "integer", "format": "int32" },
+          "subcategories": { "type": "array", "items": { "$ref": "#/components/schemas/SubcategoryDto" } },
+          "subcategoryUsage": { "$ref": "#/components/schemas/CategoryUsageDto" }
+        }
+      },
+      "CategoryListResponse": {
+        "required": [ "categories", "usage" ],
+        "type": "object",
+        "properties": {
+          "categories": { "type": "array", "items": { "$ref": "#/components/schemas/CategoryDto" } },
+          "usage": { "$ref": "#/components/schemas/CategoryUsageDto" }
         }
       }
     },

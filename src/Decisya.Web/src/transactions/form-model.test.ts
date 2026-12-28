@@ -37,6 +37,8 @@ function values(overrides: Partial<TransactionValues> = {}): TransactionValues {
     amount: '45.50',
     payee: 'Albert Heijn',
     note: 'weekly shop',
+    categoryId: null,
+    subcategoryId: null,
     ...overrides,
   };
 }
@@ -152,8 +154,17 @@ describe('validateTransaction', () => {
         amount: { minor: 4550n, currency: 'EUR' },
         payee: 'Albert Heijn',
         note: 'weekly shop',
+        categoryId: null,
+        subcategoryId: null,
       },
     });
+  });
+
+  it('carries the stored choice into the input unchanged', () => {
+    const categoryId = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d21';
+    const subcategoryId = '0192f6c2-7b1e-7a3c-9d4e-5f6a7b8c9d22';
+    const result = validateTransaction(values({ categoryId, subcategoryId }), EUR);
+    expect(result.ok && result.input).toMatchObject({ categoryId, subcategoryId });
   });
 
   it.each([
@@ -197,7 +208,7 @@ describe('validateTransaction', () => {
 
   it('reports every error and the first in field order', () => {
     const result = validateTransaction(
-      { date: '2026-02-30', direction: '', amount: '0', payee: '', note: 'a'.repeat(501) },
+      values({ date: '2026-02-30', direction: '', amount: '0', payee: '', note: 'a'.repeat(501) }),
       EUR,
     );
     expect(result.ok).toBe(false);
@@ -271,7 +282,7 @@ describe('validateAdjustmentEdit', () => {
   });
 
   it('reports the date, the direction and the amount, never a payee or a note error', () => {
-    const result = validateAdjustmentEdit({ date: '2026-02-30', direction: '', amount: '0', payee: '', note: '' }, EUR);
+    const result = validateAdjustmentEdit(values({ date: '2026-02-30', direction: '', amount: '0', payee: '', note: '' }), EUR);
     expect(result).toEqual({
       ok: false,
       errors: { date: FIELD_DATE_FORMAT, direction: FIELD_DIRECTION_MISSING, amount: FIELD_AMOUNT_ZERO },

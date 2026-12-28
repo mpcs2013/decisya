@@ -140,7 +140,7 @@ public sealed class LedgerActorViewTests
         var transaction = TransactionSamples.Record(Caller);
         var destination = Guid.Parse("0197c8a0-0000-7000-8000-0000000000aa");
 
-        transaction.Edit(destination, Currency.FromCode("CHF"), new LocalDate(2026, 12, 11), TransactionDirection.Income, 777, TransactionSamples.PayeeId, TransactionNote.None, Colleague);
+        transaction.Edit(destination, Currency.FromCode("CHF"), new LocalDate(2026, 12, 11), TransactionDirection.Income, 777, TransactionSamples.PayeeId, TransactionNote.None, CategoryChoice.None, Colleague);
 
         transaction.AccountId.Should().Be(destination);
         transaction.CreatedBy.Should().Be(Caller);
@@ -232,5 +232,6 @@ public sealed class LedgerActorViewTests
             1500,
             TransactionSamples.PayeeId,
             TransactionNote.None,
+            CategoryChoice.None,
             actor);
 }

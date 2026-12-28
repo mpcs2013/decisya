@@ -50,6 +50,12 @@ internal sealed class LedgerTransaction : ITenantScoped
     /// <summary>The payee; null exactly when <see cref="Kind"/> is <see cref="TransactionKind.BalanceAdjustment"/> (A16).</summary>
     public Guid? PayeeId { get; private set; }
 
+    /// <summary>Set only for a category-only choice (issue #460, D2); never together with <see cref="SubcategoryId"/>.</summary>
+    public Guid? CategoryId { get; private set; }
+
+    /// <summary>Set for a choice with a sub-category; the category is then the sub-category's current parent.</summary>
+    public Guid? SubcategoryId { get; private set; }
+
     public LocalDate OccurredOn { get; private set; }
 
     public long AmountMinor { get; private set; }
@@ -90,6 +96,7 @@ internal sealed class LedgerTransaction : ITenantScoped
         long amountMinor,
         Guid payeeId,
         TransactionNote note,
+        CategoryChoice choice,
         PersonId actor,
         Instant now,
         Guid? id = null)
@@ -114,6 +121,8 @@ internal sealed class LedgerTransaction : ITenantScoped
             Id = id ?? Guid.CreateVersion7(),
             AccountId = accountId,
             PayeeId = payeeId,
+            CategoryId = choice.StoredCategoryId,
+            SubcategoryId = choice.StoredSubcategoryId,
             OccurredOn = occurredOn,
             AmountMinor = TransactionDirectionText.Signed(direction, amountMinor),
             Currency = currency,
@@ -179,16 +188,25 @@ internal sealed class LedgerTransaction : ITenantScoped
     public static Instant StoredInstant(Instant now) => Instant.FromUnixTimeTicks(now.ToUnixTimeTicks() / 10 * 10);
 
     /// <summary>
-    /// True when an edit would change nothing: the same account, date, signed amount, payee text and note. The payee
-    /// is compared by exact ordinal text, before any payee is created.
+    /// True when an edit would change nothing: the same account, date, signed amount, payee text, note and stored
+    /// category choice. The payee is compared by exact ordinal text, before any payee is created.
     /// </summary>
     public bool SameAs(
-        Guid accountId, LocalDate occurredOn, long signedAmountMinor, string? payeeName, string? storedPayeeName, TransactionNote note) =>
+        Guid accountId,
+        LocalDate occurredOn,
+        long signedAmountMinor,
+        string? payeeName,
+        string? storedPayeeName,
+        TransactionNote note,
+        Guid? categoryId,
+        Guid? subcategoryId) =>
         AccountId == accountId
         && OccurredOn == occurredOn
         && AmountMinor == signedAmountMinor
         && string.Equals(payeeName, storedPayeeName, StringComparison.Ordinal)
-        && string.Equals(Note, note.Value, StringComparison.Ordinal);
+        && string.Equals(Note, note.Value, StringComparison.Ordinal)
+        && CategoryId == categoryId
+        && SubcategoryId == subcategoryId;
 
     /// <summary>Applies an edit (a move included): sets the fields, the last editor, and adds one to the version.</summary>
     /// <exception cref="InvalidOperationException">The transaction is not live, or is not an ordinary one.</exception>
@@ -200,6 +218,7 @@ internal sealed class LedgerTransaction : ITenantScoped
         long amountMinor,
         Guid payeeId,
         TransactionNote note,
+        CategoryChoice choice,
         PersonId actor)
     {
         if (Kind != TransactionKind.Ordinary)
@@ -228,6 +247,8 @@ internal sealed class LedgerTransaction : ITenantScoped
         AmountMinor = TransactionDirectionText.Signed(direction, amountMinor);
         PayeeId = payeeId;
         Note = note.Value;
+        CategoryId = choice.StoredCategoryId;
+        SubcategoryId = choice.StoredSubcategoryId;
         LastEditedBy = actor;
         Version++;
     }

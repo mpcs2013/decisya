@@ -68,6 +68,8 @@ public sealed class LedgerTransactionKindMigrationTests(PostgresFixture pg)
 
         await MigrateAsync(h, null, ct);
 
+        // AddTransactionKind and, since #460, AddCategories apply after the previous migration.
+        const int LaterMigrations = 2;
         (await h.QueryAsOwnerAsync("SELECT kind FROM ledger.transactions ORDER BY id", ct))
             .Should().HaveCount(3).And.OnlyContain(kind => kind == "ordinary");
         (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.transactions WHERE kind IS NULL", ct)).Should().Be(0);
@@ -79,7 +81,11 @@ public sealed class LedgerTransactionKindMigrationTests(PostgresFixture pg)
             "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'transactions' " +
             "AND column_name = 'payee_id' AND is_nullable = 'YES'", ct))
             .Should().Be(1, "the payee is optional for the adjustment kind");
-        (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.\"__EFMigrationsHistory\"", ct)).Should().Be(historyBefore + 1);
+        (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.\"__EFMigrationsHistory\"", ct)).Should().Be(historyBefore + LaterMigrations);
+
+        // Going back to the previous migration dropped the category tables (#460), and the raw MigrateAsync above created them
+        // again without grants. The real migrator applies the role grants, as a deployment does, before the application reads.
+        await h.RunMigratorAsync(ct);
 
         // The application reads a migrated row: kind ordinary, its payee text, no 5xx on the nullable payee projection.
         var stored = await h.StoredTransactionsAsync(ct);
@@ -91,7 +97,7 @@ public sealed class LedgerTransactionKindMigrationTests(PostgresFixture pg)
 
         // A second run converges: nothing is pending and nothing changes.
         await MigrateAsync(h, null, ct);
-        (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.\"__EFMigrationsHistory\"", ct)).Should().Be(historyBefore + 1);
+        (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.\"__EFMigrationsHistory\"", ct)).Should().Be(historyBefore + LaterMigrations);
         (await h.QueryAsOwnerAsync("SELECT kind FROM ledger.transactions", ct)).Should().OnlyContain(kind => kind == "ordinary");
     }
 

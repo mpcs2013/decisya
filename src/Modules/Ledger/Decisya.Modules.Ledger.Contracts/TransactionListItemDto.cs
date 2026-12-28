@@ -18,4 +18,6 @@ public sealed record TransactionListItemDto(
     string CreatedBy,
     string LastEditedBy,
     string Version,
-    MoneyDto BalanceAfter);
+    MoneyDto BalanceAfter,
+    Guid? CategoryId,
+    Guid? SubcategoryId);

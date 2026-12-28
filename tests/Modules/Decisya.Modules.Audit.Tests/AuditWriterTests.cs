@@ -180,6 +180,13 @@ public sealed class AuditWriterTests(PostgresFixture pg)
         AuditAction.LedgerTransactionUndo,
         AuditAction.LedgerTransactionUndoExtend,
         AuditAction.LedgerBalanceAdjustmentCreate,
+        AuditAction.LedgerCategoryCreate,
+        AuditAction.LedgerCategoryRename,
+        AuditAction.LedgerCategoryDelete,
+        AuditAction.LedgerSubcategoryCreate,
+        AuditAction.LedgerSubcategoryRename,
+        AuditAction.LedgerSubcategoryMove,
+        AuditAction.LedgerSubcategoryDelete,
     };
 
     private static AuditEntry LedgerEntry(AuditAction action, Guid? subject, string? featureKey = null, TenantId? tenant = null) =>

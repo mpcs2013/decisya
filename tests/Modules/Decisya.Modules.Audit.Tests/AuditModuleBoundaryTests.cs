@@ -150,7 +150,7 @@ public class AuditModuleBoundaryTests
     }
 
     [Fact]
-    public void AuditAction_has_exactly_the_fourteen_values_1_to_14()
+    public void AuditAction_has_exactly_the_twenty_one_values_1_to_21()
     {
         Enum.GetValues<AuditAction>().Select(v => (v.ToString(), (int)v)).Should().BeEquivalentTo(
             new (string, int)[]
@@ -161,6 +161,9 @@ public class AuditModuleBoundaryTests
                 ("LedgerTransactionCreate", 9), ("LedgerTransactionUpdate", 10), ("LedgerTransactionDelete", 11),
                 ("LedgerTransactionUndo", 12), ("LedgerTransactionUndoExtend", 13),
                 ("LedgerBalanceAdjustmentCreate", 14),
+                ("LedgerCategoryCreate", 15), ("LedgerCategoryRename", 16), ("LedgerCategoryDelete", 17),
+                ("LedgerSubcategoryCreate", 18), ("LedgerSubcategoryRename", 19), ("LedgerSubcategoryMove", 20),
+                ("LedgerSubcategoryDelete", 21),
             });
     }
 

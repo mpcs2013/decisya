@@ -68,6 +68,35 @@ internal static class TransactionInput
         return null;
     }
 
+    /// <summary>
+    /// The category choice (issue #460): each id is absent or a canonical non-empty <c>D</c> uuid, and a sub-category
+    /// needs a category. False is <c>ledger.body_invalid</c>.
+    /// </summary>
+    public static bool TryReadChoice(string? categoryId, string? subcategoryId, out Guid? category, out Guid? subcategory)
+    {
+        subcategory = null;
+        return TryReadOptionalId(categoryId, out category)
+            && TryReadOptionalId(subcategoryId, out subcategory)
+            && (subcategory is null || category is not null);
+    }
+
+    private static bool TryReadOptionalId(string? text, out Guid? id)
+    {
+        id = null;
+        if (text is null)
+        {
+            return true;
+        }
+
+        if (!Guid.TryParseExact(text, "D", out var parsed) || parsed == Guid.Empty)
+        {
+            return false;
+        }
+
+        id = parsed;
+        return true;
+    }
+
     /// <summary>A validated balance-adjustment edit body: no payee and no note (issue #394, D7).</summary>
     internal readonly record struct AdjustmentFields(Guid AccountId, LocalDate Date, TransactionDirection Direction, Money Amount);
 

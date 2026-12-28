@@ -84,9 +84,34 @@ public class LedgerLockRuleTests
     }
 
     [Fact]
-    public void AccountBookLock_TakeAsync_is_referenced_only_by_CreateAccountHandler_and_DeleteAccountHandler()
+    public void AccountBookLock_TakeAsync_is_referenced_only_by_the_account_create_and_delete_and_the_two_category_deletes()
     {
-        Readers(BookLockType, "TakeAsync").Should().BeEquivalentTo(KeysOf(["CreateAccountHandler", "DeleteAccountHandler"]));
+        Readers(BookLockType, "TakeAsync").Should().BeEquivalentTo(
+            KeysOf(["CreateAccountHandler", "DeleteAccountHandler", "DeleteCategoryHandler", "DeleteSubcategoryHandler"]));
+    }
+
+    // ---- issue #460, R-460-2: the category book and the category delete ----
+
+    [Fact]
+    public void CategoryBookLock_TakeAsync_is_referenced_by_exactly_the_seven_category_write_handlers()
+    {
+        Readers(Application + "CategoryBookLock", "TakeAsync").Should().BeEquivalentTo(KeysOf(
+        [
+            "CreateCategoryHandler", "RenameCategoryHandler", "DeleteCategoryHandler",
+            "CreateSubcategoryHandler", "RenameSubcategoryHandler", "MoveSubcategoryHandler", "DeleteSubcategoryHandler",
+        ]));
+    }
+
+    [Fact]
+    public void TakeAllInOrderAsync_and_every_CategoryRemoval_member_are_referenced_by_exactly_the_two_category_deletes()
+    {
+        var deletes = KeysOf(["DeleteCategoryHandler", "DeleteSubcategoryHandler"]);
+
+        Readers(LedgerLockOrderRule.AccountLockType, "TakeAllInOrderAsync").Should().BeEquivalentTo(deletes);
+        Readers(
+                Application + "CategoryRemoval",
+                "ClearCategoryAsync", "ClearSubcategoryAsync", "DeleteSubcategoriesOfAsync", "DeleteSubcategoryAsync", "DeleteCategoryAsync")
+            .Should().BeEquivalentTo(deletes);
     }
 
     [Fact]

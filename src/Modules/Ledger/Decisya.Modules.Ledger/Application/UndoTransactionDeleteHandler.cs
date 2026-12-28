@@ -132,6 +132,11 @@ internal sealed class UndoTransactionDeleteHandler(
                 .ConfigureAwait(false);
         }
 
+        // Issue #460: the restored row keeps its stored choice; a delete of the entry has already cleared it.
+        var categoryId = await CategoryChoiceResolver
+            .EffectiveCategoryAsync(db, transaction, cancellationToken)
+            .ConfigureAwait(false);
+
         await audit.AppendAsync(
             new AuditEntry(tenantId, AuditAction.LedgerTransactionUndo, null, transaction.Id),
             tx.GetDbTransaction(),
@@ -141,7 +146,7 @@ internal sealed class UndoTransactionDeleteHandler(
         LedgerTelemetry.RecordPurged(purged);
         return new TransactionCommandResult(
             TransactionOutcome.Succeeded,
-            TransactionMapper.ToDto(transaction, payee, caller.PersonId, members),
+            TransactionMapper.ToDto(transaction, payee, categoryId, caller.PersonId, members),
             null,
             transaction.Id);
     }

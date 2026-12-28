@@ -17,7 +17,14 @@ internal static class TransactionMapper
     private static readonly InstantPattern InstantText =
         InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
-    public static TransactionDto ToDto(LedgerTransaction transaction, string? payeeName, PersonId caller, IReadOnlySet<PersonId> members) =>
+    /// <summary>Maps one transaction to its wire form, as seen by <paramref name="caller"/>.</summary>
+    /// <param name="transaction">The transaction to map.</param>
+    /// <param name="payeeName">The payee's name, or <see langword="null"/> when there is none to show.</param>
+    /// <param name="categoryId">The effective category: the stored one, or the stored sub-category's parent.</param>
+    /// <param name="caller">The person asking; actors equal to it are shown as the caller.</param>
+    /// <param name="members">The space's members, to tell a member from a former member.</param>
+    public static TransactionDto ToDto(
+        LedgerTransaction transaction, string? payeeName, Guid? categoryId, PersonId caller, IReadOnlySet<PersonId> members) =>
         new(
             transaction.Id,
             transaction.AccountId,
@@ -29,7 +36,9 @@ internal static class TransactionMapper
             transaction.Note,
             ActorView.Of(transaction.CreatedBy, caller, members),
             ActorView.Of(transaction.LastEditedBy, caller, members),
-            VersionText(transaction.Version));
+            VersionText(transaction.Version),
+            categoryId,
+            transaction.SubcategoryId);
 
     public static TransactionListItemDto ToListItem(
         TransactionRow row, Currency currency, long balanceAfterMinor, PersonId caller, IReadOnlySet<PersonId> members) =>
@@ -45,7 +54,9 @@ internal static class TransactionMapper
             ActorView.Of(row.CreatedBy, caller, members),
             ActorView.Of(row.LastEditedBy, caller, members),
             VersionText(row.Version),
-            MoneyOf(balanceAfterMinor, currency));
+            MoneyOf(balanceAfterMinor, currency),
+            row.CategoryId,
+            row.SubcategoryId);
 
     public static TransactionDeletionDto ToDeletion(Guid transactionId, Instant undoUntil, Instant now, int extensionsLeft)
     {

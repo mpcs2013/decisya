@@ -7,9 +7,9 @@ using Decisya.Modules.Ledger;
 namespace Decisya.ArchitectureTests;
 
 /// <summary>
-/// G6-341-05 (c), G3 M341-02 (c), T341-02, changed by #413 (R-413-1): the Ledger module has exactly the named bulk
-/// statement call sites: <c>ExecuteUpdate(Async)</c> in <c>AccountBookLock.TakeAsync</c> and <c>AccountLock.TakeAsync</c>,
-/// <c>ExecuteDelete(Async)</c> in <c>ExpiredTransactionPurge.RunAsync</c> only. The rule's own detection is proven with
+/// G6-341-05 (c), G3 M341-02 (c), T341-02, changed by #413 (R-413-1) and #460 (R-460-1): the Ledger module has exactly
+/// the named bulk statement call sites: <c>ExecuteUpdate(Async)</c> in the three row locks and the two clears of
+/// <c>CategoryRemoval</c>, <c>ExecuteDelete(Async)</c> in the purge and the three deletes of <c>CategoryRemoval</c>. The rule's own detection is proven with
 /// the fixtures in <c>Fixtures/TenancyViolations/BulkStatements</c> and <c>PurgeStatements</c> (red) and
 /// <c>Fixtures/TenancyCompliant/BulkStatements</c> and <c>PurgeStatements</c> (green).
 /// </summary>
@@ -24,15 +24,14 @@ public class BulkStatementCallSiteRuleTests
     private static readonly string[] NoSites = [];
 
     [Fact]
-    public void The_Ledger_module_has_exactly_the_two_row_lock_ExecuteUpdate_sites_and_the_one_purge_ExecuteDelete_site()
+    public void The_Ledger_module_has_exactly_the_listed_ExecuteUpdate_and_ExecuteDelete_sites()
     {
         var outcome = BulkStatementCallSiteRule.Evaluate(
             BulkStatementCallSiteRule.LedgerUpdateSites, BulkStatementCallSiteRule.LedgerDeleteSites, typeof(LedgerModule).Assembly);
 
         outcome.IsSuccessful.Should().BeTrue(string.Join("; ", outcome.Violations));
-        outcome.UpdateSites.Should().BeEquivalentTo(
-            [BulkStatementCallSiteRule.LedgerLockSite, BulkStatementCallSiteRule.LedgerAccountLockSite]);
-        outcome.DeleteSites.Should().Equal(BulkStatementCallSiteRule.LedgerPurgeSite);
+        outcome.UpdateSites.Should().BeEquivalentTo(BulkStatementCallSiteRule.LedgerUpdateSites).And.HaveCount(5);
+        outcome.DeleteSites.Should().BeEquivalentTo(BulkStatementCallSiteRule.LedgerDeleteSites).And.HaveCount(4);
     }
 
     [Fact]

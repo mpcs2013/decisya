@@ -29,6 +29,8 @@ function line(id: string, date = '2026-12-10', balanceAfter = 95_450n): Extract<
     payee: `Payee ${id}`,
     note: null,
     version: '1',
+    categoryId: null,
+    subcategoryId: null,
     balanceAfter: eur(balanceAfter),
   };
 }
@@ -44,6 +46,8 @@ function adjustmentLine(id: string): TransactionLine {
     payee: null,
     note: null,
     version: '1',
+    categoryId: null,
+    subcategoryId: null,
     balanceAfter: eur(120_000n),
   };
 }

@@ -50,6 +50,23 @@ public sealed class LedgerPersonalDataTests
         IsSensitive(property!).Should().BeTrue($"{type.Name}.{member} carries personal data");
     }
 
+    // Issue #460, R-460-13 (NFR-104): a category or sub-category name is personal data wherever it travels.
+    [Theory]
+    [InlineData(typeof(Category), "Name")]
+    [InlineData(typeof(Category), "NameKey")]
+    [InlineData(typeof(Subcategory), "Name")]
+    [InlineData(typeof(Subcategory), "NameKey")]
+    [InlineData(typeof(CategoryNameRequest), "Name")]
+    [InlineData(typeof(CategoryDto), "Name")]
+    [InlineData(typeof(SubcategoryDto), "Name")]
+    public void Every_category_and_subcategory_name_member_is_Sensitive(Type type, string member)
+    {
+        var property = type.GetProperty(member, AllDeclared);
+
+        property.Should().NotBeNull($"{type.Name} has a {member} member");
+        IsSensitive(property!).Should().BeTrue($"{type.Name}.{member} carries personal data");
+    }
+
     [Fact]
     public void No_contract_member_named_payee_or_note_is_left_unmarked()
     {
