@@ -15,6 +15,7 @@
   - ADR-0021 (the strict build scan of the self-built Caddy image in `caddy-image.yml`).
 - On acceptance, ADR-0015 and ADR-0021 (item 8, last bullet: "The weekly `image-scan` keeps scanning the pinned `caddy`") each get a dated pointer line to this ADR: the ADR-0015 pointer is added with #216, the ADR-0021 pointer with the implementation issue. Their decisions are not otherwise rewritten. ADR-0015 applies unchanged while this ADR is Proposed, and after acceptance until the implementation PR merges (G3 M-5).
 - The implementation conditions M-2 to M-5 of the G3 delta (`docs/security/threat-models/adr-0022-pr-gate-delta.md`) are the "Done when" conditions of the implementation issue; they are not restated here.
+- 2026-12-27 (#459): the [amendment of 2026-12-27](#amendment-2026-12-27-issue-459-upstream-image-findings-in-a-monthly-refresh-before-the-first-deploy) (**Accepted**, Marco, 2026-12-28) suspends item 2's fix deadlines for upstream image rows until the first deploy and handles those rows in one image-refresh issue per month. Items 1, 3, 4 and 5 are unchanged.
 
 ## Context and problem statement
 
@@ -96,3 +97,78 @@ Chosen option: **2**.
 2. If accepted: one implementation issue (full tier: it changes a required check and workflow permissions): `image_scan.py` delta mode with tests, the daily schedule and the tracking step in CI, the `stackctl` freshness check with red tests, and the pointer lines in ADR-0015 and ADR-0021; its "Done when" carries G3 M-2 to M-5.
    - The implementation pull request is itself gated by the gate-change comparison of item 1. This is a bootstrap: the pull request's own run executes its own `ci.yml`, so the comparison logic under review gates its own merge. The controls are the base scan running `main`'s code (an M-2 detail for the implementation issue), G6 on the diff, and Marco's review. ADR-0015 still applies to every other pull request until the merge. No bypass.
 3. Then the chain resumes under the new gate, after the implementation PR merges (ADR-0015 applies until then).
+
+## Amendment 2026-12-27 (issue #459): upstream image findings in a monthly refresh before the first deploy
+
+- Status: **Accepted (Marco, 2026-12-28).** Marco set the direction on 2026-12-27 (issue #459; `docs/ai/pipeline/459.md`, "Origin") and approved the eight decision points of the architecture note (D-1 to D-8) on 2026-12-28. He accepted this text and its residual risk on 2026-12-28, in his own words: "accept the ADR-0022 amendment and its residual risk as written".
+- Architecture note: [459-adr-0022-predeploy.md](../architecture/459-adr-0022-predeploy.md). Security review (light tier, combined): `docs/security/reviews/459.md`.
+- The decision above stays Accepted. This amendment changes item 2 (fix deadlines and drift handling) for the time before the first deploy, and the use of ADR-0015 amendment item 3 in that time. Items 1, 3, 4 and 5, ADR-0015, ADR-0021 and the ADR-0007 amendment are unchanged.
+
+### Context
+
+- Nothing is deployed (ADR-0016; #29, #30 and #132 are open). Of the 37 issues closed since 2026-11-20, 15 were `kind:fix`, mostly upstream image and dependency rows on this undeployed stack.
+- Item 2 gives every upstream row a deadline from the day it is first seen. So each new advisory has started an issue, a G3 delta, item-3 exceptions with 30-day spans and Marco's approvals. Meanwhile `stackctl` refuses to start the stack on any High or Critical without an active exception, whatever its age (item 4). The deadlines therefore protect a stack that does not run.
+- The daily drift run and its tracking issue (#223) are not built yet. The weekly `schedule` in `ci.yml` runs the full scan.
+
+Forces:
+- **Solo-developer time:** product work must move (Marco, 2026-12-27: "we need to prioritize the solution and balance when possible or really required the security topics").
+- **Security:** this ADR's property must still hold: no known High or Critical reaches a running stack or a published image of ours without a recorded decision.
+- **Visibility:** drift stays recorded and owned.
+
+### Considered options
+
+1. **Keep item 2 as written.** Rejected: it means one issue per finding on a stack that runs only on developer machines and CI runners.
+2. **No upstream fix work before the first deploy, one refresh per month, deadlines from the first deploy** (chosen).
+3. **Advisory-only `image-scan` until the first deploy.** Rejected: it would also drop the pull-request delta gate (a pin change must not add rows) and the strict publication scans.
+4. **Wider exception rules** (longer item-3 spans, exceptions for fixed vendor rows). Rejected: more exception work, not less, and it loosens D-2 (ADR-0015).
+
+### Decision
+
+1. **Upstream rows.** A row is upstream when Grype reports it:
+   - in a third-party image (`postgres`, `redis`, `keycloak`, `otelcollector`);
+   - in a build input of our own Caddy image (ADR-0021: the Go toolchain and modules, BusyBox, distroless);
+   - in a release base (`.github/release/**`) of `api`, `bff` or `migrator`.
+
+   A row in a package Decisya chooses (NuGet, npm) or in Decisya's own code is not upstream. NuGetAudit, `npm audit`, G3 and G6 keep handling those, and a High or Medium flaw in Decisya's own code is still reported at once. `CLAUDE.md`'s working agreements say so in one line under the two finding rules, added with #459 (D-6, worded as a carve-out after the combined review, L-1): "These two rules apply to every finding except upstream image rows (ADR-0022, amendment of 2026-12-27, decision 1): before the first deploy, those rows go to one image-refresh issue a month." Every other finding keeps both rules: Decisya's code and configuration, NuGet and npm packages, Ostium packages, pinned actions and tools.
+2. **The first deploy** is the first time the stack, or any of its images, runs on a host other than a developer machine or an ephemeral CI runner, by any route, or serves anyone other than Marco. `stackctl` stays the only allowed route (item 4).
+3. **Before the first deploy:**
+   - Upstream rows get no fix deadline (item 2's 7, 14 and 30 days do not run) and no item-3 exception work: no item-3 entry is added or renewed for them.
+   - **One image-refresh issue per month** takes every qualifying upstream rebuild at once. It runs on the Light tier with G0, G4 (a pin edit is code), one combined security review that carries a G3 threat delta (the pins sit on review-required paths), and G7, on the host (`.devcontainer/**` changes). A rebuild qualifies when:
+     - it is at least 7 days old on the day the refresh PR is opened (ADR-0014 cooldown), with no waiver. ADR-0021 T2 allows an early Go builder move but never requires one, and the refresh does not use it;
+     - the pin rules allow it (the ADR-0007 amendment for Postgres, ADR-0021 for the Caddy inputs);
+     - it passes item 1: it adds no High or Critical row against the current pin. A rebuild that adds one is left out that month and recorded, unless Marco decides otherwise.
+   - A red `image-scan` on `main` (the schedule, a push run or a dispatch) caused only by upstream rows is accepted between refreshes. It is not a stop and starts no new issue. The orchestrator records the run in the manifest of that month's refresh issue (`docs/ai/pipeline/<n>.md`), and Marco copies the record to the issue when he closes it.
+   - Dependabot `docker` PRs for these images are taken over by the refresh. They are not merged on their own.
+4. **Leaving this mode.** The issue that prepares the first deploy (#29, #132 or whichever comes first) runs a refresh first. It closes every row with a pin or an approved exception before `stackctl up`, and item 4 refuses otherwise. #223 (the daily drift run, the tracking issue and the deadline constants) lands before or with that issue. From that day item 2 applies as written. Fix deadlines (Critical 7 days, High 30 days, High on the request path 14 days) count from that day for every row still open. A row first seen earlier counts as first seen on that day.
+5. **Unchanged:**
+   - `stackctl` (`up`, `realm rebuild`, `keyring prepare`; `check` reports) still refuses any High or Critical without an active exception, on a fresh full scan of every image the stack starts (item 4).
+   - The pull-request `image-scan` keeps item 1: delta, gate-change, validator, and the full-scan fallback.
+   - The release scan and the Caddy build scan stay strict (item 3, ADR-0021 item 5). A release or a new Caddy image is not published while one of its images has a High or Critical without an approved exception. It waits for the refresh, or for an exception under the usual rules. A release-please PR is merged only when that month's refresh has passed and the latest strict release scan of `main` is green. That scan is the Release workflow's `build` on the latest pull request that ran it, or a `workflow_dispatch` dry run on `main`. A release-base row can appear after the refresh, so the refresh alone is not enough. This keeps a red release scan from leaving a tag without images, because release-please creates the tag and the release before `build` runs.
+   - Product code keeps full G3 and G6.
+   - Exceptions already in `exceptions.json` keep their dates. When one lapses, its rows go into the next refresh.
+   - #454 and #427's PR-2 fold into the first refresh, **#465** "chore(images): image refresh 2027-01" (created by Marco on 2026-12-28), planned for the week of 2027-01-11. It deals with the entries that lapse: `keycloak` on 2027-01-14; `api`, `bff`, `migrator` and `caddy` on 2027-01-18; `postgres` and `redis` on 2027-01-26.
+
+### Consequences
+
+- Good:
+  - Upstream rows cost one issue a month instead of one issue per finding. Product work no longer stops for them.
+  - The two places where risk starts (a deploy, a publication) keep their strict gates, so no known High or Critical reaches a running stack or a published image without a recorded decision.
+  - The first-deploy issue starts with a clean, fresh scan.
+- Bad:
+  - `main` and the developer machines run images with known High or Critical rows for up to about five weeks after a fix exists (one month plus the 7-day cooldown), and longer when there is no fix.
+  - The weekly scheduled run can stay red for weeks. A red run then says less, and a regression of our own can hide behind it until someone reads the rows.
+  - A release or a new Caddy image can wait up to a month, because its strict scan is unchanged.
+  - The first-deploy issue gets bigger: a refresh, then every row closed before `stackctl up`.
+- **Residual risk, stated plainly.** Before the first deploy, known vulnerable third-party images run on developer machines (AppHost, Testcontainers) and on CI runners, with synthetic data only.
+  - These controls **prevent** harm: the `stackctl` gate (a deploy), the strict release and Caddy scans (a publication), and the delta gate (a pin change that adds rows).
+  - These **detect** it: the weekly and push full scans on `main`, and the monthly refresh. A push run on `main` scans only when the images lane changes (`ci.yml`, the `image-scan` step's `if`). The weekly schedule is therefore the only reliable detector, and a new row can show up to 7 days late.
+  - These are **procedural only**, with no code behind them:
+    - the definition of the first deploy;
+    - the monthly cadence;
+    - never starting the stack on another host by a route other than `stackctl` (an AppHost run or a bare Compose run there is not gated by any code);
+    - D-2, the release-please hold. If it is broken, the result is a tag and a release without images, not a vulnerable publication;
+    - D-3, a left-out rebuild is recorded;
+    - D-7, the red-run record;
+    - the judgement that a red run is caused only by upstream rows. Each FAIL row must be an upstream row by decision 1; a scan problem (`SCAN NOT TRUSTED`, a configuration or validator error, R-1) is never "upstream only" (M-4).
+  - While a release-base row is open, the Release workflow's `build` is also red on pull requests that touch its `pull_request` paths (package files, `.github/release/**`, `.github/image-scan/**` and more). It is not a required check, so it does not stop those pull requests. It means no release-please PR is merged yet.
+- Enforced by: no new code. The existing tests keep the gates that stay unchanged: `deploy/tests/test_stackctl.py` (the freshness gate), `.claude/tests/test_image_scan.py` and `.claude/tests/test_image_scan_delta.py` (strict D-2 on the release path, the delta and gate-change modes), and `.claude/tests/test_ruleset.py` (`image-scan` stays a required check).
