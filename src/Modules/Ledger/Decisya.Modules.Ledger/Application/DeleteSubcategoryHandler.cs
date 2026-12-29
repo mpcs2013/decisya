@@ -80,6 +80,7 @@ internal sealed class DeleteSubcategoryHandler(
         await AccountLock.TakeAllInOrderAsync(db, cancellationToken).ConfigureAwait(false);
 
         await CategoryRemoval.ClearSubcategoryAsync(db, subcategoryId, parent, cancellationToken).ConfigureAwait(false);
+        await CategoryRemoval.DeleteFavouritesOfSubcategoryAsync(db, subcategoryId, cancellationToken).ConfigureAwait(false);
         if (await CategoryRemoval.DeleteSubcategoryAsync(db, subcategoryId, cancellationToken).ConfigureAwait(false) != 1)
         {
             throw new InvalidOperationException("The sub-category delete did not match exactly one row.");

@@ -189,6 +189,59 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Decisya.Modules.Ledger.Domain.CategoryFavourite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid?>("SubcategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subcategory_id");
+
+                    b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CategoryId")
+                        .HasDatabaseName("ix_category_favourites_tenant_category");
+
+                    b.HasIndex("TenantId", "SubcategoryId")
+                        .HasDatabaseName("ix_category_favourites_tenant_subcategory");
+
+                    b.HasIndex("TenantId", "PersonId", "CategoryId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_category_favourites_category")
+                        .HasFilter("category_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "PersonId", "SubcategoryId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_category_favourites_subcategory")
+                        .HasFilter("subcategory_id IS NOT NULL");
+
+                    b.ToTable("category_favourites", "ledger", t =>
+                        {
+                            t.HasCheckConstraint("ck_category_favourites_person", "person_id <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("ck_category_favourites_target", "num_nonnulls(category_id, subcategory_id) = 1");
+                        });
+                });
+
             modelBuilder.Entity("Decisya.Modules.Ledger.Domain.LedgerTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -402,6 +455,23 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_subcategories_name", "char_length(name) BETWEEN 1 AND 80");
                         });
+                });
+
+            modelBuilder.Entity("Decisya.Modules.Ledger.Domain.CategoryFavourite", b =>
+                {
+                    b.HasOne("Decisya.Modules.Ledger.Domain.Category", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CategoryId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_category_favourites_category");
+
+                    b.HasOne("Decisya.Modules.Ledger.Domain.Subcategory", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SubcategoryId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_category_favourites_subcategory");
                 });
 
             modelBuilder.Entity("Decisya.Modules.Ledger.Domain.LedgerTransaction", b =>

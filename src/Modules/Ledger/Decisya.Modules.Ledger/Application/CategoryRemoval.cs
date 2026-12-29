@@ -50,6 +50,38 @@ internal static class CategoryRemoval
                 cancellationToken);
     }
 
+    /// <summary>
+    /// Removes every person's mark of the category and of each sub-category it holds now (issue #463, M463-03). Runs
+    /// before the sub-categories are deleted: the foreign keys do not cascade.
+    /// </summary>
+    public static async Task DeleteFavouritesOfCategoryAsync(
+        LedgerDbContext db, Guid categoryId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        await db.CategoryFavourites
+            .Where(f => f.CategoryId == categoryId)
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        await db.CategoryFavourites
+            .Where(f => db.Subcategories
+                .Where(s => s.CategoryId == categoryId)
+                .Select(s => (Guid?)s.Id)
+                .Contains(f.SubcategoryId))
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Removes every person's mark of the sub-category (issue #463).</summary>
+    public static Task<int> DeleteFavouritesOfSubcategoryAsync(
+        LedgerDbContext db, Guid subcategoryId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        return db.CategoryFavourites.Where(f => f.SubcategoryId == subcategoryId).ExecuteDeleteAsync(cancellationToken);
+    }
+
     public static Task<int> DeleteSubcategoriesOfAsync(LedgerDbContext db, Guid categoryId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);

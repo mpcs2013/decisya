@@ -38,6 +38,8 @@ internal static class LedgerTelemetry
     public const string OperationSubcategoryDelete = "subcategory_delete";
     public const string OperationStarterSetAccept = "starter_set_accept";
     public const string OperationStarterSetDecline = "starter_set_decline";
+    public const string OperationFavouriteMark = "favourite_mark";
+    public const string OperationFavouriteUnmark = "favourite_unmark";
 
     public const string ResultOk = "ok";
     public const string ResultRefused = "refused";

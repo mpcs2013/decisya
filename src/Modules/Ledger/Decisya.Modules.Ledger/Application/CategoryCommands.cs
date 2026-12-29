@@ -27,6 +27,11 @@ internal sealed record DeleteSubcategory(Guid SubcategoryId);
 /// <summary>The validated input of a starter set accept (issue #462).</summary>
 internal sealed record AcceptStarterSet(StarterSetLanguage Language);
 
+/// <summary>
+/// The input of a favourite mark or unmark (issue #463). It carries no person: the handler takes the caller's.
+/// </summary>
+internal sealed record SetFavourite(FavouriteLevel Level, Guid EntryId, bool Marked);
+
 /// <summary>How a category-side write ended. The endpoint maps each value to one HTTP status.</summary>
 internal enum CategoryOutcome
 {

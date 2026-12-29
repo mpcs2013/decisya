@@ -132,5 +132,7 @@ internal sealed partial class AuditWriter(ICurrentTenant ambient, ICurrentCaller
             or AuditAction.LedgerSubcategoryMove
             or AuditAction.LedgerSubcategoryDelete
             or AuditAction.LedgerStarterSetAccept
-            or AuditAction.LedgerStarterSetDecline;
+            or AuditAction.LedgerStarterSetDecline
+            or AuditAction.LedgerFavouriteMark
+            or AuditAction.LedgerFavouriteUnmark;
 }

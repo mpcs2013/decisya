@@ -10,7 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace Decisya.Modules.Ledger.Endpoints;
 
 /// <summary>
-/// The nine category and sub-category operations (issue #460, G2 "API") and the two starter set answers (issue #462),
+/// The nine category and sub-category operations (issue #460, G2 "API"), the two starter set answers (issue #462) and
+/// the four favourite operations (issue #463: owners and members, no body read, no confirmation, 204),
 /// mapped into the <c>/api/ledger</c> group, so they carry its entitlement policy and <c>no-store</c>. Owners and
 /// members list, read and create; rename, move, delete, accept and decline also require
 /// <see cref="LedgerModule.OwnerPolicy"/> (A9; G3 M460-01 (c), M462-01). The shared parsing and problem
@@ -125,6 +126,75 @@ internal static class CategoryEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPut("/categories/{categoryId}/favourite", MarkCategoryFavouriteAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationFavouriteMark))
+            .WithName("Ledger_MarkCategoryFavourite")
+            .WithTags(Tag)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/categories/{categoryId}/favourite", UnmarkCategoryFavouriteAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationFavouriteUnmark))
+            .WithName("Ledger_UnmarkCategoryFavourite")
+            .WithTags(Tag)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/subcategories/{subcategoryId}/favourite", MarkSubcategoryFavouriteAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationFavouriteMark))
+            .WithName("Ledger_MarkSubcategoryFavourite")
+            .WithTags(Tag)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/subcategories/{subcategoryId}/favourite", UnmarkSubcategoryFavouriteAsync)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationFavouriteUnmark))
+            .WithName("Ledger_UnmarkSubcategoryFavourite")
+            .WithTags(Tag)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static Task<IResult> MarkCategoryFavouriteAsync(
+        string categoryId, HttpContext http, SetFavouriteHandler handler, CancellationToken cancellationToken) =>
+        SetFavouriteAsync(FavouriteLevel.Category, categoryId, marked: true, http, handler, cancellationToken);
+
+    private static Task<IResult> UnmarkCategoryFavouriteAsync(
+        string categoryId, HttpContext http, SetFavouriteHandler handler, CancellationToken cancellationToken) =>
+        SetFavouriteAsync(FavouriteLevel.Category, categoryId, marked: false, http, handler, cancellationToken);
+
+    private static Task<IResult> MarkSubcategoryFavouriteAsync(
+        string subcategoryId, HttpContext http, SetFavouriteHandler handler, CancellationToken cancellationToken) =>
+        SetFavouriteAsync(FavouriteLevel.Subcategory, subcategoryId, marked: true, http, handler, cancellationToken);
+
+    private static Task<IResult> UnmarkSubcategoryFavouriteAsync(
+        string subcategoryId, HttpContext http, SetFavouriteHandler handler, CancellationToken cancellationToken) =>
+        SetFavouriteAsync(FavouriteLevel.Subcategory, subcategoryId, marked: false, http, handler, cancellationToken);
+
+    // No body, query or header is read: the person is the session's (G3 M463-01 (c)).
+    private static async Task<IResult> SetFavouriteAsync(
+        FavouriteLevel level,
+        string entryId,
+        bool marked,
+        HttpContext http,
+        SetFavouriteHandler handler,
+        CancellationToken cancellationToken)
+    {
+        if (!LedgerEndpoints.TryReadId(entryId, out var id))
+        {
+            return LedgerEndpoints.NotFound(http);
+        }
+
+        var result = await handler.HandleAsync(new SetFavourite(level, id, marked), cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == CategoryOutcome.Succeeded
+            ? TypedResults.NoContent()
+            : Refusal(http, result.Outcome);
     }
 
     private static async Task<IResult> AcceptStarterSetAsync(

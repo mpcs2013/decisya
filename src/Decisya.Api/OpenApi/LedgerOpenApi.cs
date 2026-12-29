@@ -329,6 +329,19 @@ public static class LedgerOpenApi
                     },
                 ];
 
+                // Issue #463: the favourite operations state their id as a uuid. A new schema object, so no other
+                // string parameter is touched.
+                if (operation.OperationId is { } favouriteOperation && FavouriteOperations.Contains(favouriteOperation))
+                {
+                    foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? [])
+                    {
+                        if (parameter.In == ParameterLocation.Path)
+                        {
+                            parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" };
+                        }
+                    }
+                }
+
                 if (!string.Equals(context.Description.HttpMethod, HttpMethods.Get, StringComparison.OrdinalIgnoreCase))
                 {
                     operation.Parameters ??= [];
@@ -445,6 +458,14 @@ public static class LedgerOpenApi
         "Ledger_DeleteTransaction",
         "Ledger_DeleteCategory",
         "Ledger_DeleteSubcategory",
+    };
+
+    private static readonly HashSet<string> FavouriteOperations = new(StringComparer.Ordinal)
+    {
+        "Ledger_MarkCategoryFavourite",
+        "Ledger_UnmarkCategoryFavourite",
+        "Ledger_MarkSubcategoryFavourite",
+        "Ledger_UnmarkSubcategoryFavourite",
     };
 
     private static readonly (string Schema, string Member)[] UuidRequestMembers =

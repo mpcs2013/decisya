@@ -12,7 +12,7 @@ namespace Decisya.Modules.Ledger.Infrastructure;
 /// <summary>
 /// The Ledger module's <see cref="TenantDbContext"/> (issue #341, module-scaffold step 6; G2). Schema
 /// <c>ledger</c>: tables <c>accounts</c>, <c>account_books</c>, <c>payees</c>, <c>transactions</c>, <c>categories</c>,
-/// <c>subcategories</c> and <c>category_books</c>. Public only because the migrator builds it;
+/// <c>subcategories</c>, <c>category_books</c> and <c>category_favourites</c>. Public only because the migrator builds it;
 /// the <c>DbSet</c>s and the entities are internal.
 /// </summary>
 public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, ICurrentTenant currentTenant)
@@ -34,6 +34,8 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
     internal DbSet<Subcategory> Subcategories => Set<Subcategory>();
 
     internal DbSet<CategoryBook> CategoryBooks => Set<CategoryBook>();
+
+    internal DbSet<CategoryFavourite> CategoryFavourites => Set<CategoryFavourite>();
 
     /// <summary>The database's uniqueness key: the same function as <c>CategoryName.Key</c> (issue #460, G2 Q3).</summary>
     private const string NameKeySql = "lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")";
@@ -265,6 +267,54 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
             book.Property(b => b.CreatedAt).HasColumnName("created_at").IsRequired();
 
             book.HasIndex(b => b.TenantId).IsUnique().HasDatabaseName("ux_category_books_tenant");
+        });
+
+        modelBuilder.Entity<CategoryFavourite>(favourite =>
+        {
+            favourite.ToTable(LedgerModule.CategoryFavouritesTable, table =>
+            {
+                table.HasCheckConstraint("ck_category_favourites_target", "num_nonnulls(category_id, subcategory_id) = 1");
+                table.HasCheckConstraint(
+                    "ck_category_favourites_person",
+                    "person_id <> '00000000-0000-0000-0000-000000000000'::uuid");
+            });
+
+            favourite.HasKey(f => f.Id);
+            favourite.Property(f => f.Id).HasColumnName("id").ValueGeneratedNever();
+            favourite.Property(f => f.TenantId).HasColumnName("tenant_id");
+            favourite.Property(f => f.PersonId).HasColumnName("person_id").IsRequired();
+            favourite.Property(f => f.CategoryId).HasColumnName("category_id");
+            favourite.Property(f => f.SubcategoryId).HasColumnName("subcategory_id");
+            favourite.Property(f => f.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            // Composite on the space and never cascading: the delete handlers remove the marks first (#463 D2).
+            favourite.HasOne<Category>()
+                .WithMany()
+                .HasForeignKey(f => new { f.TenantId, f.CategoryId })
+                .HasPrincipalKey(c => new { c.TenantId, c.Id })
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("fk_category_favourites_category");
+            favourite.HasOne<Subcategory>()
+                .WithMany()
+                .HasForeignKey(f => new { f.TenantId, f.SubcategoryId })
+                .HasPrincipalKey(s => new { s.TenantId, s.Id })
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("fk_category_favourites_subcategory");
+
+            // At most one mark per person and entry, whatever the interleaving (NFR-105).
+            favourite.HasIndex(f => new { f.TenantId, f.PersonId, f.CategoryId })
+                .IsUnique()
+                .HasFilter("category_id IS NOT NULL")
+                .HasDatabaseName("ux_category_favourites_category");
+            favourite.HasIndex(f => new { f.TenantId, f.PersonId, f.SubcategoryId })
+                .IsUnique()
+                .HasFilter("subcategory_id IS NOT NULL")
+                .HasDatabaseName("ux_category_favourites_subcategory");
+
+            favourite.HasIndex(f => new { f.TenantId, f.CategoryId })
+                .HasDatabaseName("ix_category_favourites_tenant_category");
+            favourite.HasIndex(f => new { f.TenantId, f.SubcategoryId })
+                .HasDatabaseName("ix_category_favourites_tenant_subcategory");
         });
     }
 

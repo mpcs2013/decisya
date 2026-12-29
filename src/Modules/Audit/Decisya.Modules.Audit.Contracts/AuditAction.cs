@@ -76,4 +76,10 @@ public enum AuditAction
 
     /// <summary>A tenant owner declined the starter category set (#462). Subject = category book id. Appended only by Modules.Ledger.</summary>
     LedgerStarterSetDecline = 23,
+
+    /// <summary>A tenant user (owner or member) marked a category or sub-category as their own favourite (#463). Subject = category or sub-category id. Appended only by Modules.Ledger.</summary>
+    LedgerFavouriteMark = 24,
+
+    /// <summary>A tenant user (owner or member) removed their own favourite mark (#463). Subject = category or sub-category id. Appended only by Modules.Ledger.</summary>
+    LedgerFavouriteUnmark = 25,
 }
