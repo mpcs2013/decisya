@@ -25,7 +25,7 @@ public sealed partial class LedgerEndpointPostgresTests
     private static readonly string[] StarterNameCanaries =
     [
         "Bills & Utilities", "Bills \\u0026 Utilities", "Rent or mortgage",
-        "Nebenkosten", "Verkehrsmittel", "Instandhaltung",
+        "Nebenkosten", "Verkehrsmittel", "Unterhalt",
         "Factures et charges", "immobilier", "Ameublement",
         "Faturas e servi", "Despesas com o carro", "Supermercado",
     ];

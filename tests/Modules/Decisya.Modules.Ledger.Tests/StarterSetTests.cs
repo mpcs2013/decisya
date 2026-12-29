@@ -23,10 +23,10 @@ public sealed class StarterSetTests
         ],
         ["de"] =
         [
-            ["Wohnen", "Miete oder Kredit", "Einrichtung", "Instandhaltung"],
-            ["Rechnungen & Nebenkosten", "Strom", "Wasser & Abwasser", "Internet & Mobilfunk"],
+            ["Wohnen", "Miete oder Hypothek", "Einrichtung", "Unterhalt"],
+            ["Rechnungen & Nebenkosten", "Strom", "Wasser & Abwasser", "Internet & Telefon"],
             ["Essen", "Lebensmittel", "Restaurants", "Essen zum Mitnehmen"],
-            ["Mobilität", "Öffentliche Verkehrsmittel", "Kraftstoff", "Autokosten"],
+            ["Mobilität", "Öffentliche Verkehrsmittel", "Benzin", "Autokosten"],
         ],
         ["fr"] =
         [

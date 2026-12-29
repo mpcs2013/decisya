@@ -86,10 +86,10 @@ export const STARTER_SET: readonly WireStarterSetLanguage[] = [
     ['Transport', ['Public transport', 'Fuel', 'Car costs']],
   ]),
   starterLanguage('de', [
-    ['Wohnen', ['Miete oder Kredit', 'Einrichtung', 'Instandhaltung']],
-    ['Rechnungen & Nebenkosten', ['Strom', 'Wasser & Abwasser', 'Internet & Mobilfunk']],
+    ['Wohnen', ['Miete oder Hypothek', 'Einrichtung', 'Unterhalt']],
+    ['Rechnungen & Nebenkosten', ['Strom', 'Wasser & Abwasser', 'Internet & Telefon']],
     ['Essen', ['Lebensmittel', 'Restaurants', 'Essen zum Mitnehmen']],
-    ['Mobilität', ['Öffentliche Verkehrsmittel', 'Kraftstoff', 'Autokosten']],
+    ['Mobilität', ['Öffentliche Verkehrsmittel', 'Benzin', 'Autokosten']],
   ]),
   starterLanguage('fr', [
     ['Logement', ['Loyer ou crédit immobilier', 'Ameublement', 'Entretien']],

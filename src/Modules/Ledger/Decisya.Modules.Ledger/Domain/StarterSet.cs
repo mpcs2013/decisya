@@ -10,7 +10,8 @@ internal sealed record StarterCategory(string Name, IReadOnlyList<string> Subcat
 /// The starter set (issue #462, G1 "The set"): 4 categories with 3 sub-categories each, in four languages. This is the
 /// one place in the source that holds the names, so a reviewer's wording change is one edit here. Each name is stored
 /// exactly as written: precomposed letters (NFC) and U+0020 as the only space. The German, French and Portuguese names
-/// are drafts until reviewed; the review holds the merge.
+/// were reviewed on 2026-12-29; a wording change is a change to this table and to the tests that pin
+/// it.
 /// </summary>
 internal static class StarterSet
 {
@@ -25,10 +26,10 @@ internal static class StarterSet
         Of("Transport", "Public transport", "Fuel", "Car costs"));
 
     private static readonly ReadOnlyCollection<StarterCategory> German = Build(
-        Of("Wohnen", "Miete oder Kredit", "Einrichtung", "Instandhaltung"),
-        Of("Rechnungen & Nebenkosten", "Strom", "Wasser & Abwasser", "Internet & Mobilfunk"),
+        Of("Wohnen", "Miete oder Hypothek", "Einrichtung", "Unterhalt"),
+        Of("Rechnungen & Nebenkosten", "Strom", "Wasser & Abwasser", "Internet & Telefon"),
         Of("Essen", "Lebensmittel", "Restaurants", "Essen zum Mitnehmen"),
-        Of("Mobilität", "Öffentliche Verkehrsmittel", "Kraftstoff", "Autokosten"));
+        Of("Mobilität", "Öffentliche Verkehrsmittel", "Benzin", "Autokosten"));
 
     private static readonly ReadOnlyCollection<StarterCategory> French = Build(
         Of("Logement", "Loyer ou crédit immobilier", "Ameublement", "Entretien"),

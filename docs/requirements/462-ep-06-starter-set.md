@@ -10,7 +10,7 @@ Where this file says nothing, those apply. Where it differs (four languages, the
 
 ## Status: PASS
 
-No open question. One condition holds the merge only: the wording reviews (see "Before merge").
+No open question. The one merge condition, the wording reviews (see "Before merge"), is met: all three came in on 2026-12-29.
 
 ## Decisions of this issue (Marco 2026-12-29)
 
@@ -33,25 +33,25 @@ Changes to announce (no external user exists yet):
 
 ## The set
 
-The German, French and Portuguese names are drafts until reviewed.
+The German, French and Portuguese names are reviewed (2026-12-29): French and Portuguese by Marco, German by a native German speaker Marco named.
 
 | Level | English (`en`) | Deutsch (`de`) | Français (`fr`) | Português (`pt`) |
 | --- | --- | --- | --- | --- |
 | Category 1 | Home | Wohnen | Logement | Habitação |
-| sub | Rent or mortgage | Miete oder Kredit | Loyer ou crédit immobilier | Renda ou crédito à habitação |
+| sub | Rent or mortgage | Miete oder Hypothek | Loyer ou crédit immobilier | Renda ou crédito à habitação |
 | sub | Furnishings | Einrichtung | Ameublement | Mobiliário |
-| sub | Maintenance | Instandhaltung | Entretien | Manutenção |
+| sub | Maintenance | Unterhalt | Entretien | Manutenção |
 | Category 2 | Bills & Utilities | Rechnungen & Nebenkosten | Factures et charges | Faturas e serviços |
 | sub | Electricity | Strom | Électricité | Eletricidade |
 | sub | Water & Sewer | Wasser & Abwasser | Eau et assainissement | Água e saneamento |
-| sub | Internet & Mobile | Internet & Mobilfunk | Internet et mobile | Internet e telemóvel |
+| sub | Internet & Mobile | Internet & Telefon | Internet et mobile | Internet e telemóvel |
 | Category 3 | Food | Essen | Alimentation | Alimentação |
 | sub | Groceries | Lebensmittel | Courses | Supermercado |
 | sub | Restaurants | Restaurants | Restaurants | Restaurantes |
 | sub | Takeaway | Essen zum Mitnehmen | Plats à emporter | Take-away |
 | Category 4 | Transport | Mobilität | Transports | Transportes |
 | sub | Public transport | Öffentliche Verkehrsmittel | Transports en commun | Transportes públicos |
-| sub | Fuel | Kraftstoff | Carburant | Combustível |
+| sub | Fuel | Benzin | Carburant | Combustível |
 | sub | Car costs | Autokosten | Frais de voiture | Despesas com o carro |
 
 Each name is stored exactly as written: precomposed letters (NFC), ordinary spaces (U+0020) only. By reading the table, each is 1 to 80 visible characters, none is reserved, and no name repeats at its level within a language. A test proves this against the server's name rules for all four columns.
@@ -259,7 +259,7 @@ No new measurable target, so `docs/requirements/nfr.md` is unchanged (NFR-04, NF
 
 ## Before merge: wording reviews
 
-These are merge conditions, not automated tests. G2 to G6 do not wait for them.
+These are merge conditions, not automated tests. G2 to G6 do not wait for them. All three reviews are in (2026-12-29): French and Portuguese by Marco, German by a native German speaker Marco named.
 
 | Language | Reviewer (role) |
 | --- | --- |
