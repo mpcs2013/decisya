@@ -108,6 +108,9 @@ export const LABEL_CATEGORY = 'Category';
 export const LABEL_SUBCATEGORY = 'Sub-category';
 export const UNCATEGORISED = 'Uncategorised';
 export const NO_SUBCATEGORY = 'None';
+/** After a favourite's name in the two controls (#463), outside the name's bidi isolate. */
+export const FAVOURITE_OPTION_SUFFIX = ' (favourite)';
+export const FAVOURITE_GONE = 'That category or sub-category no longer exists.';
 export const CATEGORY_NOT_AVAILABLE = 'Category not available';
 export const CATEGORIES_UNAVAILABLE = 'Categories could not be loaded.';
 export const CREATE_CATEGORY_LINK = 'Create a category on the Categories page';

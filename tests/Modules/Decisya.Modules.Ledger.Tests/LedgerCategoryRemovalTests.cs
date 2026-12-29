@@ -1,4 +1,5 @@
 using Decisya.Modules.Ledger.Application;
+using Decisya.Modules.Ledger.Domain;
 using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.Modules.Ledger.Tests.TestSupport;
 using Decisya.SharedKernel.Tenancy;
@@ -27,7 +28,8 @@ public sealed class LedgerCategoryRemovalTests(PostgresFixture pg)
             && (text.Contains("ledger.transactions", StringComparison.Ordinal)
                 || text.Contains("ledger.categories", StringComparison.Ordinal)
                 || text.Contains("ledger.subcategories", StringComparison.Ordinal)
-                || text.Contains("ledger.category_books", StringComparison.Ordinal));
+                || text.Contains("ledger.category_books", StringComparison.Ordinal)
+                || text.Contains("ledger.category_favourites", StringComparison.Ordinal));
     }
 
     /// <summary>Every <c>WHERE</c> of the statement, the subquery's included, names <c>tenant_id</c>.</summary>
@@ -61,18 +63,27 @@ public sealed class LedgerCategoryRemovalTests(PostgresFixture pg)
         (await h.DeleteCategoryAsync(Space, category, ct)).Outcome.Should().Be(CategoryOutcome.Succeeded);
         var ofCategory = capture.Texts.Where(IsBulk).ToList();
 
-        // The book lock, ClearSubcategoryAsync and DeleteSubcategoryAsync.
-        ofSub.Should().HaveCount(3);
-        // The book lock, the two clears, DeleteSubcategoriesOfAsync and DeleteCategoryAsync.
-        ofCategory.Should().HaveCount(5);
+        // The book lock, ClearSubcategoryAsync, DeleteFavouritesOfSubcategoryAsync and DeleteSubcategoryAsync.
+        ofSub.Should().HaveCount(4);
+        // The book lock, the two clears, the two favourite deletes (#463), DeleteSubcategoriesOfAsync and DeleteCategoryAsync.
+        ofCategory.Should().HaveCount(7);
         foreach (var sql in ofSub.Concat(ofCategory))
         {
             AssertEveryWhereHoldsTheTenant(sql);
         }
 
-        var subquery = ofCategory.Should().ContainSingle(s => s.Contains("SELECT", StringComparison.Ordinal)).Which;
-        subquery.Should().Contain("ledger.subcategories");
-        subquery.Split("WHERE").Length.Should().BeGreaterThanOrEqualTo(3, "the outer statement and the subquery each have their own");
+        ofSub.Should().ContainSingle(s => s.Contains("ledger.category_favourites", StringComparison.Ordinal));
+        ofCategory.Where(s => s.Contains("ledger.category_favourites", StringComparison.Ordinal)).Should().HaveCount(2);
+
+        // The clear of the transactions and the delete of the marks each select the category's sub-categories (M463-03 (a)).
+        var subqueries = ofCategory.Where(s => s.Contains("SELECT", StringComparison.Ordinal)).ToList();
+        subqueries.Should().HaveCount(2);
+        subqueries.Should().ContainSingle(s => s.Contains("ledger.category_favourites", StringComparison.Ordinal));
+        foreach (var subquery in subqueries)
+        {
+            subquery.Should().Contain("ledger.subcategories");
+            subquery.Split("WHERE").Length.Should().BeGreaterThanOrEqualTo(3, "the outer statement and the subquery each have their own");
+        }
     }
 
     private static LedgerDbContext ContextUnder(LedgerHarness h, TenantResolution ambient, SqlCapture capture)
@@ -88,6 +99,8 @@ public sealed class LedgerCategoryRemovalTests(PostgresFixture pg)
         () => CategoryBookLock.TakeAsync(db, ct),
         () => CategoryRemoval.ClearCategoryAsync(db, category, ct),
         () => CategoryRemoval.ClearSubcategoryAsync(db, sub, category, ct),
+        () => CategoryRemoval.DeleteFavouritesOfSubcategoryAsync(db, sub, ct),
+        () => CategoryRemoval.DeleteFavouritesOfCategoryAsync(db, category, ct),
         () => CategoryRemoval.DeleteSubcategoryAsync(db, sub, ct),
         () => CategoryRemoval.DeleteSubcategoriesOfAsync(db, category, ct),
         () => CategoryRemoval.DeleteCategoryAsync(db, category, ct),
@@ -103,6 +116,10 @@ public sealed class LedgerCategoryRemovalTests(PostgresFixture pg)
         var sub = await h.SubOkAsync(Space, category, "Sub", ct);
         await h.AddChoiceOkAsync(Space, account, category, sub, ct);
         await h.AddChoiceOkAsync(Space, account, category, null, ct);
+        await h.SetFavouriteAsync(Space, PersonA, FavouriteLevel.Category, category, marked: true, ct);
+        await h.SetFavouriteAsync(Space, PersonA, FavouriteLevel.Subcategory, sub, marked: true, ct);
+        var marks = await h.FavouriteRowsAsync(ct);
+        marks.Should().HaveCount(2);
         var before = await h.CategoryStateAsync(ct);
         var books = await h.QueryAsOwnerAsync("SELECT lock_version::text FROM ledger.category_books", ct);
 
@@ -117,6 +134,7 @@ public sealed class LedgerCategoryRemovalTests(PostgresFixture pg)
 
         capture.Texts.Should().NotBeEmpty();
         (await h.CategoryStateAsync(ct)).Should().Equal(before);
+        (await h.FavouriteRowsAsync(ct)).Should().Equal(marks);
         (await h.QueryAsOwnerAsync("SELECT lock_version::text FROM ledger.category_books", ct)).Should().Equal(books);
 
         var invalidCapture = new SqlCapture();
@@ -130,6 +148,7 @@ public sealed class LedgerCategoryRemovalTests(PostgresFixture pg)
 
         invalidCapture.Texts.Should().BeEmpty("the filter refuses before any SQL");
         (await h.CategoryStateAsync(ct)).Should().Equal(before);
+        (await h.FavouriteRowsAsync(ct)).Should().Equal(marks);
     }
 
     [Fact]

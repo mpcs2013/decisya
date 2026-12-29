@@ -599,3 +599,40 @@ h3:focus,
 .category-form {
   margin: var(--space-2) 0 0;
 }
+
+/* Favourites (#463). The star's shape tells the state: outlined, or filled when pressed. */
+.entry-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.category .entry-title h3,
+.category .entry-title p {
+  margin: 0;
+}
+
+button.favourite-toggle {
+  align-self: flex-start;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 2.75rem;
+  padding: var(--space-1);
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.favourite-toggle svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.favourite-toggle[aria-pressed='true'] svg {
+  fill: currentcolor;
+}

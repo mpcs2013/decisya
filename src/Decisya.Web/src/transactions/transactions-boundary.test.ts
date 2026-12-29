@@ -421,7 +421,8 @@ describe('R-W26: text stays text and nothing stays on the device', () => {
     expect(source('src/transactions/EditTransactionDialog.tsx').text).toContain('isolatedText(');
     const fields = source('src/transactions/CategoryFields.tsx').text;
     expect(fields).toContain('subcategoryOptions(');
-    expect(fields).not.toMatch(/\.name\b/);
+    // #463: the one other use of a name there is a star toggle's hidden name, as text in bdi.
+    expect(fields.replace(/<bdi>\{(?:sub)?category\.name\}<\/bdi>/g, '')).not.toMatch(/\.name\b/);
     const model = source('src/transactions/category-model.ts').text;
     expect(model.match(/label: isolatedText\([a-z]+\.name\)/g)).toHaveLength(2);
   });

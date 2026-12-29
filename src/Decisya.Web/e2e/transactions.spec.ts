@@ -1319,9 +1319,9 @@ test.describe('choosing, changing and keeping a choice (#461)', () => {
       }
       await expect(categorySelect(dialog)).toBeFocused();
     }
-    /** From the sub-category: account, cancel, save. */
-    async function tabToSaveAndPress(): Promise<void> {
-      for (let step = 0; step < 3; step += 1) {
+    /** From the sub-category: its star toggle when one is chosen (#463), account, cancel, save. */
+    async function tabToSaveAndPress(steps: number): Promise<void> {
+      for (let step = 0; step < steps; step += 1) {
         await page.keyboard.press('Tab');
       }
       await expect(dialog.getByRole('button', { name: SUBMIT_SAVE, exact: true })).toBeFocused();
@@ -1334,11 +1334,13 @@ test.describe('choosing, changing and keeping a choice (#461)', () => {
     await page.keyboard.press('ArrowDown');
     await expect(categorySelect(dialog)).toHaveValue(ID_BILLS);
     await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Favourite Bills', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(subcategorySelect(dialog)).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await expect(subcategorySelect(dialog)).toHaveValue(ID_WATER);
-    await tabToSaveAndPress();
+    await tabToSaveAndPress(4);
     await expect(categoryTextOf(page, 'Coffee House').locator('span')).toHaveText(['Bills', 'Water']);
     expect(stubs.transactions.puts[0]?.body).toMatchObject({ categoryId: ID_BILLS, subcategoryId: ID_WATER });
 
@@ -1349,7 +1351,7 @@ test.describe('choosing, changing and keeping a choice (#461)', () => {
     await expect(subcategorySelect(dialog)).toHaveValue('');
     await page.keyboard.press('Tab');
     await expect(subcategorySelect(dialog)).toBeFocused();
-    await tabToSaveAndPress();
+    await tabToSaveAndPress(3);
     await expect(categoryTextOf(page, 'Coffee House')).toHaveText('Uncategorised');
     expect(stubs.transactions.puts[1]?.body).toMatchObject({ categoryId: null, subcategoryId: null });
   });

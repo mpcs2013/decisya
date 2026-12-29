@@ -1,5 +1,7 @@
 import type { ReactElement } from 'react';
-import type { Category, CategoryList as CategoryListModel, Subcategory } from '../api/ledger';
+import type { Category, CategoryList as CategoryListModel, FavouriteLevel, Subcategory } from '../api/ledger';
+import { FavouriteToggle } from '../shared/FavouriteToggle';
+import { FAVOURITE_LABEL } from '../shared/messages';
 import { CategoryNameForm } from './CategoryNameForm';
 import { moveTargets, usageText, type DeleteEntry, type EntryOutcome } from './category-model';
 import {
@@ -39,6 +41,10 @@ export interface CategoryListProps {
   readonly moveSubcategory: (subcategoryId: string, targetId: string) => Promise<EntryOutcome>;
   readonly onSubmitStart: () => void;
   readonly onOutcome: (editing: Editing, outcome: EntryOutcome) => void;
+  /** The entries whose mark is being sent or read again; their toggles ignore activation. */
+  readonly favouriteBusy: ReadonlySet<string>;
+  /** Every role marks for itself (#463). */
+  readonly onFavourite: (level: FavouriteLevel, id: string, marked: boolean) => void;
   /** Where the page finds the element to focus, by entry id and part. */
   readonly keep: (key: string, element: HTMLElement | null) => void;
 }
@@ -50,6 +56,7 @@ function isOpen(editing: Editing | null, kind: EditingKind, id: string): boolean
 function SubcategoryItem(props: CategoryListProps & { category: Category; subcategory: Subcategory }): ReactElement {
   const { list, category, subcategory, canManage, editing, onStart, onCancel, onStartDelete } = props;
   const { renameSubcategory, moveSubcategory, onSubmitStart, onOutcome, keep } = props;
+  const { favouriteBusy, onFavourite } = props;
   const id = subcategory.id;
   const rename: Editing = { kind: 'rename', level: 'subcategory', id };
   const move: Editing = { kind: 'move', level: 'subcategory', id };
@@ -64,15 +71,31 @@ function SubcategoryItem(props: CategoryListProps & { category: Category; subcat
 
   return (
     <li className="subcategory">
-      <p
-        className="entry-name"
-        tabIndex={-1}
-        ref={(element) => {
-          keep(`${id}:name`, element);
-        }}
-      >
-        <bdi>{subcategory.name}</bdi>
-      </p>
+      <div className="entry-title">
+        <p
+          className="entry-name"
+          tabIndex={-1}
+          ref={(element) => {
+            keep(`${id}:name`, element);
+          }}
+        >
+          <bdi>{subcategory.name}</bdi>
+        </p>
+        <FavouriteToggle
+          pressed={subcategory.favourite}
+          busy={favouriteBusy.has(id)}
+          buttonRef={(element) => {
+            keep(`${id}:favourite`, element);
+          }}
+          onToggle={() => {
+            onFavourite('subcategory', id, !subcategory.favourite);
+          }}
+        >
+          {FAVOURITE_LABEL} <bdi>{subcategory.name}</bdi>
+          {HIDDEN_IN}
+          <bdi>{category.name}</bdi>
+        </FavouriteToggle>
+      </div>
       <p>{transactionsUseText(subcategory.transactionCount)}</p>
       {canManage ? (
         <div className="actions">
@@ -160,6 +183,7 @@ function SubcategoryItem(props: CategoryListProps & { category: Category; subcat
 function CategoryItem(props: CategoryListProps & { category: Category }): ReactElement {
   const { category, canManage, editing, onStart, onCancel, onStartDelete } = props;
   const { addSubcategory, renameCategory, onSubmitStart, onOutcome, keep } = props;
+  const { favouriteBusy, onFavourite } = props;
   const id = category.id;
   const add: Editing = { kind: 'add', level: 'category', id };
   const rename: Editing = { kind: 'rename', level: 'category', id };
@@ -172,14 +196,28 @@ function CategoryItem(props: CategoryListProps & { category: Category }): ReactE
 
   return (
     <li className="category">
-      <h3
-        tabIndex={-1}
-        ref={(element) => {
-          keep(`${id}:name`, element);
-        }}
-      >
-        <bdi>{category.name}</bdi>
-      </h3>
+      <div className="entry-title">
+        <h3
+          tabIndex={-1}
+          ref={(element) => {
+            keep(`${id}:name`, element);
+          }}
+        >
+          <bdi>{category.name}</bdi>
+        </h3>
+        <FavouriteToggle
+          pressed={category.favourite}
+          busy={favouriteBusy.has(id)}
+          buttonRef={(element) => {
+            keep(`${id}:favourite`, element);
+          }}
+          onToggle={() => {
+            onFavourite('category', id, !category.favourite);
+          }}
+        >
+          {FAVOURITE_LABEL} <bdi>{category.name}</bdi>
+        </FavouriteToggle>
+      </div>
       <p>{transactionsUseText(category.transactionCount)}</p>
       <p>{usageText(category.subcategoryUsage.used, category.subcategoryUsage.limit, 'sub-categories')}</p>
       <div className="actions">

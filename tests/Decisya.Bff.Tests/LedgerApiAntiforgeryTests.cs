@@ -68,6 +68,12 @@ public class LedgerApiAntiforgeryTests
         // Issue #462 (G3 M462-01 (d)): both starter set answers, the bodiless decline included.
         { "POST", "/api/ledger/category-starter-set/accept", "{\"language\":\"en\"}" },
         { "POST", "/api/ledger/category-starter-set/decline", string.Empty },
+
+        // Issue #463 (G3 M463-01 (e)): mark and unmark at both levels, bodiless, and the unmark with no confirmation.
+        { "PUT", $"/api/ledger/categories/{CategoryId}/favourite", string.Empty },
+        { "DELETE", $"/api/ledger/categories/{CategoryId}/favourite", string.Empty },
+        { "PUT", $"/api/ledger/subcategories/{CategoryId}/favourite", string.Empty },
+        { "DELETE", $"/api/ledger/subcategories/{CategoryId}/favourite", string.Empty },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>

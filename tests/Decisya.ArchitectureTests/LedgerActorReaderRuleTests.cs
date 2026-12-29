@@ -5,9 +5,9 @@ namespace Decisya.ArchitectureTests;
 
 /// <summary>
 /// Issue #413, R-P22 (ADR-0028 decision 5 c) and G2 R-413-12 (with the G4 clarification of 2026-12-12): in the Ledger the
-/// caller's person id is read by exactly four types, <c>CreateTransactionHandler</c>, <c>EditTransactionHandler</c>,
-/// <c>UndoTransactionDeleteHandler</c> and <c>TransactionQueries</c> (each with its compiler-generated closures and state
-/// machines), and <c>LedgerTransaction.Record</c> and <c>Edit</c>, the only members that set the creator and the editor, are
+/// caller's person id is read by exactly the pinned types, among them <c>CreateTransactionHandler</c>,
+/// <c>EditTransactionHandler</c>, <c>UndoTransactionDeleteHandler</c>, <c>TransactionQueries</c> and, from #463,
+/// <c>SetFavouriteHandler</c> and <c>CategoryQueries</c> (each with its compiler-generated closures and state machines), and <c>LedgerTransaction.Record</c> and <c>Edit</c>, the only members that set the creator and the editor, are
 /// called only by the first two. A delete or an extension has no business with the person id, so a reader shaped like
 /// <c>DeleteTransactionHandler</c> or <c>ExtendTransactionUndoHandler</c> is a failure. The scan is the repository's reader
 /// model (<see cref="MemberReaderRule"/>); the red fixtures are in-memory assemblies naming the real members. The truth
@@ -37,6 +37,8 @@ public class LedgerActorReaderRuleTests
         [
             "CreateTransactionHandler", "EditTransactionHandler", "UndoTransactionDeleteHandler", "TransactionQueries",
             "CreateBalanceAdjustmentHandler",
+            // Issue #463 (R-463-3): the caller's own mark, to write it and to read the flag.
+            "SetFavouriteHandler", "CategoryQueries",
         ]);
 
     private static readonly HashSet<string> SetterReaders = KeysOf(
@@ -56,7 +58,7 @@ public class LedgerActorReaderRuleTests
     // ---- the real Ledger ----
 
     [Fact]
-    public void ICurrentCaller_PersonId_is_read_in_the_Ledger_by_exactly_the_five_pinned_types()
+    public void ICurrentCaller_PersonId_is_read_in_the_Ledger_by_exactly_the_seven_pinned_types()
     {
         var readers = ReadersInLedger(PersonIdGetter);
 
@@ -83,6 +85,16 @@ public class LedgerActorReaderRuleTests
         readers.Should().NotContain(KeysOf(["DeleteTransactionHandler", "ExtendTransactionUndoHandler"]));
     }
 
+    /// <summary>Issue #463, R-463-3: only the favourite handler creates a mark, so only it can name whose mark it is.</summary>
+    [Theory]
+    [InlineData("ForCategory")]
+    [InlineData("ForSubcategory")]
+    public void A_favourite_is_created_by_the_favourite_handler_only(string factory)
+    {
+        ReadersInLedger([new("Decisya.Modules.Ledger.Domain.CategoryFavourite", factory)])
+            .Should().BeEquivalentTo(KeysOf(["SetFavouriteHandler"]));
+    }
+
     // ---- red and green fixtures ----
 
     [Theory]
@@ -91,7 +103,11 @@ public class LedgerActorReaderRuleTests
     [InlineData("TransactionMapper")]
     [InlineData("ActorView")]
     [InlineData("RenameAccountHandler")]
-    public void Red_a_Ledger_type_other_than_the_four_that_reads_the_person_id_is_reported(string type)
+    [InlineData("RenameCategoryHandler")]
+    [InlineData("MoveSubcategoryHandler")]
+    [InlineData("CategoryMapper")]
+    [InlineData("CategoryRemoval")]
+    public void Red_a_Ledger_type_other_than_the_pinned_ones_that_reads_the_person_id_is_reported(string type)
     {
         using var reader = SyntheticAssembly.Referencing(LedgerAssembly, Application + type, CallerPersonIdGetter());
 

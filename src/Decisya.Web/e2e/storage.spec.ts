@@ -1,4 +1,6 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
+import { SUBMIT_ADD } from '../src/transactions/messages';
+import { TRANSACTIONS_STUB_ACCOUNT_ID } from './audited-pages';
 import {
   ADD_SUBCATEGORY_ACTION,
   CONFIRM_DELETE,
@@ -227,6 +229,60 @@ test('category names on a line and in the controls are text and stay out of the 
   await expect(editDialog(page)).toBeVisible();
   await expect(page.locator('main img')).toHaveCount(0);
   await expectNoName(page, 'transactions page and edit dialog');
+});
+
+// #463 S463-01: a mark and an unmark leave no name and no person id in the title, address, history
+// state or web storage. The SPA is never sent a person id, so the check is that no id at all is
+// there beyond the one account id of the transactions page's own address.
+const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+async function expectNoNameAndNoId(page: Page, after: string): Promise<void> {
+  await expectNoName(page, after);
+  const state = await addressAndDevice(page);
+  expect(state.replaceAll(TRANSACTIONS_STUB_ACCOUNT_ID, ''), after).not.toMatch(ANY_UUID);
+}
+
+async function markAndUnmark(page: Page, scope: Locator, name: string): Promise<void> {
+  const toggle = scope.getByRole('button', { name, exact: true });
+  for (const pressed of ['true', 'false']) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', pressed);
+    await expectNoNameAndNoId(page, `${pressed === 'true' ? 'mark' : 'unmark'} on the page or a form`);
+  }
+}
+
+test('a mark and an unmark on the categories page leave no name or id behind', async ({ page, baseURL }) => {
+  if (baseURL === undefined) {
+    throw new Error('The Playwright config must set baseURL.');
+  }
+  await openCategories(page, baseURL, { categories: [seed(ID_BILLS, MARKUP_NAME, [sub(ID_WATER, RTL_NAME)])] });
+  const main = page.getByRole('main');
+  await markAndUnmark(page, main, `Favourite ${MARKUP_NAME}`);
+  await markAndUnmark(page, main, `Favourite ${RTL_NAME}, in ${MARKUP_NAME}`);
+  await expect(page.locator('main img, main [onerror]')).toHaveCount(0);
+});
+
+test('a mark and an unmark in both transaction forms leave no name or id behind', async ({ page, baseURL }) => {
+  if (baseURL === undefined) {
+    throw new Error('The Playwright config must set baseURL.');
+  }
+  await stubTransactionsPage(page, [coffeeInBills({ subcategoryId: ID_WATER })], {
+    categories: [seed(ID_BILLS, MARKUP_NAME, [sub(ID_WATER, RTL_NAME)])],
+  });
+  await openTransactions(page, baseURL);
+  const addForm = page
+    .locator('form.account-form')
+    .filter({ has: page.getByRole('button', { name: SUBMIT_ADD, exact: true }) });
+  await addForm.getByLabel('Category', { exact: true }).selectOption(ID_BILLS);
+  await addForm.getByLabel('Sub-category', { exact: true }).selectOption(ID_WATER);
+  await markAndUnmark(page, addForm, `Favourite ${MARKUP_NAME}`);
+  await markAndUnmark(page, addForm, `Favourite ${RTL_NAME}, in ${MARKUP_NAME}`);
+
+  await editButton(page, LABEL_COFFEE).click();
+  const dialog = editDialog(page);
+  await markAndUnmark(page, dialog, `Favourite ${MARKUP_NAME}`);
+  await markAndUnmark(page, dialog, `Favourite ${RTL_NAME}, in ${MARKUP_NAME}`);
+  await expect(page.locator('main img, main [onerror]')).toHaveCount(0);
 });
 
 // #462 S462-01: the chosen language and the starter names stay on the screen.

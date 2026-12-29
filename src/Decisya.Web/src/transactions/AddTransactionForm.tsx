@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { createTransaction, type CreateTransactionResult, type LedgerDeps } from '../api/ledger';
 import { ProblemAlert } from '../shared/ProblemAlert';
-import { createFailureView, type AlertView } from './alert-view';
-import { heldChoice, NO_CHOICE, type CategoryListState } from './category-model';
+import { createFailureView, favouriteFailureView, type AlertView } from './alert-view';
+import type { FavouriteHooks } from './CategoryFields';
+import { heldChoice, NO_CHOICE, withoutFavouriteGone, type CategoryListState } from './category-model';
 import type { FocusRequest } from './focus-request';
 import { EMPTY_VALUES, validateAmount, validateTransaction, type FieldErrors, type TransactionValues } from './form-model';
-import { CATEGORY_STALE, SUBMIT_ADD } from './messages';
+import { CATEGORY_STALE, FAVOURITE_GONE, SUBMIT_ADD } from './messages';
 import { focusField, TransactionFields, useFieldRefs } from './TransactionFields';
 
 export interface AddTransactionFormProps {
@@ -39,6 +40,27 @@ export function AddTransactionForm(props: AddTransactionFormProps): ReactElement
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [seenCategories, setSeenCategories] = useState(categories);
+  /** What the last star toggle's failure said (#463), apart from the form's own alert. */
+  const [favouriteAlert, setFavouriteAlert] = useState<AlertView | null>(null);
+
+  const favourites: FavouriteHooks = {
+    deps,
+    refreshCategories,
+    onFavouriteGone: (next) => {
+      if (next.kind === 'ready') {
+        setErrors((previous) => ({ ...previous, category: FAVOURITE_GONE }));
+        focusField(refs, 'category');
+      } else {
+        setFavouriteAlert({ text: FAVOURITE_GONE, signIn: false });
+      }
+    },
+    onFavouriteFailure: (failure) => {
+      setFavouriteAlert(failure === null ? null : favouriteFailureView(failure));
+      if (failure === null) {
+        setErrors(withoutFavouriteGone);
+      }
+    },
+  };
 
   // Whenever the list changes, the choice goes through it (#461 D3): the form never holds an id
   // the list does not hold, and holds none while there is no list.
@@ -85,6 +107,7 @@ export function AddTransactionForm(props: AddTransactionFormProps): ReactElement
     }
     setErrors({});
     setAlert(null);
+    setFavouriteAlert(null);
     onSubmitStart();
     inFlight.current = true;
     setBusy(true);
@@ -135,8 +158,10 @@ export function AddTransactionForm(props: AddTransactionFormProps): ReactElement
         errors={errors}
         currency={currency}
         refs={refs}
+        favourites={favourites}
         onChange={change}
       />
+      {favouriteAlert !== null ? <ProblemAlert text={favouriteAlert.text} signIn={favouriteAlert.signIn} /> : null}
       {alert !== null ? <ProblemAlert text={alert.text} signIn={alert.signIn} /> : null}
       <div className="actions">
         <button type="submit" aria-disabled={busy ? 'true' : undefined}>

@@ -228,6 +228,54 @@ describe('R-W42: text stays text on the categories page (M461-01)', () => {
   });
 });
 
+describe('R-W50: the star toggle (#463)', () => {
+  const toggle = source('src/shared/FavouriteToggle.tsx');
+  const holders = ['src/categories/CategoriesPage.tsx', 'src/transactions/CategoryFields.tsx'];
+  const renderers = ['src/categories/CategoryList.tsx', 'src/transactions/CategoryFields.tsx'];
+
+  it('writes a mark from the page and the form fields alone, once each', () => {
+    const callers = sources
+      .filter((candidate) => candidate.name !== 'src/api/ledger.ts')
+      .filter((candidate) => /\bsetFavourite\s*\(/.test(candidate.code))
+      .map((candidate) => candidate.name)
+      .sort();
+    expect(callers).toEqual(holders);
+    for (const name of holders) {
+      expect(source(name).code.match(/\bsetFavourite\s*\(/g), name).toHaveLength(1);
+    }
+  });
+
+  it('is the only element with aria-pressed, a plain button with a hidden star and children for its name', () => {
+    const pressed = sources.filter((candidate) => candidate.text.includes('aria-pressed')).map((c) => c.name);
+    expect(pressed).toEqual(['src/shared/FavouriteToggle.tsx']);
+    expect(toggle.text).toContain('type="button"');
+    expect(toggle.text).toContain('<svg aria-hidden="true" focusable="false"');
+    expect(toggle.text).toContain("aria-disabled={busy ? 'true' : undefined}");
+    expect(toggle.text).toContain('<span className="visually-hidden">{children}</span>');
+    expect(toggle.text).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    expect(toggle.text).not.toMatch(/\b(?:title|aria-label)\s*=/);
+    expect(toggle.text).not.toMatch(/\bstyle\s*=/);
+  });
+
+  it('takes every name inside bdi', () => {
+    for (const name of renderers) {
+      const uses = [...source(name).text.matchAll(/<FavouriteToggle\b[\s\S]*?<\/FavouriteToggle>/g)];
+      expect(uses, name).toHaveLength(2);
+      for (const use of uses) {
+        const children = use[0].replace(/<bdi>\{(?:sub)?category\.name\}<\/bdi>/g, '');
+        expect(children.slice(children.indexOf('{FAVOURITE_LABEL}')), name).not.toMatch(/\.name\b/);
+      }
+    }
+  });
+
+  it('sends no confirm header with a favourite path', () => {
+    const client = source('src/api/ledger.ts').text;
+    const body = client.slice(client.indexOf('function setFavourite'), client.indexOf('const STARTER_SET_API_PATH'));
+    expect(body).toContain('/favourite`');
+    expect(body).not.toMatch(/CONFIRM|Decisya-Confirm/);
+  });
+});
+
 describe('R-W48: the offer of the starter set (#462)', () => {
   const offer = source('src/categories/StarterSetOffer.tsx');
   const page = source('src/categories/CategoriesPage.tsx');

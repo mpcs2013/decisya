@@ -22,7 +22,7 @@ public class LedgerCategoryRuleTests
     [
         "CreateCategoryHandler", "RenameCategoryHandler", "DeleteCategoryHandler",
         "CreateSubcategoryHandler", "RenameSubcategoryHandler", "MoveSubcategoryHandler", "DeleteSubcategoryHandler",
-        "AcceptStarterSetHandler", "DeclineStarterSetHandler",
+        "AcceptStarterSetHandler", "DeclineStarterSetHandler", "SetFavouriteHandler",
     ];
 
     private static readonly HashSet<string> GuardedMembers =
@@ -115,6 +115,52 @@ public class LedgerCategoryRuleTests
         var violations = DeleteOrderViolations(assembly, Application + handler);
 
         violations.Should().BeEmpty(string.Join("; ", violations));
+    }
+
+    /// <summary>Issue #463, R-463-2 and G3 M463-03 (b): the marks go before the rows they reference.</summary>
+    [Theory]
+    [InlineData("DeleteCategoryHandler", "DeleteFavouritesOfCategoryAsync", "DeleteSubcategoriesOfAsync", "DeleteCategoryAsync")]
+    [InlineData("DeleteSubcategoryHandler", "DeleteFavouritesOfSubcategoryAsync", "DeleteSubcategoryAsync", "DeleteSubcategoryAsync")]
+    public void A_delete_removes_the_marks_after_every_account_lock_and_before_the_rows(
+        string handler, string favourites, string firstRowDelete, string lastRowDelete)
+    {
+        using var assembly = AssemblyDefinition.ReadAssembly(Ledger.Location);
+        var references = ReferencesOf(assembly, Application + handler)
+            .Single(m => m.Exists(r => r.Declaring == Application + "CategoryRemoval"));
+        int Removal(string member) => references.FindIndex(r => r.Declaring == Application + "CategoryRemoval" && r.Member == member);
+
+        int[] order =
+        [
+            references.FindIndex(r => r.Declaring == LedgerLockOrderRule.AccountLockType && r.Member == "TakeAllInOrderAsync"),
+            Removal(favourites),
+            Removal(firstRowDelete),
+        ];
+
+        order.Should().OnlyContain(i => i >= 0).And.BeInAscendingOrder();
+        Removal(lastRowDelete).Should().BeGreaterThan(Removal(favourites));
+    }
+
+    /// <summary>Issue #463, G3 M463-02 (a): lock, the entry's check, the own-mark lookup, the write, the audit record.</summary>
+    [Fact]
+    public void The_favourite_handler_locks_checks_the_entry_looks_up_the_own_mark_writes_and_then_appends()
+    {
+        using var assembly = AssemblyDefinition.ReadAssembly(Ledger.Location);
+        var references = ReferencesOf(assembly, Application + "SetFavouriteHandler").Single(m => m.Exists(IsBookLock));
+
+        int[] order =
+        [
+            references.FindIndex(r => r.Member == "BeginTransactionAsync"),
+            references.FindIndex(IsBookLock),
+            references.FindIndex(r => r.Member == "AnyAsync"),
+            references.FindIndex(r => r.Member == "SingleOrDefaultAsync"),
+            references.FindIndex(r => r.Member == "SaveChangesAsync"),
+            references.FindIndex(r => r.Member == "AppendAsync"),
+            references.FindIndex(r => r.Member == "CommitAsync"),
+        ];
+
+        order.Should().OnlyContain(i => i >= 0).And.BeInAscendingOrder();
+        references.Should().NotContain(r => r.Member == "EnsureAsync" || r.Declaring == Application + "AccountBookLock"
+            || r.Declaring == LedgerLockOrderRule.AccountLockType);
     }
 
     /// <summary>Issue #462, G3 M462-04 (a): both answers ensure, lock, load the book, count, then ask the offer rule.</summary>

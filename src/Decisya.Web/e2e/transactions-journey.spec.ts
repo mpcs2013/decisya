@@ -135,6 +135,26 @@ async function readCategoryUsage(page: Page): Promise<{ used: number; limit: num
   return answer.usage;
 }
 
+/** The mark the real list answer holds for one category (#463). */
+async function readCategoryFavourite(page: Page, categoryId: string): Promise<boolean | null> {
+  const answer = await page.evaluate(async (id) => {
+    const response = await fetch('/api/ledger/categories', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    const body =
+      response.status === 200
+        ? ((await response.json()) as { categories: { id: string; favourite: boolean }[] })
+        : null;
+    return {
+      status: response.status,
+      favourite: body?.categories.find((category) => category.id === id)?.favourite ?? null,
+    };
+  }, categoryId);
+  expect(answer.status, 'the category list answers 200').toBe(200);
+  return answer.favourite;
+}
+
 interface EnglishStarterCategory {
   readonly name: string;
   readonly subcategories: readonly string[];
@@ -505,6 +525,39 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
     const subcategoryId = (subcategory.body as { id: string }).id;
     await expect(page.locator('.entry-name').filter({ hasText: subcategoryName })).toBeFocused();
     prove('subcategory-created');
+
+    // #463: mark on the page, see it first in the add form, unmark there.
+    const favouritePath = /^\/api\/ledger\/categories\/[0-9a-f-]{36}\/favourite$/;
+    const star = page.getByRole('button', { name: `Favourite ${categoryName}`, exact: true });
+    const marking = await writeBy(page, 'PUT', favouritePath, async () => {
+      await star.click();
+    });
+    expect(marking.status).toBe(204);
+    expect(await hasXsrfHeader(marking.request), 'the mark carries X-XSRF-TOKEN').toBe(true);
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    expect(await readCategoryFavourite(page, categoryId), 'the list answer holds the mark').toBe(true);
+    prove('favourite-marked');
+
+    await openHolder();
+    const addCategory = page.getByLabel('Category', { exact: true });
+    await addCategory.selectOption(categoryId);
+    const labels = await addCategory.evaluate((element) =>
+      Array.from((element as HTMLSelectElement).options, (option) => option.text.replace(/[\u2068\u2069]/g, '')),
+    );
+    const at = labels.indexOf(`${categoryName} (favourite)`);
+    expect(at, 'the marked category is offered with "(favourite)"').toBeGreaterThan(0);
+    // The person may hold other marks: everything offered before this one is a favourite too.
+    expect(labels.slice(1, at).filter((label) => !label.endsWith(' (favourite)'))).toEqual([]);
+    prove('favourite-first-in-form');
+
+    const unmarking = await writeBy(page, 'DELETE', favouritePath, async () => {
+      await star.click();
+    });
+    expect(unmarking.status).toBe(204);
+    expect(await hasXsrfHeader(unmarking.request), 'the unmark carries X-XSRF-TOKEN').toBe(true);
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    expect(await readCategoryFavourite(page, categoryId), 'the list answer holds no mark').toBe(false);
+    prove('favourite-unmarked');
 
     await openHolder();
     await lineButton(page, EDIT_ACTION, payeeText).click();

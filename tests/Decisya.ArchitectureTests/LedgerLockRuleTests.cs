@@ -93,14 +93,23 @@ public class LedgerLockRuleTests
     // ---- issue #460, R-460-2: the category book and the category delete ----
 
     [Fact]
-    public void CategoryBookLock_TakeAsync_is_referenced_by_exactly_the_seven_category_write_and_two_starter_set_handlers()
+    public void CategoryBookLock_TakeAsync_is_referenced_by_exactly_the_seven_category_write_two_starter_set_and_the_favourite_handler()
     {
         Readers(Application + "CategoryBookLock", "TakeAsync").Should().BeEquivalentTo(KeysOf(
         [
             "CreateCategoryHandler", "RenameCategoryHandler", "DeleteCategoryHandler",
             "CreateSubcategoryHandler", "RenameSubcategoryHandler", "MoveSubcategoryHandler", "DeleteSubcategoryHandler",
-            "AcceptStarterSetHandler", "DeclineStarterSetHandler",
+            "AcceptStarterSetHandler", "DeclineStarterSetHandler", "SetFavouriteHandler",
         ]));
+    }
+
+    /// <summary>Issue #463, R-463-2: each favourite delete belongs to the delete of its own level.</summary>
+    [Theory]
+    [InlineData("DeleteFavouritesOfCategoryAsync", "DeleteCategoryHandler")]
+    [InlineData("DeleteFavouritesOfSubcategoryAsync", "DeleteSubcategoryHandler")]
+    public void Each_favourite_delete_is_referenced_by_its_own_delete_handler_only(string member, string handler)
+    {
+        Readers(Application + "CategoryRemoval", member).Should().BeEquivalentTo(KeysOf([handler]));
     }
 
     // ---- issue #462, R-462-1 and R-462-3: the starter set's callers ----

@@ -11,8 +11,8 @@ namespace Decisya.Infrastructure.Migrator.Tests;
 /// <summary>
 /// Issue #341, G1 Story 8 (NFR-84), G2 R-L17 and G3 M341-04 / M341-03 (c), against a real Postgres 18 database
 /// migrated by <c>MigrationRunner.RunAsync</c>. The <c>decisya_ledger</c> role holds exactly SELECT, INSERT and
-/// UPDATE on the seven ledger tables, plus DELETE on ledger.accounts (#393), ledger.transactions (#413, R-413-9), ledger.categories and
-/// ledger.subcategories (#460, R-460-8) only (never on payees, account_books or category_books, never TRUNCATE or any DDL), nothing in other modules' schemas, and,
+/// UPDATE on the eight ledger tables, plus DELETE on ledger.accounts (#393), ledger.transactions (#413, R-413-9), ledger.categories,
+/// ledger.subcategories (#460, R-460-8) and ledger.category_favourites (#463, R-463-8) only (never on payees, account_books or category_books, never TRUNCATE or any DDL), nothing in other modules' schemas, and,
 /// as an audit writer under ADR-0013 amendment 1, exactly USAGE on <c>audit</c> and INSERT on
 /// <c>audit.audit_records</c>. The grants are asserted as exact ACLs, and are the same after a second run, and
 /// after a run that finds them widened (the revoke-then-grant step converges and never widens). These sit beside
@@ -28,12 +28,12 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
     private static readonly string[] LedgerTables =
     [
         "ledger.accounts", "ledger.account_books", "ledger.payees", "ledger.transactions",
-        "ledger.categories", "ledger.subcategories", "ledger.category_books",
+        "ledger.categories", "ledger.subcategories", "ledger.category_books", "ledger.category_favourites",
     ];
 
-    /// <summary>The tables the role may <c>DELETE</c> from (#413 G2 R-413-9, #460 R-460-8).</summary>
+    /// <summary>The tables the role may <c>DELETE</c> from (#413 G2 R-413-9, #460 R-460-8, #463 R-463-8).</summary>
     private static readonly string[] DeletableTables =
-        ["ledger.accounts", "ledger.transactions", "ledger.categories", "ledger.subcategories"];
+        ["ledger.accounts", "ledger.transactions", "ledger.categories", "ledger.subcategories", "ledger.category_favourites"];
 
     private static readonly string[] TablePrivileges =
         ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"];
@@ -120,7 +120,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             "|| '|' || a.privilege_type || '|' || a.is_grantable::text " +
             "FROM pg_class c, aclexplode(c.relacl) a " +
             "WHERE c.oid IN ('ledger.accounts'::regclass, 'ledger.account_books'::regclass, 'ledger.payees'::regclass, 'ledger.transactions'::regclass, " +
-            "'ledger.categories'::regclass, 'ledger.subcategories'::regclass, 'ledger.category_books'::regclass, " +
+            "'ledger.categories'::regclass, 'ledger.subcategories'::regclass, 'ledger.category_books'::regclass, 'ledger.category_favourites'::regclass, " +
             "'ledger.\"__EFMigrationsHistory\"'::regclass, " +
             "'audit.audit_records'::regclass, 'audit.\"__EFMigrationsHistory\"'::regclass) AND a.grantee <> c.relowner",
             cancellationToken);
@@ -135,7 +135,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
         lines.Add("column grants|" + await CountAsync(
             owner,
             "SELECT count(*) FROM pg_attribute WHERE attacl IS NOT NULL AND attrelid IN ('ledger.accounts'::regclass, 'ledger.account_books'::regclass, 'ledger.payees'::regclass, 'ledger.transactions'::regclass, " +
-            "'ledger.categories'::regclass, 'ledger.subcategories'::regclass, 'ledger.category_books'::regclass, 'audit.audit_records'::regclass)",
+            "'ledger.categories'::regclass, 'ledger.subcategories'::regclass, 'ledger.category_books'::regclass, 'ledger.category_favourites'::regclass, 'audit.audit_records'::regclass)",
             cancellationToken).ConfigureAwait(false));
 
         lines.Sort(StringComparer.Ordinal);
@@ -162,7 +162,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             }
         }
 
-        // #393 (R-393-9, NFR-91), #413 (R-413-9) and #460 (R-460-8): the per-table DELETE grants.
+        // #393 (R-393-9, NFR-91), #413 (R-413-9), #460 (R-460-8) and #463 (R-463-8): the per-table DELETE grants.
         foreach (var table in DeletableTables)
         {
             expected.Add($"{table}|{LedgerModule.DatabaseRole}|DELETE|false");
@@ -172,7 +172,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task Decisya_ledger_holds_exactly_SELECT_INSERT_UPDATE_on_seven_tables_and_DELETE_on_four_of_them_only_and_the_same_after_a_second_RunAsync()
+    public async Task Decisya_ledger_holds_exactly_SELECT_INSERT_UPDATE_on_eight_tables_and_DELETE_on_five_of_them_only_and_the_same_after_a_second_RunAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provisioned = await ProvisionAsync(cancellationToken);
@@ -189,7 +189,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             // The exact ACL of everything the issue touches: nothing more, nothing for PUBLIC, no column grants.
             var snapshot = await AclSnapshotAsync(owner, cancellationToken);
             snapshot.Should().BeEquivalentTo(
-                ExpectedAclSnapshot(), $"pass {pass}: decisya_ledger's whole ACL, exactly (DELETE on the four listed tables only, no history table, nothing for PUBLIC)");
+                ExpectedAclSnapshot(), $"pass {pass}: decisya_ledger's whole ACL, exactly (DELETE on the five listed tables only, no history table, nothing for PUBLIC)");
 
             foreach (var table in LedgerTables)
             {
@@ -276,6 +276,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             "TRUNCATE ledger.categories",
             "TRUNCATE ledger.subcategories",
             "TRUNCATE ledger.category_books",
+            "TRUNCATE ledger.category_favourites",
             "CREATE TABLE public.probe_table (id int)",
             "CREATE TEMP TABLE probe_temp (id int)",
             "CREATE TABLE ledger.probe_table (id int)",
@@ -303,7 +304,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
 
     /// <summary>Issue #393, G2 R-393-9, G3 M393-02 (c): the one per-table grant, as the role itself.</summary>
     [Fact]
-    public async Task Decisya_ledger_can_delete_from_the_four_listed_tables_and_from_no_other_ledger_or_audit_table()
+    public async Task Decisya_ledger_can_delete_from_the_five_listed_tables_and_from_no_other_ledger_or_audit_table()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var provisioned = await ProvisionAsync(cancellationToken);
@@ -361,6 +362,9 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             $"INSERT INTO ledger.categories (id, tenant_id, name, created_at) VALUES ('{categoryId}', '{tenantId}', 'Food', now())",
             $"INSERT INTO ledger.subcategories (id, tenant_id, category_id, name, created_at) VALUES ('{subcategoryId}', '{tenantId}', '{categoryId}', 'Bread', now())",
             $"INSERT INTO ledger.category_books (id, tenant_id, lock_version, starter_offer, created_at) VALUES (gen_random_uuid(), '{tenantId}', 0, 'pending', now())",
+            // #463: the role inserts and deletes a mark.
+            $"INSERT INTO ledger.category_favourites (id, tenant_id, person_id, category_id, subcategory_id, created_at) VALUES (gen_random_uuid(), '{tenantId}', gen_random_uuid(), '{categoryId}', NULL, now())",
+            $"DELETE FROM ledger.category_favourites WHERE tenant_id = '{tenantId}'",
             $"DELETE FROM ledger.subcategories WHERE id = '{subcategoryId}'",
             $"DELETE FROM ledger.categories WHERE id = '{categoryId}'",
         })
@@ -376,6 +380,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             "TRUNCATE ledger.categories",
             "TRUNCATE ledger.subcategories",
             "TRUNCATE ledger.category_books",
+            "TRUNCATE ledger.category_favourites",
             "TRUNCATE ledger.accounts",
             "TRUNCATE ledger.account_books",
             "TRUNCATE ledger.payees",
@@ -524,6 +529,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             "ledger.category.create", "ledger.category.rename", "ledger.category.delete", "ledger.subcategory.create",
             "ledger.subcategory.rename", "ledger.subcategory.move", "ledger.subcategory.delete",
             "ledger.starter_set.accept", "ledger.starter_set.decline",
+            "ledger.favourite.mark", "ledger.favourite.unmark",
         ];
 
         foreach (var action in insertedActions)
@@ -603,6 +609,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             await AssertInsufficientPrivilegeAsync(connection, "SELECT count(*) FROM ledger.categories", cancellationToken);
             await AssertInsufficientPrivilegeAsync(connection, "SELECT count(*) FROM ledger.subcategories", cancellationToken);
             await AssertInsufficientPrivilegeAsync(connection, "SELECT count(*) FROM ledger.category_books", cancellationToken);
+            await AssertInsufficientPrivilegeAsync(connection, "SELECT count(*) FROM ledger.category_favourites", cancellationToken);
             await AssertInsufficientPrivilegeAsync(
                 connection,
                 "INSERT INTO ledger.account_books (id, tenant_id, lock_version, created_at) VALUES (gen_random_uuid(), gen_random_uuid(), 0, now())",

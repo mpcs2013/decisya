@@ -31,6 +31,10 @@ export type TransactionsJourneyFact =
   /** #461: the category leg, on both paths; skipped only when the space has no free category place. */
   | 'category-created'
   | 'subcategory-created'
+  /** #463: on the category the leg creates; deleting it later removes any mark. */
+  | 'favourite-marked'
+  | 'favourite-first-in-form'
+  | 'favourite-unmarked'
   | 'choice-assigned-listed'
   | 'subcategory-deleted-keeps-category'
   | 'category-deleted-uncategorised'
@@ -47,6 +51,9 @@ export const STARTER_OFFER_SKIPPED_REASON = 'skipped: the space has no open star
 export const CATEGORY_LEG_FACTS: readonly TransactionsJourneyFact[] = [
   'category-created',
   'subcategory-created',
+  'favourite-marked',
+  'favourite-first-in-form',
+  'favourite-unmarked',
   'choice-assigned-listed',
   'subcategory-deleted-keeps-category',
   'category-deleted-uncategorised',
@@ -156,7 +163,7 @@ export const REQUIRED_TRANSACTIONS_FACTS: Readonly<
 
 /**
  * What an observed set lacks and what it holds beyond the path's set; both must be empty. A skipped
- * category leg takes its five facts out of the set: proving one of them then counts as extra. A
+ * category leg takes its eight facts out of the set: proving one of them then counts as extra. A
  * space with no open starter offer takes the two offer facts out the same way.
  */
 export function compareTransactionsFacts(

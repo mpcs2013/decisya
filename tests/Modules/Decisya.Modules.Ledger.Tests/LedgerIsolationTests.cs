@@ -206,10 +206,10 @@ public sealed class LedgerIsolationTests(PostgresFixture pg)
 
         var entityTypes = db.Model.GetEntityTypes().ToList();
 
-        entityTypes.Should().HaveCount(7, "accounts, books, payees and transactions (#413), categories, sub-categories and category books (#460)");
+        entityTypes.Should().HaveCount(8, "accounts, books, payees and transactions (#413), categories, sub-categories and category books (#460), favourites (#463)");
         entityTypes.Should().OnlyContain(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType));
         entityTypes.Select(e => e.GetSchema()).Should().OnlyContain(s => s == "ledger");
         entityTypes.Select(e => e.GetTableName()).Should().BeEquivalentTo(
-            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books");
+            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books", "category_favourites");
     }
 }

@@ -38,13 +38,21 @@ import {
   previewMessage,
   CATEGORIES_UNAVAILABLE,
   CATEGORY_STALE,
+  FAVOURITE_GONE,
   UNCATEGORISED,
 } from '../src/transactions/messages';
 import {
   ID_BILLS,
+  ID_GAS,
+  ID_TRAVEL_CATEGORY,
   ID_WATER,
   billsList,
+  categoryProblem,
+  favouritesList,
+  marked,
+  seed,
   stubCategories,
+  sub,
   type CategorySeed,
   type CategoryStub,
 } from './category-stubs';
@@ -903,13 +911,19 @@ type CategoryState =
   | 'transactions-category-controls'
   | 'transactions-category-lines'
   | 'transactions-category-stale'
-  | 'transactions-categories-unavailable';
+  | 'transactions-categories-unavailable'
+  | 'transactions-favourites-add'
+  | 'transactions-favourites-edit'
+  | 'transactions-favourite-gone';
 
 const CATEGORY_STATES: readonly string[] = [
   'transactions-category-controls',
   'transactions-category-lines',
   'transactions-category-stale',
   'transactions-categories-unavailable',
+  'transactions-favourites-add',
+  'transactions-favourites-edit',
+  'transactions-favourite-gone',
 ];
 function isCategoryState(state: TransactionsAxeState): state is CategoryState {
   return CATEGORY_STATES.includes(state);
@@ -1129,7 +1143,7 @@ async function reachSetBalanceState(page: Page, baseURL: string, state: SetBalan
   }
 }
 
-/** The four category states of #461 (G2 D8). Each asserts its own state before axe runs. */
+/** The four category states of #461 (G2 D8) and the three of #463. Each asserts its own state before axe runs. */
 async function reachCategoryState(page: Page, baseURL: string, state: CategoryState): Promise<void> {
   const body = page.getByRole('main');
   switch (state) {
@@ -1171,6 +1185,54 @@ async function reachCategoryState(page: Page, baseURL: string, state: CategorySt
       stubs.categories.listOutcome = problem(500);
       await openTransactions(page, baseURL);
       await expect(body.getByText(CATEGORIES_UNAVAILABLE).first()).toBeVisible();
+      return;
+    }
+    case 'transactions-favourites-add': {
+      await stubTransactionsPage(page, [coffee()], { categories: favouritesList() });
+      await openTransactions(page, baseURL);
+      await page.getByLabel('Category', { exact: true }).selectOption(ID_BILLS);
+      await page.getByLabel('Sub-category', { exact: true }).selectOption(ID_GAS);
+      await expect(page.getByRole('button', { name: 'Favourite Bills', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(page.getByRole('button', { name: 'Favourite gas, in Bills', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      return;
+    }
+    case 'transactions-favourites-edit': {
+      await stubTransactionsPage(page, [rentWithWater()], {
+        categories: [
+          seed(ID_BILLS, 'Bills', [sub(ID_GAS, 'gas'), marked(sub(ID_WATER, 'Water'))]),
+          marked(seed(ID_TRAVEL_CATEGORY, 'Travel')),
+        ],
+      });
+      await openTransactions(page, baseURL);
+      await page.getByRole('button', { name: /^Edit Landlord, / }).click();
+      const dialog = editDialog(page);
+      await expect(dialog.getByRole('button', { name: 'Favourite Bills', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      await expect(dialog.getByRole('button', { name: 'Favourite Water, in Bills', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      return;
+    }
+    case 'transactions-favourite-gone': {
+      const stubs = await stubTransactionsPage(page, [coffee()], { categories: billsList() });
+      stubs.categories.writeOutcome = () => {
+        stubs.categories.categories = stubs.categories.categories.filter((category) => category.id !== ID_BILLS);
+        return categoryProblem(404);
+      };
+      await openTransactions(page, baseURL);
+      await page.getByLabel('Category', { exact: true }).selectOption(ID_BILLS);
+      await page.getByRole('button', { name: 'Favourite Bills', exact: true }).click();
+      await expect(body.getByText(FAVOURITE_GONE)).toBeVisible();
+      await expect(page.getByLabel('Category', { exact: true })).toBeFocused();
       return;
     }
   }

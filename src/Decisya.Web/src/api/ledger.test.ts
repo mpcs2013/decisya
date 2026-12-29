@@ -27,6 +27,7 @@ import {
   renameAccount,
   renameCategory,
   renameSubcategory,
+  setFavourite,
   type LedgerDeps,
   type StarterSetLanguage,
   type WireAccount,
@@ -609,7 +610,7 @@ const SUB = 'b2000000-0000-4000-8000-000000000001';
 const SUB_B = 'b2000000-0000-4000-8000-000000000002';
 
 function wireSub(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  const base: WireSubcategory = { id: SUB, categoryId: CAT, name: 'Water', transactionCount: 1 };
+  const base: WireSubcategory = { id: SUB, categoryId: CAT, name: 'Water', transactionCount: 1, favourite: false };
   return { ...base, ...overrides };
 }
 
@@ -620,6 +621,7 @@ function wireCategory(overrides: Record<string, unknown> = {}): Record<string, u
     transactionCount: 3,
     subcategories: [wireSub() as unknown as WireSubcategory],
     subcategoryUsage: { used: 1, limit: 5 },
+    favourite: false,
   };
   return { ...base, ...overrides };
 }
@@ -646,12 +648,25 @@ describe('the category parsers fail closed (M461-05 b)', () => {
     expect(parseSubcategory(wireSub())).toEqual(wireSub());
   });
 
-  it.each(['id', 'categoryId', 'name', 'transactionCount'])('a sub-category without %s', (key) => {
+  it('reads the favourite flag of both levels as it is sent (#463, R-W51)', () => {
+    const parsed = parseCategory(wireCategory({ favourite: true, subcategories: [wireSub({ favourite: true })] }));
+    expect(parsed?.favourite).toBe(true);
+    expect(parsed?.subcategories[0]?.favourite).toBe(true);
+    expect(parseCategory(wireCategory())?.favourite).toBe(false);
+  });
+
+  it.each([null, 0, 1, 'true', 'false', {}])('a favourite that is %j, at either level', (value) => {
+    expect(parseSubcategory(wireSub({ favourite: value }))).toBeNull();
+    expect(parseCategory(wireCategory({ favourite: value }))).toBeNull();
+    expect(parseCategory(wireCategory({ subcategories: [wireSub({ favourite: value })] }))).toBeNull();
+  });
+
+  it.each(['id', 'categoryId', 'name', 'transactionCount', 'favourite'])('a sub-category without %s', (key) => {
     expect(parseSubcategory(without(wireSub(), key))).toBeNull();
     expect(parseCategory(wireCategory({ subcategories: [without(wireSub(), key)] }))).toBeNull();
   });
 
-  it.each(['id', 'name', 'transactionCount', 'subcategories', 'subcategoryUsage'])('a category without %s', (key) => {
+  it.each(['id', 'name', 'transactionCount', 'subcategories', 'subcategoryUsage', 'favourite'])('a category without %s', (key) => {
     expect(parseCategory(without(wireCategory(), key))).toBeNull();
     expect(parseCategoryList(wireCategories([without(wireCategory(), key)]))).toBeNull();
   });
@@ -861,6 +876,59 @@ describe('the category writes and the read (R-W46, M461-05)', () => {
     ] as const) {
       expect(await send(fakeDeps(() => json(status, {})).deps), String(status)).toEqual({ kind });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Favourites (#463, R-W51)
+// ---------------------------------------------------------------------------------------------
+
+describe('setFavourite (#463, R-W51)', () => {
+  const noContent = (): Response => new Response(null, { status: 204 });
+
+  it.each([
+    ['category', CAT, true, 'PUT', `/api/ledger/categories/${CAT}/favourite`],
+    ['category', CAT, false, 'DELETE', `/api/ledger/categories/${CAT}/favourite`],
+    ['subcategory', SUB, true, 'PUT', `/api/ledger/subcategories/${SUB}/favourite`],
+    ['subcategory', SUB, false, 'DELETE', `/api/ledger/subcategories/${SUB}/favourite`],
+  ] as const)('%s %s marked %s: %s of the fixed path, no body, no header', async (level, id, marked, method, path) => {
+    const { deps, calls } = fakeDeps(noContent);
+    expect(await setFavourite(level, id, marked, deps)).toEqual({ kind: 'saved' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe(path);
+    expect(calls[0]?.init.method).toBe(method);
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(calls[0]?.init.headers).toBeUndefined();
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it.each<[number, string]>([
+    [404, 'not-found'],
+    [400, 'failed'],
+    [409, 'failed'],
+    [500, 'failed'],
+    [200, 'failed'],
+    [401, 'session-ended'],
+    [403, 'forbidden'],
+    [429, 'rate-limited'],
+  ])('maps %i to %s', async (status, kind) => {
+    expect(await setFavourite('category', CAT, true, fakeDeps(() => json(status, {})).deps)).toEqual({ kind });
+    expect(await setFavourite('subcategory', SUB, false, fakeDeps(() => json(status, {})).deps)).toEqual({ kind });
+  });
+
+  it.each(['..', '%2e%2e', 'a/b', CAT.toUpperCase(), '', `${CAT}/../x`, `${CAT}?x=1`])(
+    'makes no request for the id "%s"',
+    async (id) => {
+      const { deps, calls } = fakeDeps(noContent);
+      expect(await setFavourite('category', id, true, deps)).toEqual({ kind: 'failed' });
+      expect(await setFavourite('subcategory', id, false, deps)).toEqual({ kind: 'failed' });
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it('maps a thrown fetch to a failure', async () => {
+    const deps: LedgerDeps = { fetch: () => Promise.reject(new TypeError('network')) };
+    expect(await setFavourite('category', CAT, true, deps)).toEqual({ kind: 'failed' });
   });
 });
 

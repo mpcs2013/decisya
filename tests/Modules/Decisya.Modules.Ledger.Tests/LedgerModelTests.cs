@@ -8,7 +8,7 @@ using NodaTime;
 namespace Decisya.Modules.Ledger.Tests;
 
 /// <summary>
-/// Issue #413, G2 R-413-4 (the model half of R-L11 extended): the Ledger model holds exactly the four entities, all
+/// Issue #413, G2 R-413-4 (the model half of R-L11 extended): the Ledger model holds exactly the listed entities, all
 /// tenant-scoped in schema <c>ledger</c>; every index and alternate key starts with <c>tenant_id</c>; the money
 /// columns are exactly the two <c>bigint</c> minor-unit columns, each next to a <c>char(3)</c> currency; dates are
 /// <c>date</c> and instants <c>timestamptz</c>; the named keys, indexes and checks exist; both foreign keys are
@@ -30,11 +30,11 @@ public sealed class LedgerModelTests
         var entities = db.Model.GetEntityTypes().ToList();
 
         entities.Select(e => e.ClrType.Name).Should().BeEquivalentTo(
-            "Account", "AccountBook", "Payee", "LedgerTransaction", "Category", "Subcategory", "CategoryBook");
+            "Account", "AccountBook", "Payee", "LedgerTransaction", "Category", "Subcategory", "CategoryBook", "CategoryFavourite");
         entities.Should().OnlyContain(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType));
         entities.Select(e => e.GetSchema()).Should().OnlyContain(s => s == "ledger");
         entities.Select(e => e.GetTableName()).Should().BeEquivalentTo(
-            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books");
+            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books", "category_favourites");
     }
 
     [Fact]
@@ -88,7 +88,8 @@ public sealed class LedgerModelTests
 
         var instants = properties.Where(p => (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(Instant)).ToList();
         instants.Select(p => p.GetColumnName()).Should().BeEquivalentTo(
-            "created_at", "created_at", "created_at", "created_at", "created_at", "created_at", "created_at", "deleted_at", "undo_until");
+            "created_at", "created_at", "created_at", "created_at", "created_at", "created_at", "created_at", "created_at",
+            "deleted_at", "undo_until");
         instants.Select(p => p.GetColumnType()).Should().OnlyContain(t => t == "timestamp with time zone");
     }
 
@@ -223,13 +224,53 @@ public sealed class LedgerModelTests
         TransactionKindConverter.BalanceAdjustment.Should().Be("balance_adjustment");
     }
 
-    /// <summary>Issue #462, R-462-10: the starter set needs no Ledger schema change.</summary>
+    /// <summary>Issue #463, R-463-4: the favourites table is the last Ledger migration.</summary>
     [Fact]
-    public void The_last_Ledger_migration_is_still_AddCategories()
+    public void The_last_Ledger_migration_is_AddCategoryFavourites()
     {
         using var db = NewContext();
 
-        db.Database.GetMigrations().Last().Should().EndWith("_AddCategories");
+        db.Database.GetMigrations().Last().Should().EndWith("_AddCategoryFavourites");
+    }
+
+    /// <summary>
+    /// Issue #463, G2 Q1 and R-463-4: exactly one of the two references (check), a real person (check), one mark per
+    /// person and entry (two partial unique keys), child-lookup indexes, and composite keys that never cascade.
+    /// </summary>
+    [Fact]
+    public void The_favourite_has_its_checks_partial_unique_keys_indexes_and_composite_no_action_keys()
+    {
+        using var db = NewContext();
+        var favourite = Entity(db.GetService<IDesignTimeModel>().Model, "CategoryFavourite");
+
+        favourite.GetCheckConstraints().Select(c => c.Name).Should().BeEquivalentTo(
+            "ck_category_favourites_target", "ck_category_favourites_person");
+        favourite.GetIndexes().Select(i => i.GetDatabaseName()).Should().BeEquivalentTo(
+            "ux_category_favourites_category", "ux_category_favourites_subcategory",
+            "ix_category_favourites_tenant_category", "ix_category_favourites_tenant_subcategory");
+
+        foreach (var (name, filter, last) in new[]
+        {
+            ("ux_category_favourites_category", "category_id IS NOT NULL", "category_id"),
+            ("ux_category_favourites_subcategory", "subcategory_id IS NOT NULL", "subcategory_id"),
+        })
+        {
+            var index = favourite.GetIndexes().Single(i => i.GetDatabaseName() == name);
+            index.IsUnique.Should().BeTrue(name);
+            index.GetFilter().Should().Be(filter, name);
+            index.Properties.Select(p => p.GetColumnName()).Should().Equal("tenant_id", "person_id", last);
+        }
+
+        var keys = favourite.GetForeignKeys().ToList();
+        keys.Select(k => k.GetConstraintName()).Should().BeEquivalentTo(
+            "fk_category_favourites_category", "fk_category_favourites_subcategory");
+        keys.Should().OnlyContain(k => k.Properties.Count == 2 && k.Properties[0].GetColumnName() == "tenant_id");
+        keys.Should().OnlyContain(k => k.DeleteBehavior == DeleteBehavior.NoAction);
+        keys.Should().OnlyContain(k => !k.IsRequired);
+
+        favourite.GetProperty("PersonId").GetColumnName().Should().Be("person_id");
+        favourite.GetProperty("PersonId").GetColumnType().Should().Be("uuid");
+        favourite.GetProperty("PersonId").IsNullable.Should().BeFalse();
     }
 
     [Fact]

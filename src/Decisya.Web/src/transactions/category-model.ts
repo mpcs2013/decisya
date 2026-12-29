@@ -4,7 +4,7 @@
 
 import type { CategoryList, TransactionKind } from '../api/ledger';
 import { isolatedText } from '../shared/isolated-text';
-import { NO_SUBCATEGORY, UNCATEGORISED } from './messages';
+import { FAVOURITE_GONE, FAVOURITE_OPTION_SUFFIX, NO_SUBCATEGORY, UNCATEGORISED } from './messages';
 
 /** The list as the page holds it: read, or not available. */
 export type CategoryListState =
@@ -99,16 +99,41 @@ export function heldChoice(
   return categories.kind === 'ready' ? correctChoice(categories.list, choice) : choiceOf(stored);
 }
 
+/**
+ * The form errors without the "no longer exists" text of a star toggle (#463): a new activation makes
+ * it untrue. Any other error of the category control stays.
+ */
+export function withoutFavouriteGone<T extends { readonly category?: string }>(errors: T): T {
+  if (errors.category !== FAVOURITE_GONE) {
+    return errors;
+  }
+  const next = { ...errors };
+  delete (next as { category?: string }).category;
+  return next;
+}
+
 /** An option is plain text: the name goes through isolatedText. The value is the id, or empty. */
 export interface CategoryOption {
   readonly value: string;
   readonly label: string;
 }
 
+/** The caller's favourites first (#463): a stable partition, so each group keeps the server's order. */
+function favouritesFirst<T extends { readonly favourite: boolean }>(entries: readonly T[]): T[] {
+  return [...entries.filter((entry) => entry.favourite), ...entries.filter((entry) => !entry.favourite)];
+}
+
+function suffixOf(entry: { readonly favourite: boolean }): string {
+  return entry.favourite ? FAVOURITE_OPTION_SUFFIX : '';
+}
+
 export function categoryOptions(list: CategoryList): CategoryOption[] {
   return [
     { value: '', label: UNCATEGORISED },
-    ...list.categories.map((category) => ({ value: category.id, label: isolatedText(category.name) })),
+    ...favouritesFirst(list.categories).map((category) => ({
+      value: category.id,
+      label: isolatedText(category.name) + suffixOf(category),
+    })),
   ];
 }
 
@@ -116,6 +141,9 @@ export function subcategoryOptions(list: CategoryList, categoryId: string | null
   const subcategories = findCategory(list, categoryId)?.subcategories ?? [];
   return [
     { value: '', label: NO_SUBCATEGORY },
-    ...subcategories.map((subcategory) => ({ value: subcategory.id, label: isolatedText(subcategory.name) })),
+    ...favouritesFirst(subcategories).map((subcategory) => ({
+      value: subcategory.id,
+      label: isolatedText(subcategory.name) + suffixOf(subcategory),
+    })),
   ];
 }

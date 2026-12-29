@@ -8,8 +8,10 @@ import {
   heldChoice,
   lineChoice,
   subcategoryOptions,
+  withoutFavouriteGone,
   type CategoryListState,
 } from './category-model';
+import { FAVOURITE_GONE } from './messages';
 
 // R-W45, M461-03 d and M461-04 a (#461): what a line shows, what a form holds and when the list is
 // read again, over G1's four stale rows, the missing-id case and the unavailable case.
@@ -32,8 +34,15 @@ function list(...entries: Entry[]): CategoryList {
       id: entry.id,
       name: entry.name,
       transactionCount: 0,
-      subcategories: (entry.subs ?? []).map(([id, name]) => ({ id, categoryId: entry.id, name, transactionCount: 0 })),
+      subcategories: (entry.subs ?? []).map(([id, name]) => ({
+        id,
+        categoryId: entry.id,
+        name,
+        transactionCount: 0,
+        favourite: false,
+      })),
       subcategoryUsage: { used: 0, limit: null },
+      favourite: false,
     })),
     usage: { used: entries.length, limit: null },
     starterSet: null,
@@ -167,5 +176,66 @@ describe('the options of the two controls', () => {
       { value: '', label: 'None' },
       { value: WATER, label: '⁨Water⁩' },
     ]);
+  });
+});
+
+describe('favourites come first in the two controls (#463, R-W52)', () => {
+  /** A label without the isolate characters, as a person reads it. */
+  const read = (label: string): string => label.replaceAll('\u2068', '').replaceAll('\u2069', '');
+
+  /** G1's example, in the server's order, with the named entries marked. */
+  function example(...marked: string[]): CategoryList {
+    const names = ['Bills', 'Food', 'Home', 'Travel'];
+    const subs = ['Gas', 'Internet', 'Water'];
+    const base = list(
+      ...names.map((name) => ({
+        id: name,
+        name,
+        subs: name === 'Bills' ? subs.map((entry) => [entry, entry] as const) : [],
+      })),
+    );
+    return {
+      ...base,
+      categories: base.categories.map((category) => ({
+        ...category,
+        favourite: marked.includes(category.name),
+        subcategories: category.subcategories.map((entry) => ({ ...entry, favourite: marked.includes(entry.name) })),
+      })),
+    };
+  }
+
+  it("offers G1's order and labels, each group in the server order", () => {
+    const held = example('Travel', 'Food', 'Water');
+    expect(categoryOptions(held).map((option) => read(option.label))).toEqual([
+      'Uncategorised',
+      'Food (favourite)',
+      'Travel (favourite)',
+      'Bills',
+      'Home',
+    ]);
+    expect(subcategoryOptions(held, 'Bills').map((option) => read(option.label))).toEqual([
+      'None',
+      'Water (favourite)',
+      'Gas',
+      'Internet',
+    ]);
+    // The suffix is outside the name's isolate.
+    expect(categoryOptions(held)[1]?.label).toBe('\u2068Food\u2069 (favourite)');
+    expect(held.categories.map((category) => category.name)).toEqual(['Bills', 'Food', 'Home', 'Travel']);
+  });
+
+  it('keeps the server order with no mark, and a favourite sub-category does not lift its category', () => {
+    expect(categoryOptions(example()).map((option) => option.value)).toEqual(['', 'Bills', 'Food', 'Home', 'Travel']);
+    const onlySub = example('Water');
+    expect(categoryOptions(onlySub).map((option) => option.value)).toEqual(['', 'Bills', 'Food', 'Home', 'Travel']);
+    expect(categoryOptions(onlySub)[1]?.label).not.toContain('(favourite)');
+  });
+});
+
+describe('withoutFavouriteGone (#463)', () => {
+  it('drops that text alone', () => {
+    expect(withoutFavouriteGone({ category: FAVOURITE_GONE, amount: 'a' })).toEqual({ amount: 'a' });
+    const other = { category: 'another', amount: 'a' };
+    expect(withoutFavouriteGone(other)).toBe(other);
   });
 });

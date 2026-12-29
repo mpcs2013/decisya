@@ -14,7 +14,7 @@ namespace Decisya.Modules.Ledger.Tests;
 public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
 {
     [Fact]
-    public async Task The_migration_creates_exactly_the_seven_ledger_tables_and_the_history_table_in_the_ledger_schema()
+    public async Task The_migration_creates_exactly_the_eight_ledger_tables_and_the_history_table_in_the_ledger_schema()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await CreateAsync(pg, ct);
@@ -22,12 +22,13 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         (await h.QueryAsOwnerAsync(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'ledger' ORDER BY table_name", ct))
             .Should().Equal(
-                "__EFMigrationsHistory", "account_books", "accounts", "categories", "category_books", "payees", "subcategories", "transactions");
+                "__EFMigrationsHistory", "account_books", "accounts", "categories", "category_books", "category_favourites", "payees",
+                "subcategories", "transactions");
 
         // No ledger table outside the schema.
         (await h.CountAsOwnerAsync(
             "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('accounts', 'account_books', 'payees', 'transactions', " +
-            "'categories', 'subcategories', 'category_books') AND table_schema <> 'ledger'", ct))
+            "'categories', 'subcategories', 'category_books', 'category_favourites') AND table_schema <> 'ledger'", ct))
             .Should().Be(0);
     }
 
@@ -39,6 +40,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
     [InlineData("categories")]
     [InlineData("subcategories")]
     [InlineData("category_books")]
+    [InlineData("category_favourites")]
     public async Task Every_ledger_table_has_tenant_id_uuid_not_null_and_an_index_that_starts_with_it(string table)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -160,6 +162,8 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             ("categories", "ck_categories_name"), ("categories", "ak_categories_tenant_id"),
             ("subcategories", "ck_subcategories_name"), ("subcategories", "ak_subcategories_tenant_id"),
             ("subcategories", "fk_subcategories_category"), ("category_books", "ck_category_books_starter_offer"),
+            ("category_favourites", "ck_category_favourites_target"), ("category_favourites", "ck_category_favourites_person"),
+            ("category_favourites", "fk_category_favourites_category"), ("category_favourites", "fk_category_favourites_subcategory"),
         })
         {
             (await h.CountAsOwnerAsync(
@@ -172,6 +176,8 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             "ux_payees_tenant_name", "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee",
             "ix_transactions_tenant_category", "ix_transactions_tenant_subcategory", "ux_categories_tenant_name_key",
             "ux_subcategories_tenant_category_name_key", "ux_category_books_tenant",
+            "ux_category_favourites_category", "ux_category_favourites_subcategory",
+            "ix_category_favourites_tenant_category", "ix_category_favourites_tenant_subcategory",
         })
         {
             (await h.CountAsOwnerAsync(
@@ -187,7 +193,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         foreach (var name in new[]
         {
             "fk_transactions_account", "fk_transactions_payee", "fk_transactions_category", "fk_transactions_subcategory",
-            "fk_subcategories_category",
+            "fk_subcategories_category", "fk_category_favourites_category", "fk_category_favourites_subcategory",
         })
         {
             (await h.QueryAsOwnerAsync(
@@ -367,7 +373,17 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
         (await h.QueryAsOwnerAsync(
             "SELECT table_name || '.' || column_name || '/' || data_type || '/' || is_nullable FROM information_schema.columns " +
             "WHERE table_schema = 'ledger' AND column_name ILIKE '%categor%' ORDER BY table_name, column_name", ct))
-            .Should().Equal("subcategories.category_id/uuid/NO", "transactions.category_id/uuid/YES", "transactions.subcategory_id/uuid/YES");
+            .Should().Equal(
+                "category_favourites.category_id/uuid/YES", "category_favourites.subcategory_id/uuid/YES",
+                "subcategories.category_id/uuid/NO", "transactions.category_id/uuid/YES", "transactions.subcategory_id/uuid/YES");
+
+        // #463: whose mark it is, a person id only.
+        (await h.QueryAsOwnerAsync(
+            "SELECT column_name || '/' || data_type || '/' || is_nullable FROM information_schema.columns " +
+            "WHERE table_schema = 'ledger' AND table_name = 'category_favourites' ORDER BY column_name", ct))
+            .Should().Equal(
+                "category_id/uuid/YES", "created_at/timestamp with time zone/NO", "id/uuid/NO", "person_id/uuid/NO",
+                "subcategory_id/uuid/YES", "tenant_id/uuid/NO");
 
         (await h.QueryAsOwnerAsync(
             "SELECT column_name || '/' || data_type || '/' || is_nullable FROM information_schema.columns " +

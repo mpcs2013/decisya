@@ -45,9 +45,24 @@ export interface EntrySeed {
   readonly id: string;
   readonly name: string;
   readonly transactionCount: number;
+  /** The signed-in person's own mark (#463); unset is not a favourite. */
+  readonly favourite?: boolean;
 }
 export interface CategorySeed extends EntrySeed {
   readonly subcategories: readonly EntrySeed[];
+}
+
+/** The entry, marked as a favourite. */
+export function marked<T extends EntrySeed>(entry: T): T {
+  return { ...entry, favourite: true };
+}
+
+/** billsList() with a mark on both levels: "Bills" and its "Water"; "gas" and "Travel" have none. */
+export function favouritesList(): CategorySeed[] {
+  return [
+    marked(seed(ID_BILLS, 'Bills', [sub(ID_GAS, 'gas', 1), marked(sub(ID_WATER, 'Water', 12))], 13)),
+    seed(ID_TRAVEL_CATEGORY, 'Travel'),
+  ];
 }
 
 export function seed(
@@ -133,7 +148,13 @@ export function categoryProblem(status: number, extra: Record<string, unknown> =
 }
 
 function wireSubcategory(categoryId: string, entry: EntrySeed): WireSubcategory {
-  return { id: entry.id, categoryId, name: entry.name, transactionCount: entry.transactionCount };
+  return {
+    id: entry.id,
+    categoryId,
+    name: entry.name,
+    transactionCount: entry.transactionCount,
+    favourite: entry.favourite ?? false,
+  };
 }
 
 function wireCategory(stub: CategoryStub, category: CategorySeed): WireCategory {
@@ -143,6 +164,7 @@ function wireCategory(stub: CategoryStub, category: CategorySeed): WireCategory 
     transactionCount: category.transactionCount,
     subcategories: category.subcategories.map((entry) => wireSubcategory(category.id, entry)),
     subcategoryUsage: { used: category.subcategories.length, limit: stub.subcategoryLimit },
+    favourite: category.favourite ?? false,
   };
 }
 
@@ -154,7 +176,7 @@ function wireList(stub: CategoryStub): WireCategoryList {
   };
 }
 
-const CATEGORY_API = /^\/api\/ledger\/(categories|subcategories)(?:\/([0-9a-f-]{36})(\/name|\/subcategories|\/category)?)?$/;
+const CATEGORY_API = /^\/api\/ledger\/(categories|subcategories)(?:\/([0-9a-f-]{36})(\/name|\/subcategories|\/category|\/favourite)?)?$/;
 const STARTER_API = /^\/api\/ledger\/category-starter-set\/(accept|decline)$/;
 
 let created = 0;
@@ -194,6 +216,24 @@ function apply(stub: CategoryStub, write: CategoryWrite): Outcome {
     stub.categories = stub.categories.map((candidate) => (candidate.id === next.id ? next : candidate));
   };
 
+  // A mark or unmark (#463): before the deletes, because an unmark is also a DELETE.
+  if (suffix === '/favourite') {
+    const favourite = write.method === 'PUT';
+    if (level === 'categories' && category !== undefined) {
+      replace({ ...category, favourite });
+      return { status: 204, body: null };
+    }
+    if (level === 'subcategories' && parent !== undefined && entry !== undefined) {
+      replace({
+        ...parent,
+        subcategories: parent.subcategories.map((candidate) =>
+          candidate.id === id ? { ...candidate, favourite } : candidate,
+        ),
+      });
+      return { status: 204, body: null };
+    }
+    return categoryProblem(404);
+  }
   if (level === 'categories' && id === undefined && write.method === 'POST') {
     const made = seed(newId(), name);
     stub.categories = [...stub.categories, made];
@@ -335,7 +375,7 @@ export async function openCategories(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The eighteen axe states of /categories (#461 D8, #462 R-W47)
+// The twenty-one axe states of /categories (#461 D8, #462 R-W47, #463)
 // ---------------------------------------------------------------------------------------------
 
 export type CategoriesAxeState = (typeof CATEGORIES_STATES)[number];
@@ -505,6 +545,33 @@ export async function reachCategoriesState(page: Page, baseURL: string, state: C
       await roleRead;
       await expect(control(page, SUBMIT_CREATE_CATEGORY)).toBeVisible();
       await expect(starterOffer(page)).toHaveCount(0);
+      return;
+    }
+    case 'categories-favourites-owner': {
+      await openCategories(page, baseURL, { categories: favouritesList() });
+      await expect(control(page, `${RENAME_ACTION} Bills`)).toBeVisible();
+      await expect(control(page, 'Favourite Bills')).toHaveAttribute('aria-pressed', 'true');
+      await expect(control(page, 'Favourite Water, in Bills')).toHaveAttribute('aria-pressed', 'true');
+      await expect(control(page, 'Favourite gas, in Bills')).toHaveAttribute('aria-pressed', 'false');
+      return;
+    }
+    case 'categories-favourites-member': {
+      await openCategories(page, baseURL, { categories: favouritesList(), role: 'member' });
+      await expect(control(page, `${ADD_SUBCATEGORY_ACTION} to Bills`)).toBeVisible();
+      await expect(control(page, `${RENAME_ACTION} Bills`)).toHaveCount(0);
+      await expect(control(page, 'Favourite Bills')).toHaveAttribute('aria-pressed', 'true');
+      await expect(control(page, 'Favourite Travel')).toHaveAttribute('aria-pressed', 'false');
+      return;
+    }
+    case 'categories-favourite-gone': {
+      await openCategories(page, baseURL, {
+        prepare: (stub) => {
+          stub.writeOutcome = () => categoryProblem(404);
+        },
+      });
+      await control(page, 'Favourite Bills').click();
+      await expect(page.getByText(ENTRY_GONE)).toBeVisible();
+      await expect(listHeadingOfCategories(page)).toBeFocused();
       return;
     }
   }
