@@ -15,15 +15,17 @@ import { reachTransactionsState, type TransactionsAxeState } from './transaction
 
 // NFR-40: axe with the five WCAG tags and no rule disabled, excluded or filtered, on every
 // page and state in audited-pages.ts. Keycloak's hosted pages are third-party and out of scope.
-// One temporary exception: the six rules in FIREFOX_UNDO_PANEL_CRASH_RULES, on the undo panel
-// of the four undo states and of the adjustment deletion (#394), in Firefox only (see the constant).
+// One temporary exception, in Firefox only: the six rules in FIREFOX_UNDO_PANEL_CRASH_RULES, on
+// the undo panel of the four undo states and of the adjustment deletion (#394), and on the starter
+// set offer of the five states that show it (#462) (see the constant).
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 // Playwright's Firefox crashes the page when any of these rules runs on the undo panel (diagnosed
-// for #417 on 2026-12-14, Playwright 1.65.0, Firefox 159.0, axe-core 4.14.0). The page outside the
-// panel and the panel's other rules keep the full audit in Firefox; these six rules on the panel
-// are audited in Chromium only, and Chromium's pass does not establish them in Firefox.
+// for #417 on 2026-12-14, Playwright 1.65.0, Firefox 159.0, axe-core 4.14.0). The same crash takes
+// the page with the starter set offer (#462, 2026-12-29). The page outside the panel or the offer,
+// and their other rules, keep the full audit in Firefox; these six rules on the panel and on the
+// offer are audited in Chromium only, and Chromium's pass does not establish them in Firefox.
 // Temporary, tracked on backlog issue #243; remove when a Playwright/Firefox update no longer crashes.
 const FIREFOX_UNDO_PANEL_CRASH_RULES = [
   'aria-allowed-attr',
@@ -43,21 +45,38 @@ const UNDO_STATES: readonly AuditedState[] = [
   'delete-adjustment-undo',
 ];
 
-function isUndoState(state: AuditedState): boolean {
-  return UNDO_STATES.includes(state);
+// #462: the states of the categories page that show the starter set offer. The stale and the member
+// states show none, so they keep the full audit.
+const OFFER_STATES: readonly AuditedState[] = [
+  'categories-offer-en',
+  'categories-offer-de',
+  'categories-offer-fr',
+  'categories-offer-pt',
+  'categories-offer-failed',
+];
+
+/**
+ * The part of the page that takes the Firefox path in this state, or null for the full audit. The
+ * offer's class is this scan's hook: axe resolves these selectors itself and knows no `:has`.
+ */
+function firefoxCrashSelector(state: AuditedState): string | null {
+  if (UNDO_STATES.includes(state)) {
+    return '.undo-panel';
+  }
+  return OFFER_STATES.includes(state) ? '.starter-offer' : null;
 }
 
-/** Firefox, undo states: the page without the panel, then the panel without the six crashing rules. */
-async function scanUndoStateInFirefox(page: Page) {
-  const outside = await new AxeBuilder({ page }).withTags(wcagTags).exclude('.undo-panel').analyze();
-  // The panel must exist, so the second scan cannot pass vacuously.
-  await expect(page.locator('.undo-panel')).toHaveCount(1);
-  const panel = await new AxeBuilder({ page })
+/** Firefox: the page without the part, then the part without the six crashing rules. */
+async function scanAroundInFirefox(page: Page, selector: string) {
+  const outside = await new AxeBuilder({ page }).withTags(wcagTags).exclude(selector).analyze();
+  // The part must exist, so the second scan cannot pass vacuously.
+  await expect(page.locator(selector)).toHaveCount(1);
+  const part = await new AxeBuilder({ page })
     .withTags(wcagTags)
-    .include('.undo-panel')
+    .include(selector)
     .disableRules(FIREFOX_UNDO_PANEL_CRASH_RULES)
     .analyze();
-  return [...outside.violations, ...panel.violations];
+  return [...outside.violations, ...part.violations];
 }
 
 /** The address to open: legal rows carry their language in the query. */
@@ -212,9 +231,10 @@ for (const audited of auditedPages) {
     await reachState(page, baseURL, audited);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
+    const selector = browserName === 'firefox' ? firefoxCrashSelector(audited.state) : null;
     const violations =
-      browserName === 'firefox' && isUndoState(audited.state)
-        ? await scanUndoStateInFirefox(page)
+      selector !== null
+        ? await scanAroundInFirefox(page, selector)
         : (await new AxeBuilder({ page }).withTags(wcagTags).analyze()).violations;
     expect(violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
   });

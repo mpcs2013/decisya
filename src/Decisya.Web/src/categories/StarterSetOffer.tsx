@@ -62,7 +62,7 @@ export function StarterSetOffer(props: StarterSetOfferProps): ReactElement {
   }
 
   return (
-    <section aria-labelledby={headingId}>
+    <section className="starter-offer" aria-labelledby={headingId}>
       <h2 id={headingId}>{STARTER_HEADING}</h2>
       <p>{STARTER_INTRO}</p>
       <p>{STARTER_ONCE}</p>
