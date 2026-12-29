@@ -223,6 +223,15 @@ public sealed class LedgerModelTests
         TransactionKindConverter.BalanceAdjustment.Should().Be("balance_adjustment");
     }
 
+    /// <summary>Issue #462, R-462-10: the starter set needs no Ledger schema change.</summary>
+    [Fact]
+    public void The_last_Ledger_migration_is_still_AddCategories()
+    {
+        using var db = NewContext();
+
+        db.Database.GetMigrations().Last().Should().EndWith("_AddCategories");
+    }
+
     [Fact]
     public void The_migration_snapshot_matches_the_model_with_no_pending_changes()
     {

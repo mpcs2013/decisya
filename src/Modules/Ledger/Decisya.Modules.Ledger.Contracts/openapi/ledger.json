@@ -809,6 +809,62 @@
         "security": [ { "bffSession": [] } ],
         "x-decisya-feature": "ledger.transactions"
       }
+    },
+    "/api/ledger/category-starter-set/accept": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_AcceptStarterSet",
+        "parameters": [
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptStarterSetRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/category-starter-set/decline": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_DeclineStarterSet",
+        "parameters": [
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
     }
   },
   "components": {
@@ -934,7 +990,9 @@
               "ledger.category_limit_reached",
               "ledger.subcategory_limit_reached",
               "ledger.category_unchanged",
-              "ledger.category_unavailable"
+              "ledger.category_unavailable",
+              "ledger.starter_set_unavailable",
+              "ledger.language_invalid"
             ]
           },
           "limit": { "type": "integer", "format": "int32" },
@@ -1120,11 +1178,36 @@
         }
       },
       "CategoryListResponse": {
-        "required": [ "categories", "usage" ],
+        "required": [ "categories", "usage", "starterSet" ],
         "type": "object",
         "properties": {
           "categories": { "type": "array", "items": { "$ref": "#/components/schemas/CategoryDto" } },
-          "usage": { "$ref": "#/components/schemas/CategoryUsageDto" }
+          "usage": { "$ref": "#/components/schemas/CategoryUsageDto" },
+          "starterSet": { "type": [ "null", "array" ], "items": { "$ref": "#/components/schemas/StarterSetLanguageDto" } }
+        }
+      },
+      "AcceptStarterSetRequest": {
+        "required": [ "language" ],
+        "type": "object",
+        "properties": {
+          "language": { "type": "string", "enum": [ "en", "de", "fr", "pt" ] }
+        },
+        "additionalProperties": false
+      },
+      "StarterSetLanguageDto": {
+        "required": [ "language", "categories" ],
+        "type": "object",
+        "properties": {
+          "language": { "type": "string", "enum": [ "en", "de", "fr", "pt" ] },
+          "categories": { "type": "array", "items": { "$ref": "#/components/schemas/StarterCategoryDto" } }
+        }
+      },
+      "StarterCategoryDto": {
+        "required": [ "name", "subcategories" ],
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "subcategories": { "type": "array", "items": { "type": "string" } }
         }
       }
     },

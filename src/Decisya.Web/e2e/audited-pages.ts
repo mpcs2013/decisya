@@ -67,6 +67,14 @@ export type AuditedState =
   | 'categories-delete-open'
   | 'categories-entry-gone'
   | 'categories-list-failed'
+  // #462: the offer of the starter set on the categories page.
+  | 'categories-offer-en'
+  | 'categories-offer-de'
+  | 'categories-offer-fr'
+  | 'categories-offer-pt'
+  | 'categories-offer-stale'
+  | 'categories-offer-failed'
+  | 'categories-member-offer-hidden'
   /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
   | 'alice-transactions-denied';
 
@@ -102,7 +110,7 @@ export const TRANSACTIONS_STATES = [
   'transactions-categories-unavailable',
 ] as const satisfies readonly AuditedState[];
 
-/** The eleven states of /categories that axe audits (#461 D8, R-W47). */
+/** The eighteen states of /categories that axe audits: eleven of #461 (R-W47), seven of #462. */
 export const CATEGORIES_STATES = [
   'categories-empty',
   'categories-listed-owner',
@@ -115,6 +123,13 @@ export const CATEGORIES_STATES = [
   'categories-delete-open',
   'categories-entry-gone',
   'categories-list-failed',
+  'categories-offer-en',
+  'categories-offer-de',
+  'categories-offer-fr',
+  'categories-offer-pt',
+  'categories-offer-stale',
+  'categories-offer-failed',
+  'categories-member-offer-hidden',
 ] as const satisfies readonly AuditedState[];
 
 /** The account the stubbed transaction states open, and one the stubs answer 404 for. Synthetic ids. */

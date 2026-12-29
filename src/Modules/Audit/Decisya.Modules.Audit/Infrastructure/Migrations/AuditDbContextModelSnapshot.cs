@@ -75,7 +75,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
 
                     b.ToTable("audit_records", "audit", t =>
                         {
-                            t.HasCheckConstraint("ck_audit_records_action", "action IN ('entitlements.trial.start', 'entitlements.override.grant', 'entitlements.override.revoke', 'ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete', 'ledger.transaction.create', 'ledger.transaction.update', 'ledger.transaction.delete', 'ledger.transaction.undo', 'ledger.transaction.undo_extend', 'ledger.transaction.balance_adjustment_create', 'ledger.category.create', 'ledger.category.rename', 'ledger.category.delete', 'ledger.subcategory.create', 'ledger.subcategory.rename', 'ledger.subcategory.move', 'ledger.subcategory.delete')");
+                            t.HasCheckConstraint("ck_audit_records_action", "action IN ('entitlements.trial.start', 'entitlements.override.grant', 'entitlements.override.revoke', 'ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete', 'ledger.transaction.create', 'ledger.transaction.update', 'ledger.transaction.delete', 'ledger.transaction.undo', 'ledger.transaction.undo_extend', 'ledger.transaction.balance_adjustment_create', 'ledger.category.create', 'ledger.category.rename', 'ledger.category.delete', 'ledger.subcategory.create', 'ledger.subcategory.rename', 'ledger.subcategory.move', 'ledger.subcategory.delete', 'ledger.starter_set.accept', 'ledger.starter_set.decline')");
 
                             t.HasCheckConstraint("ck_audit_records_actor", "actor_person_id <> '00000000-0000-0000-0000-000000000000'::uuid");
 
@@ -83,7 +83,7 @@ namespace Decisya.Modules.Audit.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_audit_records_outcome", "outcome IN ('succeeded')");
 
-                            t.HasCheckConstraint("ck_audit_records_subject", "(action IN ('ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete', 'ledger.transaction.create', 'ledger.transaction.update', 'ledger.transaction.delete', 'ledger.transaction.undo', 'ledger.transaction.undo_extend', 'ledger.transaction.balance_adjustment_create', 'ledger.category.create', 'ledger.category.rename', 'ledger.category.delete', 'ledger.subcategory.create', 'ledger.subcategory.rename', 'ledger.subcategory.move', 'ledger.subcategory.delete')) = (subject_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_audit_records_subject", "(action IN ('ledger.account.create', 'ledger.account.rename', 'ledger.account.currency_change', 'ledger.account.opening_balance_correct', 'ledger.account.delete', 'ledger.transaction.create', 'ledger.transaction.update', 'ledger.transaction.delete', 'ledger.transaction.undo', 'ledger.transaction.undo_extend', 'ledger.transaction.balance_adjustment_create', 'ledger.category.create', 'ledger.category.rename', 'ledger.category.delete', 'ledger.subcategory.create', 'ledger.subcategory.rename', 'ledger.subcategory.move', 'ledger.subcategory.delete', 'ledger.starter_set.accept', 'ledger.starter_set.decline')) = (subject_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_audit_records_trace_id", "trace_id IS NULL OR trace_id ~ '^[0-9a-f]{32}$'");
                         });

@@ -24,6 +24,9 @@ internal sealed record MoveSubcategory(Guid SubcategoryId, Guid CategoryId);
 /// <summary>The input of a sub-category delete (the endpoint has already checked the confirmation).</summary>
 internal sealed record DeleteSubcategory(Guid SubcategoryId);
 
+/// <summary>The validated input of a starter set accept (issue #462).</summary>
+internal sealed record AcceptStarterSet(StarterSetLanguage Language);
+
 /// <summary>How a category-side write ended. The endpoint maps each value to one HTTP status.</summary>
 internal enum CategoryOutcome
 {
@@ -34,6 +37,7 @@ internal enum CategoryOutcome
     CategoryLimitReached = 5,
     SubcategoryLimitReached = 6,
     Unchanged = 7,
+    StarterSetUnavailable = 8,
 }
 
 /// <summary>

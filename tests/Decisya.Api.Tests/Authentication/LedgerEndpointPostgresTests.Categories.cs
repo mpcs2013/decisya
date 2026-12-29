@@ -1269,7 +1269,8 @@ public sealed partial class LedgerEndpointPostgresTests
         CatNames(listed.GetProperty("subcategories")).Should().Equal("\u00C9lectricit\u00E9", "Fees", "gas", "Water");
         CatAssertUsage(listed.GetProperty("subcategoryUsage"), 4, 5);
         listed.GetProperty("transactionCount").GetInt32().Should().Be(0);
-        list.RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("categories", "usage");
+        list.RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("categories", "usage", "starterSet");
+        list.RootElement.GetProperty("starterSet").ValueKind.Should().Be(JsonValueKind.Null, "a space with a category has no offer");
     }
 
     // Story 7 "Another space's entry is never reachable"; M460-01 (a), (b). The favourite rows are #463's.

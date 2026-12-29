@@ -115,6 +115,8 @@ public static class LedgerModule
         services.AddScoped<RenameSubcategoryHandler>();
         services.AddScoped<MoveSubcategoryHandler>();
         services.AddScoped<DeleteSubcategoryHandler>();
+        services.AddScoped<AcceptStarterSetHandler>();
+        services.AddScoped<DeclineStarterSetHandler>();
         services.AddScoped<CategoryQueries>();
 
         services.AddAuthorizationBuilder()
@@ -128,10 +130,10 @@ public static class LedgerModule
     }
 
     /// <summary>
-    /// Maps the twenty-five <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
+    /// Maps the twenty-seven <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
     /// currency, correct opening balance, delete), seven for transactions (add, read, edit, delete, undo, extend the
-    /// undo, and the account's register), the two balance-adjustment operations (set balance, edit an adjustment) and
-    /// nine for categories and sub-categories.
+    /// undo, and the account's register), the two balance-adjustment operations (set balance, edit an adjustment),
+    /// nine for categories and sub-categories and the two starter set answers (accept, decline).
     /// </summary>
     public static RouteGroupBuilder MapLedgerEndpoints(this IEndpointRouteBuilder endpoints)
     {

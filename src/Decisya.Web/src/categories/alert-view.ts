@@ -9,6 +9,7 @@ import {
   LOAD_FORBIDDEN,
   NAME_INVALID,
   NAME_IN_USE,
+  STARTER_UNAVAILABLE,
   UNCHANGED,
   WRITE_FAILED,
   WRITE_FORBIDDEN,
@@ -48,6 +49,7 @@ export function writeFailureView(failure: LedgerFailure): AlertView {
 }
 
 export const ENTRY_GONE_VIEW: AlertView = view(ENTRY_GONE);
+export const STARTER_UNAVAILABLE_VIEW: AlertView = view(STARTER_UNAVAILABLE);
 
 /** The refusals shown next to the field or control; what was typed or chosen stays. */
 export type FieldRefusal = Exclude<NameRefusal, { kind: 'not-found' }>;

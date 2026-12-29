@@ -593,6 +593,7 @@ export const CATEGORY_CODES = {
   subcategoryLimitReached: 'ledger.subcategory_limit_reached',
   unchanged: 'ledger.category_unchanged',
   unavailable: 'ledger.category_unavailable',
+  starterSetUnavailable: 'ledger.starter_set_unavailable',
 } as const;
 
 export const WIRE_CATEGORY_NAME_KEYS = ['name'] as const;
@@ -600,7 +601,27 @@ export const WIRE_MOVE_SUBCATEGORY_KEYS = ['categoryId'] as const;
 export const WIRE_CATEGORY_USAGE_KEYS = ['used', 'limit'] as const;
 export const WIRE_SUBCATEGORY_KEYS = ['id', 'categoryId', 'name', 'transactionCount'] as const;
 export const WIRE_CATEGORY_KEYS = ['id', 'name', 'transactionCount', 'subcategories', 'subcategoryUsage'] as const;
-export const WIRE_CATEGORY_LIST_KEYS = ['categories', 'usage'] as const;
+export const WIRE_CATEGORY_LIST_KEYS = ['categories', 'usage', 'starterSet'] as const;
+
+// The starter set (#462). Its names are server data: the client keeps no copy of any of them.
+export const WIRE_ACCEPT_STARTER_SET_KEYS = ['language'] as const;
+export const WIRE_STARTER_SET_LANGUAGE_KEYS = ['language', 'categories'] as const;
+export const WIRE_STARTER_CATEGORY_KEYS = ['name', 'subcategories'] as const;
+/** The closed set of the wire, in the order of the list answer. "pt" is European Portuguese. */
+export const STARTER_SET_LANGUAGES = ['en', 'de', 'fr', 'pt'] as const;
+export type StarterSetLanguage = (typeof STARTER_SET_LANGUAGES)[number];
+
+export interface WireStarterCategory {
+  readonly name: string;
+  readonly subcategories: readonly string[];
+}
+export interface WireStarterSetLanguage {
+  readonly language: StarterSetLanguage;
+  readonly categories: readonly WireStarterCategory[];
+}
+export interface WireAcceptStarterSetRequest {
+  readonly language: StarterSetLanguage;
+}
 
 export interface WireCategoryNameRequest {
   readonly name: string;
@@ -628,6 +649,8 @@ export interface WireCategory {
 export interface WireCategoryList {
   readonly categories: readonly WireCategory[];
   readonly usage: WireCategoryUsage;
+  /** Null unless the offer of the starter set is open. */
+  readonly starterSet: readonly WireStarterSetLanguage[] | null;
 }
 
 /**
@@ -1366,9 +1389,20 @@ export interface Category {
   readonly subcategories: readonly Subcategory[];
   readonly subcategoryUsage: CategoryUsage;
 }
+export interface StarterCategory {
+  readonly name: string;
+  readonly subcategories: readonly string[];
+}
+export interface StarterLanguageSet {
+  readonly language: StarterSetLanguage;
+  readonly categories: readonly StarterCategory[];
+}
+/** The four name sets of an open offer, in the order of STARTER_SET_LANGUAGES. */
+export type StarterSetPreview = readonly StarterLanguageSet[];
 export interface CategoryList {
   readonly categories: readonly Category[];
   readonly usage: CategoryUsage;
+  readonly starterSet: StarterSetPreview | null;
 }
 
 export type CategoryLevel = 'category' | 'subcategory';
@@ -1402,6 +1436,14 @@ export type MoveSubcategoryResult =
   | NameRefusal
   | LedgerFailure;
 export type DeleteEntryResult = { readonly kind: 'deleted' } | { readonly kind: 'not-found' } | LedgerFailure;
+export type AcceptStarterSetResult =
+  | { readonly kind: 'accepted' }
+  | { readonly kind: 'unavailable' }
+  | LedgerFailure;
+export type DeclineStarterSetResult =
+  | { readonly kind: 'declined' }
+  | { readonly kind: 'unavailable' }
+  | LedgerFailure;
 
 function parseCategoryUsage(body: unknown): CategoryUsage | null {
   if (!isRecord(body) || !hasKeys(body, WIRE_CATEGORY_USAGE_KEYS)) {
@@ -1449,6 +1491,61 @@ export function parseCategory(body: unknown): Category | null {
   return { id, name, transactionCount, subcategories, subcategoryUsage };
 }
 
+// The fixed shape of the starter set: the offer's own text states it, so anything else fails.
+const STARTER_CATEGORY_COUNT = 4;
+const STARTER_SUBCATEGORY_COUNT = 3;
+
+function isStarterName(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+function parseStarterCategory(body: unknown): StarterCategory | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_STARTER_CATEGORY_KEYS)) {
+    return null;
+  }
+  const { name, subcategories } = body;
+  if (!isStarterName(name) || !Array.isArray(subcategories) || subcategories.length !== STARTER_SUBCATEGORY_COUNT) {
+    return null;
+  }
+  const names = (subcategories as unknown[]).filter(isStarterName);
+  return names.length === STARTER_SUBCATEGORY_COUNT ? { name, subcategories: names } : null;
+}
+
+function parseStarterLanguage(body: unknown, language: StarterSetLanguage): StarterLanguageSet | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_STARTER_SET_LANGUAGE_KEYS) || body.language !== language) {
+    return null;
+  }
+  const raw = body.categories;
+  if (!Array.isArray(raw) || raw.length !== STARTER_CATEGORY_COUNT) {
+    return null;
+  }
+  const categories: StarterCategory[] = [];
+  for (const entry of raw as unknown[]) {
+    const category = parseStarterCategory(entry);
+    if (category === null) {
+      return null;
+    }
+    categories.push(category);
+  }
+  return { language, categories };
+}
+
+/** Exactly the four languages in their order, each with the fixed number of names. */
+function parseStarterSet(body: unknown): StarterSetPreview | null {
+  if (!Array.isArray(body) || body.length !== STARTER_SET_LANGUAGES.length) {
+    return null;
+  }
+  const sets: StarterLanguageSet[] = [];
+  for (const [index, language] of STARTER_SET_LANGUAGES.entries()) {
+    const set = parseStarterLanguage((body as unknown[])[index], language);
+    if (set === null) {
+      return null;
+    }
+    sets.push(set);
+  }
+  return sets;
+}
+
 /** Both levels in the order received. A duplicate id at either level fails the whole answer. */
 export function parseCategoryList(body: unknown): CategoryList | null {
   if (!isRecord(body) || !hasKeys(body, WIRE_CATEGORY_LIST_KEYS)) {
@@ -1476,7 +1573,12 @@ export function parseCategoryList(body: unknown): CategoryList | null {
     }
     categories.push(category);
   }
-  return { categories, usage };
+  if (body.starterSet === null) {
+    return { categories, usage, starterSet: null };
+  }
+  // An offer is only ever open for a space with no category.
+  const starterSet = parseStarterSet(body.starterSet);
+  return starterSet === null || categories.length > 0 ? null : { categories, usage, starterSet };
 }
 
 /** Which refusals one write can answer. */
@@ -1652,6 +1754,49 @@ export async function moveSubcategory(
         : { kind: 'moved', subcategory };
     }
     return await categoryRefusal(response, MOVE_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The starter set (#462): two answers to one offer. Neither sends the confirm header.
+// ---------------------------------------------------------------------------------------------
+
+const STARTER_SET_API_PATH = '/api/ledger/category-starter-set';
+export const STARTER_SET_ACCEPT_PATH = `${STARTER_SET_API_PATH}/accept`;
+export const STARTER_SET_DECLINE_PATH = `${STARTER_SET_API_PATH}/decline`;
+
+async function starterRefusal(response: Response): Promise<{ readonly kind: 'unavailable' } | LedgerFailure> {
+  if (response.status === 409) {
+    return codeOf(await readJson(response)) === CATEGORY_CODES.starterSetUnavailable
+      ? { kind: 'unavailable' }
+      : FAILED;
+  }
+  return failureOf(response.status);
+}
+
+export async function acceptStarterSet(
+  language: StarterSetLanguage,
+  deps: LedgerDeps = defaultDeps,
+): Promise<AcceptStarterSetResult> {
+  // A closed set: nothing else reaches a request.
+  if (!STARTER_SET_LANGUAGES.includes(language)) {
+    return FAILED;
+  }
+  const payload: WireAcceptStarterSetRequest = { language };
+  try {
+    const response = await deps.fetch(STARTER_SET_ACCEPT_PATH, jsonRequest('POST', payload), deps.onForbidden);
+    return response.status === 204 ? { kind: 'accepted' } : await starterRefusal(response);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function declineStarterSet(deps: LedgerDeps = defaultDeps): Promise<DeclineStarterSetResult> {
+  try {
+    const response = await deps.fetch(STARTER_SET_DECLINE_PATH, bodylessRequest('POST'), deps.onForbidden);
+    return response.status === 204 ? { kind: 'declined' } : await starterRefusal(response);
   } catch {
     return FAILED;
   }

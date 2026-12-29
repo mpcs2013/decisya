@@ -187,6 +187,8 @@ public sealed class AuditWriterTests(PostgresFixture pg)
         AuditAction.LedgerSubcategoryRename,
         AuditAction.LedgerSubcategoryMove,
         AuditAction.LedgerSubcategoryDelete,
+        AuditAction.LedgerStarterSetAccept,
+        AuditAction.LedgerStarterSetDecline,
     };
 
     private static AuditEntry LedgerEntry(AuditAction action, Guid? subject, string? featureKey = null, TenantId? tenant = null) =>

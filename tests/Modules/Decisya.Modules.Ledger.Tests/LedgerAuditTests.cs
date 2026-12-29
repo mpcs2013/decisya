@@ -287,6 +287,11 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         { "ledger.subcategory.move", null, false, "ck_audit_records_subject" },
         { "ledger.subcategory.delete", null, false, "ck_audit_records_subject" },
         { "ledger.category.create", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
+        // Issue #462: the two starter set answers need a subject and no feature key.
+        { "ledger.starter_set.accept", null, false, "ck_audit_records_subject" },
+        { "ledger.starter_set.decline", null, false, "ck_audit_records_subject" },
+        { "ledger.starter_set.accept", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
+        { "ledger.starter_set.withdraw", null, false, "ck_audit_records_action" },
         { "ledger.account.purge", null, false, "ck_audit_records_action" },
         { "ledger.transaction.purge", null, false, "ck_audit_records_action" },
     };
@@ -337,12 +342,14 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "ledger.subcategory.rename", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.subcategory.move", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.subcategory.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.starter_set.accept", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.starter_set.decline", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.trial.start", null, null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.grant", "forecasting.scenarios", null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
         }
 
-        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(42, "21 actions, once per connection");
+        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(46, "23 actions, once per connection");
     }
 
     [Fact]
@@ -363,21 +370,30 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
                 .Should().Be(1, name);
         }
 
-        // The action check holds the twenty-one codes (issue #413 added five, issue #394 one, issue #460 seven).
-        var definition = (await h.QueryAsOwnerAsync(
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_audit_records_action' AND conrelid = 'audit.audit_records'::regclass", ct)).Single();
-        foreach (var code in new[]
-        {
-            "entitlements.trial.start", "entitlements.override.grant", "entitlements.override.revoke",
+        // M462-05 (a): read from the database catalog after the migration, the checks list exactly codes 1 to 23
+        // (issue #413 added five, #394 one, #460 seven, #462 two) and, for the subject, exactly the ledger family's twenty.
+        string[] ledgerCodes =
+        [
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
             "ledger.account.opening_balance_correct", "ledger.account.delete",
             "ledger.transaction.create", "ledger.transaction.update", "ledger.transaction.delete",
             "ledger.transaction.undo", "ledger.transaction.undo_extend", "ledger.transaction.balance_adjustment_create",
             "ledger.category.create", "ledger.category.rename", "ledger.category.delete", "ledger.subcategory.create",
             "ledger.subcategory.rename", "ledger.subcategory.move", "ledger.subcategory.delete",
-        })
-        {
-            definition.Should().Contain($"'{code}'");
-        }
+            "ledger.starter_set.accept", "ledger.starter_set.decline",
+        ];
+        string[] entitlementCodes = ["entitlements.trial.start", "entitlements.override.grant", "entitlements.override.revoke"];
+
+        (await CodesOfCheckAsync(h, "ck_audit_records_action", ct)).Should().BeEquivalentTo(entitlementCodes.Concat(ledgerCodes));
+        (await CodesOfCheckAsync(h, "ck_audit_records_subject", ct)).Should().BeEquivalentTo(ledgerCodes);
+    }
+
+    /// <summary>Every quoted action code of one audit check, as the database's catalog holds it.</summary>
+    private static async Task<List<string>> CodesOfCheckAsync(LedgerHarness h, string constraint, CancellationToken ct)
+    {
+        var definition = (await h.QueryAsOwnerAsync(
+            $"SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = '{constraint}' AND conrelid = 'audit.audit_records'::regclass",
+            ct)).Single();
+        return [.. System.Text.RegularExpressions.Regex.Matches(definition, "'([a-z_]+(?:\\.[a-z_]+)+)'").Select(m => m.Groups[1].Value)];
     }
 }

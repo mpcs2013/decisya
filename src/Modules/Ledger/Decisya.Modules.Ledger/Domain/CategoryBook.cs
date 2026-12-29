@@ -46,4 +46,28 @@ internal sealed class CategoryBook : ITenantScoped
 
         StarterOffer = StarterOffer.Withdrawn;
     }
+
+    /// <summary>The owner accepted the pending offer (issue #462). Final.</summary>
+    /// <exception cref="InvalidOperationException">The offer is not pending.</exception>
+    public void Accept()
+    {
+        if (StarterOffer != StarterOffer.Pending)
+        {
+            throw new InvalidOperationException("Only a pending starter offer can be accepted.");
+        }
+
+        StarterOffer = StarterOffer.Accepted;
+    }
+
+    /// <summary>The owner declined the pending offer (issue #462). Final.</summary>
+    /// <exception cref="InvalidOperationException">The offer is not pending.</exception>
+    public void Decline()
+    {
+        if (StarterOffer != StarterOffer.Pending)
+        {
+            throw new InvalidOperationException("Only a pending starter offer can be declined.");
+        }
+
+        StarterOffer = StarterOffer.Declined;
+    }
 }

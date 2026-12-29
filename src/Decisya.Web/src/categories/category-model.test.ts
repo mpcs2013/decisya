@@ -20,6 +20,7 @@ const travel = category('c2', 'Travel', [water], 9);
 const list: CategoryList = {
   categories: [bills, travel, category('c3', 'Zoo')],
   usage: { used: 3, limit: null },
+  starterSet: null,
 };
 
 describe('moveTargets', () => {

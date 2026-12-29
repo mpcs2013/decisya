@@ -14,11 +14,17 @@ import {
   LIMIT_REACHED_CODE,
   OPENING_BALANCE_UNCHANGED_CODE,
   OPENING_DATE_TOO_FAR_CODE,
+  STARTER_SET_ACCEPT_PATH,
+  STARTER_SET_DECLINE_PATH,
+  STARTER_SET_LANGUAGES,
   TRANSACTION_CODES,
   TRANSACTION_KINDS,
   TRANSACTION_PAGE_SIZES,
+  WIRE_ACCEPT_STARTER_SET_KEYS,
   WIRE_ACCOUNT_KEYS,
   WIRE_ACCOUNT_LIST_KEYS,
+  WIRE_STARTER_CATEGORY_KEYS,
+  WIRE_STARTER_SET_LANGUAGE_KEYS,
   WIRE_BALANCE_ADJUSTMENT_KEYS,
   WIRE_CATEGORY_KEYS,
   WIRE_CATEGORY_LIST_KEYS,
@@ -296,10 +302,36 @@ describe('ledger.json and the category part (#460)', () => {
     ['SubcategoryDto', WIRE_SUBCATEGORY_KEYS],
     ['CategoryDto', WIRE_CATEGORY_KEYS],
     ['CategoryListResponse', WIRE_CATEGORY_LIST_KEYS],
+    ['AcceptStarterSetRequest', WIRE_ACCEPT_STARTER_SET_KEYS],
+    ['StarterSetLanguageDto', WIRE_STARTER_SET_LANGUAGE_KEYS],
+    ['StarterCategoryDto', WIRE_STARTER_CATEGORY_KEYS],
   ] as const)('%s has the members of the client type, all required', (name, members) => {
     const found = schema(name);
     expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(members));
     expect(sorted(found.required ?? [])).toEqual(sorted(members));
+  });
+
+  it.each(['AcceptStarterSetRequest', 'StarterSetLanguageDto'])(
+    '%s: the language enum is the closed set of the client (#462, R-W49)',
+    (name) => {
+      expect(schema(name).properties?.language?.enum).toEqual([...STARTER_SET_LANGUAGES]);
+    },
+  );
+
+  it('lists the starter set as required, null or an array (#462, R-W49)', () => {
+    const list = schema('CategoryListResponse');
+    expect(list.required).toContain('starterSet');
+    expect(list.properties?.starterSet?.type).toEqual(['null', 'array']);
+  });
+
+  it.each([
+    [STARTER_SET_ACCEPT_PATH, ['204', '400', '403', '409']],
+    [STARTER_SET_DECLINE_PATH, ['204', '403', '409']],
+  ] as const)('POST %s exists with exactly its statuses and no confirm header (#462, R-W49)', (path, statuses) => {
+    const operation = document.paths[path]?.post;
+    expect(operation, `post ${path} exists`).toBeDefined();
+    expect(sorted(Object.keys(operation?.responses ?? {}))).toEqual(sorted(statuses));
+    expect(operation?.parameters?.map((parameter) => parameter.name)).toEqual(['X-XSRF-TOKEN']);
   });
 
   it.each([

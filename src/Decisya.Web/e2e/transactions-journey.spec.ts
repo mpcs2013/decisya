@@ -8,6 +8,7 @@ import {
   HIDDEN_IN,
   HIDDEN_TO,
   SUBMIT_ADD_SUBCATEGORY,
+  STARTER_HEADING,
   SUBMIT_CREATE_CATEGORY,
 } from '../src/categories/messages';
 import {
@@ -34,6 +35,7 @@ import { isAllowed, readAllowlist } from './legal-data';
 import { accountsJourneyRequiresFullPath, accountsOwnerFor, otherAccountsOwnerFor, signIn } from './support';
 import {
   CATEGORY_LEG_SKIPPED_REASON,
+  STARTER_OFFER_SKIPPED_REASON,
   chooseCategoryLeg,
   chooseTransactionsPath,
   compareTransactionsFacts,
@@ -131,6 +133,33 @@ async function readCategoryUsage(page: Page): Promise<{ used: number; limit: num
     throw new Error('The transactions journey needs a readable category list.');
   }
   return answer.usage;
+}
+
+interface EnglishStarterCategory {
+  readonly name: string;
+  readonly subcategories: readonly string[];
+}
+
+/** The English set of the real list answer, or null when the space has no open offer (#462). */
+async function readEnglishStarterSet(page: Page): Promise<readonly EnglishStarterCategory[] | null> {
+  const answer = await page.evaluate(async () => {
+    const response = await fetch('/api/ledger/categories', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    const body =
+      response.status === 200
+        ? ((await response.json()) as {
+            starterSet: { language: string; categories: { name: string; subcategories: string[] }[] }[] | null;
+          })
+        : null;
+    return {
+      status: response.status,
+      english: body?.starterSet?.find((set) => set.language === 'en')?.categories ?? null,
+    };
+  });
+  expect(answer.status, 'the category list answers 200').toBe(200);
+  return answer.english;
 }
 
 /** The click's own write: its request and its answer. */
@@ -237,6 +266,7 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
   const categoryName = `Cat-${token}`;
   const subcategoryName = `Sub-${token}`;
   let categoryLeg = true;
+  let starterOffer = false;
   const everCreatedIds: string[] = [];
   const observedWrites: string[] = [];
   const createdAccountNames: string[] = [];
@@ -436,6 +466,19 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
       return;
     }
 
+    // #462, read only: the journey never answers the offer, which would be permanent for the space.
+    const offer = page.getByRole('region', { name: STARTER_HEADING, exact: true });
+    const english = await readEnglishStarterSet(page);
+    starterOffer = english !== null;
+    if (english === null) {
+      testInfo.annotations.push({ type: 'transactions-journey-starter-offer', description: STARTER_OFFER_SKIPPED_REASON });
+      console.log(`transactions-journey-starter-offer: ${STARTER_OFFER_SKIPPED_REASON}`);
+    } else {
+      await expect(offer.locator('.starter-preview > ul > li > bdi')).toHaveText(english.map((entry) => entry.name));
+      await expect(offer.locator('.starter-preview li li bdi')).toHaveText(english.flatMap((entry) => entry.subcategories));
+      prove('starter-offer-shown');
+    }
+
     await page.getByLabel('Category name', { exact: true }).fill(categoryName);
     const category = await writeBy(page, 'POST', /^\/api\/ledger\/categories$/, async () => {
       await page.getByRole('button', { name: SUBMIT_CREATE_CATEGORY, exact: true }).click();
@@ -445,6 +488,11 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
     const categoryId = (category.body as { id: string }).id;
     await expect(page.getByRole('heading', { level: 3, name: categoryName, exact: true })).toBeFocused();
     prove('category-created');
+    if (starterOffer) {
+      expect(await readEnglishStarterSet(page), 'the first category withdraws the offer').toBeNull();
+      await expect(offer).toHaveCount(0);
+      prove('starter-offer-withdrawn');
+    }
 
     await page
       .getByRole('button', { name: `${ADD_SUBCATEGORY_ACTION}${HIDDEN_TO}${categoryName}`, exact: true })
@@ -749,6 +797,6 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
   prove('writes-only-own');
   expect(observedWrites.length, 'the journey observed its own writes').toBeGreaterThan(0);
 
-  const { missing, extra } = compareTransactionsFacts(path, proved, categoryLeg);
+  const { missing, extra } = compareTransactionsFacts(path, proved, categoryLeg, starterOffer);
   expect({ missing, extra }, `facts proved on the ${path} path`).toEqual({ missing: [], extra: [] });
 });

@@ -48,6 +48,17 @@ export const MOVED = 'Sub-category moved: ';
 export const DELETED = 'Deleted: ';
 export const SENTENCE_END = '.';
 
+// The starter set (#462 G1). The names themselves are server data and are never written here.
+export const STARTER_HEADING = 'Starter categories';
+export const STARTER_INTRO = 'Add 4 categories with 3 sub-categories each. You can rename or delete them later.';
+export const STARTER_ONCE = 'This is offered once. If you choose No, or add a category yourself, it is not offered again.';
+export const STARTER_LANGUAGE_LEGEND = 'Language of the names';
+export const STARTER_ACCEPT = 'Add these categories';
+export const STARTER_DECLINE = 'No, thanks';
+export const STARTER_ADDED = 'Starter categories added.';
+export const STARTER_DECLINED = 'Starter categories declined.';
+export const STARTER_UNAVAILABLE = 'The starter categories are no longer on offer, so nothing was changed.';
+
 /** The number is the server's own; without a usable one the sentence names none. */
 export function categoryLimitText(limit: number | null): string {
   return limit === null

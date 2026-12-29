@@ -180,9 +180,18 @@ describe('the audited list covers the transactions page in every state (#417, R-
 });
 
 describe('the audited list covers the categories page in every state (#461, R-W47)', () => {
-  it('names eleven distinct states', () => {
-    expect(CATEGORIES_STATES).toHaveLength(11);
-    expect(new Set(CATEGORIES_STATES).size).toBe(11);
+  it('names eighteen distinct states: eleven of #461 and seven of #462 (R-W47)', () => {
+    expect(CATEGORIES_STATES).toHaveLength(18);
+    expect(new Set(CATEGORIES_STATES).size).toBe(18);
+    expect(CATEGORIES_STATES.slice(11)).toEqual([
+      'categories-offer-en',
+      'categories-offer-de',
+      'categories-offer-fr',
+      'categories-offer-pt',
+      'categories-offer-stale',
+      'categories-offer-failed',
+      'categories-member-offer-hidden',
+    ]);
   });
 
   it.each(CATEGORIES_STATES)('audits /categories in the state %s once', (state) => {

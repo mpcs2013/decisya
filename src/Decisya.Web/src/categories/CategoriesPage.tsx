@@ -8,13 +8,21 @@ import {
   renameCategory,
   renameSubcategory,
   type CategoryList as CategoryListModel,
+  type CategoryListResult,
   type DeleteEntryResult,
   type LedgerDeps,
 } from '../api/ledger';
 import { fetchOwnRole, type OwnRole } from '../api/tenancy';
 import { PageHeading } from '../PageHeading';
 import { ProblemAlert } from '../shared/ProblemAlert';
-import { ENTRY_GONE_VIEW, isFieldRefusal, listFailureView, type AlertView } from './alert-view';
+import {
+  ENTRY_GONE_VIEW,
+  STARTER_UNAVAILABLE_VIEW,
+  isFieldRefusal,
+  listFailureView,
+  writeFailureView,
+  type AlertView,
+} from './alert-view';
 import { CategoryList, type Editing } from './CategoryList';
 import { CategoryNameForm } from './CategoryNameForm';
 import { deleteSummary, usageText, type DeleteEntry, type EntryOutcome } from './category-model';
@@ -32,21 +40,26 @@ import {
   MOVED,
   RENAMED,
   SENTENCE_END,
+  STARTER_ADDED,
+  STARTER_DECLINED,
   SUBMIT_CREATE_CATEGORY,
 } from './messages';
+import { StarterSetOffer, type StarterSetAnswer } from './StarterSetOffer';
 
 type View =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ok'; readonly list: CategoryListModel }
   | { readonly kind: 'failed'; readonly alert: AlertView };
 
-/** What the one polite status region says after a write that succeeded. */
-interface Status {
-  readonly before: string;
-  readonly name: string;
-  /** The category a sub-category was moved to. */
-  readonly target: string | null;
-}
+/** What the one polite status region says after a write that succeeded: a fixed text or an entry. */
+type Status =
+  | { readonly text: string }
+  | {
+      readonly before: string;
+      readonly name: string;
+      /** The category a sub-category was moved to. */
+      readonly target: string | null;
+    };
 
 /** The part of the list that takes focus when an entry is gone. */
 const LIST_HEADING = 'list-heading';
@@ -77,7 +90,7 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
   const elements = useRef(new Map<string, HTMLElement>());
   const alive = useRef(false);
   const loadSequence = useRef(0);
-  const roleReread = useRef(false);
+  const roleReread = useRef<Promise<OwnRole> | null>(null);
   const forbiddenRef = useRef(onForbidden);
 
   useEffect(() => {
@@ -94,18 +107,20 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
     [],
   );
 
-  const reload = useCallback(async (): Promise<void> => {
+  /** Null when a later read, or the end of the page, made this one moot. */
+  const reload = useCallback(async (): Promise<CategoryListResult | null> => {
     loadSequence.current += 1;
     const sequence = loadSequence.current;
     const result = await listCategories(deps);
     if (!alive.current || sequence !== loadSequence.current) {
-      return;
+      return null;
     }
     setView(
       result.kind === 'ok'
         ? { kind: 'ok', list: result.list }
         : { kind: 'failed', alert: listFailureView(result) },
     );
+    return result;
   }, [deps]);
 
   useEffect(() => {
@@ -139,16 +154,14 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
   }, []);
 
   /** After a write 403 the role is read once more: the page may have shown controls by mistake. */
-  const rereadRole = useCallback((): void => {
-    if (roleReread.current) {
-      return;
-    }
-    roleReread.current = true;
-    void fetchOwnRole().then((own) => {
+  const rereadRole = useCallback((): Promise<OwnRole> => {
+    roleReread.current ??= fetchOwnRole().then((own) => {
       if (alive.current) {
         setRole(own);
       }
+      return own;
     });
+    return roleReread.current;
   }, []);
 
   /** A write starts: what the status region said before is no longer true. */
@@ -235,9 +248,40 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
       return;
     }
     if (outcome.kind === 'forbidden') {
-      rereadRole();
+      void rereadRole();
     }
     await reload();
+  }
+
+  /**
+   * Every answer to the starter set's offer reads the list once; nothing is sent again. A failure's
+   * text is the page's, so it stays when the read hides the offer; focus stays on the button while
+   * the offer is shown and goes to the list heading when it is not.
+   */
+  async function handleStarterAnswer(answer: StarterSetAnswer): Promise<void> {
+    if (answer.kind === 'accepted' || answer.kind === 'declined' || answer.kind === 'unavailable') {
+      setPageAlert(answer.kind === 'unavailable' ? STARTER_UNAVAILABLE_VIEW : null);
+      await reload();
+      if (!alive.current) {
+        return;
+      }
+      if (answer.kind !== 'unavailable') {
+        setStatus({ text: answer.kind === 'accepted' ? STARTER_ADDED : STARTER_DECLINED });
+      }
+      setFocusKey(LIST_HEADING);
+      return;
+    }
+    setPageAlert(writeFailureView(answer));
+    const reread = answer.kind === 'forbidden' ? rereadRole() : null;
+    const read = await reload();
+    const own = reread === null ? null : await reread;
+    if (!alive.current) {
+      return;
+    }
+    const offerGone = read !== null && (read.kind !== 'ok' || read.list.starterSet === null);
+    if (offerGone || own === 'not-owner') {
+      setFocusKey(LIST_HEADING);
+    }
   }
 
   async function handleDeleted(target: DeleteTarget, result: DeleteEntryResult): Promise<void> {
@@ -257,7 +301,7 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
     }
     // The dialog stays open with its own alert; the write may have happened, so read again.
     if (result.kind === 'forbidden') {
-      rereadRole();
+      void rereadRole();
     }
     await reload();
   }
@@ -275,7 +319,9 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
       <PageHeading heading={heading} focusOnMount />
       {/* One polite region, always in the DOM so that a change is announced; emptied when a write starts. */}
       <div role="status" className="status-message">
-        {status !== null ? (
+        {status === null ? null : 'text' in status ? (
+          status.text
+        ) : (
           <>
             {status.before}
             <bdi>{status.name}</bdi>
@@ -287,7 +333,7 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
             ) : null}
             {SENTENCE_END}
           </>
-        ) : null}
+        )}
       </div>
       {view.kind === 'ok' ? (
         <p className="limit-use">{usageText(view.list.usage.used, view.list.usage.limit, 'categories')}</p>
@@ -302,6 +348,17 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
         <ProblemAlert text={view.alert.text} signIn={view.alert.signIn} />
       ) : null}
       {view.kind === 'ok' && view.list.categories.length === 0 ? <p>{EMPTY_LIST}</p> : null}
+      {view.kind === 'ok' && view.list.starterSet !== null && role === 'owner' ? (
+        <StarterSetOffer
+          starterSet={view.list.starterSet}
+          deps={deps}
+          onSubmitStart={() => {
+            setStatus(null);
+            setPageAlert(null);
+          }}
+          onOutcome={handleStarterAnswer}
+        />
+      ) : null}
       {view.kind === 'ok' && view.list.categories.length > 0 ? (
         <CategoryList
           list={view.list}

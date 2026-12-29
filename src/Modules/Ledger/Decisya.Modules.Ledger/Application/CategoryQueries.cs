@@ -1,4 +1,5 @@
 using Decisya.Modules.Ledger.Contracts;
+using Decisya.Modules.Ledger.Domain;
 using Decisya.Modules.Ledger.Infrastructure;
 using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -8,8 +9,11 @@ namespace Decisya.Modules.Ledger.Application;
 
 /// <summary>
 /// The two category reads (issue #460, G2 "CategoryQueries"): the space's categories and one by id, through the tenant
-/// filter. Each is one SQL statement, so names and counts come from one snapshot; no explicit transaction. A count
-/// covers live transactions only. The write handlers use the static readers inside their own transaction.
+/// filter. The categories are read in one SQL statement, so names and counts come from one snapshot; no explicit
+/// transaction. A count covers live transactions only. The write handlers use the static readers inside their own
+/// transaction. A list with no category reads the book in a second statement, after the categories (issue #462): a
+/// book read as pending at that point means the space had never held a category then, so an open offer is never shown
+/// wrongly.
 /// </summary>
 internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant, ILogger<CategoryQueries> logger)
 {
@@ -21,10 +25,22 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
         {
             var rows = await ReadAsync(db, null, cancellationToken).ConfigureAwait(false);
 
+            // The order matters (G3 M462-04 (c)): the categories first, then the book.
+            var offered = false;
+            if (rows.Count == 0)
+            {
+                var stored = await db.CategoryBooks
+                    .AsNoTracking()
+                    .Select(b => (StarterOffer?)b.StarterOffer)
+                    .SingleOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                offered = StarterOfferRule.IsOpen(stored, 0);
+            }
+
             LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultOk);
             LedgerTelemetry.Record(LedgerTelemetry.OperationCategoryList, LedgerTelemetry.ResultOk, LedgerTelemetry.ReasonNone);
 
-            return CategoryMapper.ToList(rows);
+            return CategoryMapper.ToList(rows, offered);
         }
         catch (Exception)
         {

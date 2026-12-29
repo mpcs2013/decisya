@@ -1,5 +1,11 @@
 import { expect, type Page } from '@playwright/test';
-import type { WireCategory, WireCategoryList, WireSubcategory } from '../src/api/ledger';
+import type {
+  StarterSetLanguage,
+  WireCategory,
+  WireCategoryList,
+  WireStarterSetLanguage,
+  WireSubcategory,
+} from '../src/api/ledger';
 import {
   ADD_SUBCATEGORY_ACTION,
   CANCEL_DELETE,
@@ -9,8 +15,12 @@ import {
   NAME_IN_USE,
   NO_MOVE_TARGET,
   RENAME_ACTION,
+  STARTER_ACCEPT,
+  STARTER_HEADING,
+  STARTER_UNAVAILABLE,
   SUBMIT_CREATE_CATEGORY,
   SUBMIT_RENAME,
+  WRITE_FAILED,
   categoryLimitText,
 } from '../src/categories/messages';
 import type { CATEGORIES_STATES } from './audited-pages';
@@ -61,6 +71,40 @@ export function billsList(): CategorySeed[] {
   ];
 }
 
+type StarterRow = readonly [string, readonly [string, string, string]];
+
+function starterLanguage(language: StarterSetLanguage, rows: readonly StarterRow[]): WireStarterSetLanguage {
+  return { language, categories: rows.map(([name, subcategories]) => ({ name, subcategories })) };
+}
+
+/** G1's four name sets, as the server's list answer carries them while the offer is open. */
+export const STARTER_SET: readonly WireStarterSetLanguage[] = [
+  starterLanguage('en', [
+    ['Home', ['Rent or mortgage', 'Furnishings', 'Maintenance']],
+    ['Bills & Utilities', ['Electricity', 'Water & Sewer', 'Internet & Mobile']],
+    ['Food', ['Groceries', 'Restaurants', 'Takeaway']],
+    ['Transport', ['Public transport', 'Fuel', 'Car costs']],
+  ]),
+  starterLanguage('de', [
+    ['Wohnen', ['Miete oder Hypothek', 'Einrichtung', 'Unterhalt']],
+    ['Rechnungen & Nebenkosten', ['Strom', 'Wasser & Abwasser', 'Internet & Telefon']],
+    ['Essen', ['Lebensmittel', 'Restaurants', 'Essen zum Mitnehmen']],
+    ['Mobilität', ['Öffentliche Verkehrsmittel', 'Benzin', 'Autokosten']],
+  ]),
+  starterLanguage('fr', [
+    ['Logement', ['Loyer ou crédit immobilier', 'Ameublement', 'Entretien']],
+    ['Factures et charges', ['Électricité', 'Eau et assainissement', 'Internet et mobile']],
+    ['Alimentation', ['Courses', 'Restaurants', 'Plats à emporter']],
+    ['Transports', ['Transports en commun', 'Carburant', 'Frais de voiture']],
+  ]),
+  starterLanguage('pt', [
+    ['Habitação', ['Renda ou crédito à habitação', 'Mobiliário', 'Manutenção']],
+    ['Faturas e serviços', ['Eletricidade', 'Água e saneamento', 'Internet e telemóvel']],
+    ['Alimentação', ['Supermercado', 'Restaurantes', 'Take-away']],
+    ['Transportes', ['Transportes públicos', 'Combustível', 'Despesas com o carro']],
+  ]),
+];
+
 export interface CategoryWrite {
   readonly method: string;
   readonly path: string;
@@ -74,6 +118,8 @@ export interface CategoryStub {
   categories: CategorySeed[];
   limit: number | null;
   subcategoryLimit: number | null;
+  /** The open offer, or null. The list carries it only while there is no category, as the server does. */
+  starterSet: readonly WireStarterSetLanguage[] | null;
   /** When set, decides every read of the list. */
   listOutcome: Outcome | null;
   /** When it returns an answer, that answers the write and nothing changes. */
@@ -104,10 +150,12 @@ function wireList(stub: CategoryStub): WireCategoryList {
   return {
     categories: stub.categories.map((category) => wireCategory(stub, category)),
     usage: { used: stub.categories.length, limit: stub.limit },
+    starterSet: stub.categories.length === 0 ? stub.starterSet : null,
   };
 }
 
 const CATEGORY_API = /^\/api\/ledger\/(categories|subcategories)(?:\/([0-9a-f-]{36})(\/name|\/subcategories|\/category)?)?$/;
+const STARTER_API = /^\/api\/ledger\/category-starter-set\/(accept|decline)$/;
 
 let created = 0;
 function newId(): string {
@@ -117,6 +165,22 @@ function newId(): string {
 
 /** Applies a write as the server does and gives its success answer. */
 function apply(stub: CategoryStub, write: CategoryWrite): Outcome {
+  const starter = STARTER_API.exec(write.path)?.[1];
+  if (starter !== undefined) {
+    if (starter === 'accept') {
+      const language = (write.body as { language?: string } | null)?.language;
+      const chosen = stub.starterSet?.find((set) => set.language === language);
+      stub.categories = (chosen?.categories ?? []).map((category) =>
+        seed(
+          newId(),
+          category.name,
+          category.subcategories.map((name) => sub(newId(), name)),
+        ),
+      );
+    }
+    stub.starterSet = null;
+    return { status: 204, body: null };
+  }
   const match = CATEGORY_API.exec(write.path);
   const level = match?.[1];
   const id = match?.[2];
@@ -181,6 +245,7 @@ export async function stubCategories(
     categories: [...categories],
     limit: 5,
     subcategoryLimit: 5,
+    starterSet: null,
     listOutcome: null,
     writeOutcome: null,
     listCount: 0,
@@ -188,7 +253,7 @@ export async function stubCategories(
   };
 
   await page.route(
-    (url) => CATEGORY_API.test(url.pathname),
+    (url) => CATEGORY_API.test(url.pathname) || STARTER_API.test(url.pathname),
     async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -270,10 +335,39 @@ export async function openCategories(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The eleven axe states of /categories (G2 D8)
+// The eighteen axe states of /categories (#461 D8, #462 R-W47)
 // ---------------------------------------------------------------------------------------------
 
 export type CategoriesAxeState = (typeof CATEGORIES_STATES)[number];
+
+/** The offer's section, by its heading. */
+export function starterOffer(page: Page): ReturnType<Page['getByRole']> {
+  return page.getByRole('region', { name: STARTER_HEADING, exact: true });
+}
+
+/** An owner's empty categories page with the offer open, on screen. */
+export async function openStarterOffer(
+  page: Page,
+  baseURL: string,
+  prepare?: (stub: CategoryStub) => void,
+): Promise<CategoryStub> {
+  const stub = await openCategories(page, baseURL, {
+    categories: [],
+    prepare: (prepared) => {
+      prepared.starterSet = STARTER_SET;
+      prepare?.(prepared);
+    },
+  });
+  await expect(starterOffer(page)).toBeVisible();
+  return stub;
+}
+
+/** The offer with the names of one language chosen. */
+async function reachOfferIn(page: Page, baseURL: string, label: string, firstName: string): Promise<void> {
+  await openStarterOffer(page, baseURL);
+  await starterOffer(page).getByRole('radio', { name: label, exact: true }).check();
+  await expect(starterOffer(page).getByText(firstName, { exact: true })).toBeVisible();
+}
 
 /** Brings /categories into one audited state. Each asserts its own state before axe runs. */
 export async function reachCategoriesState(page: Page, baseURL: string, state: CategoriesAxeState): Promise<void> {
@@ -361,6 +455,56 @@ export async function reachCategoriesState(page: Page, baseURL: string, state: C
         },
       });
       await expect(page.getByRole('alert')).toBeVisible();
+      return;
+    }
+    case 'categories-offer-en': {
+      await reachOfferIn(page, baseURL, 'English', 'Home');
+      return;
+    }
+    case 'categories-offer-de': {
+      await reachOfferIn(page, baseURL, 'Deutsch', 'Wohnen');
+      return;
+    }
+    case 'categories-offer-fr': {
+      await reachOfferIn(page, baseURL, 'Français', 'Logement');
+      return;
+    }
+    case 'categories-offer-pt': {
+      await reachOfferIn(page, baseURL, 'Português', 'Habitação');
+      return;
+    }
+    case 'categories-offer-stale': {
+      const stub = await openStarterOffer(page, baseURL);
+      stub.writeOutcome = () => {
+        stub.starterSet = null;
+        return categoryProblem(409, { code: 'ledger.starter_set_unavailable' });
+      };
+      await control(page, STARTER_ACCEPT).click();
+      await expect(page.getByRole('alert')).toHaveText(STARTER_UNAVAILABLE);
+      await expect(starterOffer(page)).toHaveCount(0);
+      return;
+    }
+    case 'categories-offer-failed': {
+      await openStarterOffer(page, baseURL, (stub) => {
+        stub.writeOutcome = () => categoryProblem(500);
+      });
+      await control(page, STARTER_ACCEPT).click();
+      await expect(page.getByRole('alert')).toHaveText(WRITE_FAILED);
+      await expect(starterOffer(page)).toBeVisible();
+      return;
+    }
+    case 'categories-member-offer-hidden': {
+      const roleRead = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/tenancy/me');
+      await openCategories(page, baseURL, {
+        categories: [],
+        role: 'member',
+        prepare: (stub) => {
+          stub.starterSet = STARTER_SET;
+        },
+      });
+      await roleRead;
+      await expect(control(page, SUBMIT_CREATE_CATEGORY)).toBeVisible();
+      await expect(starterOffer(page)).toHaveCount(0);
       return;
     }
   }

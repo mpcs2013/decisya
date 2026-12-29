@@ -30,6 +30,8 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
     internal const string LedgerSubcategoryRename = "ledger.subcategory.rename";
     internal const string LedgerSubcategoryMove = "ledger.subcategory.move";
     internal const string LedgerSubcategoryDelete = "ledger.subcategory.delete";
+    internal const string LedgerStarterSetAccept = "ledger.starter_set.accept";
+    internal const string LedgerStarterSetDecline = "ledger.starter_set.decline";
 
     public AuditActionConverter()
         : base(action => ToCode(action), code => FromCode(code))
@@ -59,6 +61,8 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         AuditAction.LedgerSubcategoryRename => LedgerSubcategoryRename,
         AuditAction.LedgerSubcategoryMove => LedgerSubcategoryMove,
         AuditAction.LedgerSubcategoryDelete => LedgerSubcategoryDelete,
+        AuditAction.LedgerStarterSetAccept => LedgerStarterSetAccept,
+        AuditAction.LedgerStarterSetDecline => LedgerStarterSetDecline,
         _ => throw new ArgumentOutOfRangeException(nameof(action), "The audit action is not defined."),
     };
 
@@ -85,6 +89,8 @@ internal sealed class AuditActionConverter : ValueConverter<AuditAction, string>
         LedgerSubcategoryRename => AuditAction.LedgerSubcategoryRename,
         LedgerSubcategoryMove => AuditAction.LedgerSubcategoryMove,
         LedgerSubcategoryDelete => AuditAction.LedgerSubcategoryDelete,
+        LedgerStarterSetAccept => AuditAction.LedgerStarterSetAccept,
+        LedgerStarterSetDecline => AuditAction.LedgerStarterSetDecline,
         _ => throw new InvalidOperationException("The stored audit action code is not recognised."),
     };
 }

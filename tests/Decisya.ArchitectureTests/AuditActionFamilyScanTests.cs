@@ -33,6 +33,8 @@ public class AuditActionFamilyScanTests
     [InlineData("src/Modules/Tenancy/Decisya.Modules.Tenancy/Application/Rogue.cs", "AuditAction.EntitlementsOverrideGrant")]
     [InlineData("src/Modules/Ledger/Decisya.Modules.Ledger/Application/Rogue.cs", "AuditAction . EntitlementsOverrideRevoke")]
     [InlineData("src/Modules/Entitlements/Decisya.Modules.Entitlements/Application/Rogue.cs", "Decisya.Modules.Audit.Contracts.AuditAction.LedgerAccountCreate")]
+    [InlineData("src/Modules/Entitlements/Decisya.Modules.Entitlements/Application/Rogue.cs", "AuditAction.LedgerStarterSetAccept")]
+    [InlineData("src/Decisya.Api/Program.cs", "AuditAction.LedgerStarterSetDecline")]
     public void A_red_fixture_that_appends_another_modules_action_fails_the_scan(string path, string reference)
     {
         var text = $"namespace X;\npublic static class Rogue {{ public static object A => {reference}; }}\n";

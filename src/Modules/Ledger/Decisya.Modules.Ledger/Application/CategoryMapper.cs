@@ -36,7 +36,7 @@ internal static class CategoryMapper
             new CategoryUsageDto(items.Count, CategoryLimitCheck.ShownSubcategoryLimit));
     }
 
-    public static CategoryListResponse ToList(IReadOnlyList<CategoryRow> rows)
+    public static CategoryListResponse ToList(IReadOnlyList<CategoryRow> rows, bool offered)
     {
         var sorted = new List<CategoryRow>(rows);
         sorted.Sort(static (a, b) => CategoryOrder.Compare(a.Name, a.Id, b.Name, b.Id));
@@ -47,6 +47,9 @@ internal static class CategoryMapper
             items.Add(ToDto(row));
         }
 
-        return new CategoryListResponse(items, new CategoryUsageDto(items.Count, CategoryLimitCheck.ShownCategoryLimit));
+        return new CategoryListResponse(
+            items,
+            new CategoryUsageDto(items.Count, CategoryLimitCheck.ShownCategoryLimit),
+            offered ? StarterSetMapper.Dto : null);
     }
 }

@@ -36,6 +36,7 @@ function list(...entries: Entry[]): CategoryList {
       subcategoryUsage: { used: 0, limit: null },
     })),
     usage: { used: entries.length, limit: null },
+    starterSet: null,
   };
 }
 
