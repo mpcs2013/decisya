@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement }
 import { createTransaction, type CreateTransactionResult, type LedgerDeps } from '../api/ledger';
 import { ProblemAlert } from '../shared/ProblemAlert';
 import { createFailureView, type AlertView } from './alert-view';
+import { heldChoice, NO_CHOICE, type CategoryListState } from './category-model';
 import type { FocusRequest } from './focus-request';
 import { EMPTY_VALUES, validateAmount, validateTransaction, type FieldErrors, type TransactionValues } from './form-model';
-import { SUBMIT_ADD } from './messages';
+import { CATEGORY_STALE, SUBMIT_ADD } from './messages';
 import { focusField, TransactionFields, useFieldRefs } from './TransactionFields';
 
 export interface AddTransactionFormProps {
@@ -12,6 +13,10 @@ export interface AddTransactionFormProps {
   /** The account's currency: the amount is read in it and the form shows it as text. */
   readonly currency: string;
   readonly deps: LedgerDeps;
+  /** The category list the page holds. */
+  readonly categories: CategoryListState;
+  /** The page's one way to read the list again, after a choice that is no longer available. */
+  readonly refreshCategories: () => Promise<CategoryListState>;
   /** The person's local date, YYYY-MM-DD: the prefill of the date field (Q11), on mount and after an add. */
   readonly localDate: () => string;
   /** A write is about to be sent (after validation): the page empties its status region. */
@@ -22,9 +27,10 @@ export interface AddTransactionFormProps {
   readonly onFocused: (seq: number) => void;
 }
 
-/** Date, income or spending, amount, payee and note. Exactly these fields; no category yet (EP-06). */
+/** Date, income or spending, amount, payee, note, category and sub-category. */
 export function AddTransactionForm(props: AddTransactionFormProps): ReactElement {
   const { accountId, currency, deps, localDate, onSubmitStart, onOutcome, focusRequest, onFocused } = props;
+  const { categories, refreshCategories } = props;
   const idPrefix = useId();
   const refs = useFieldRefs();
   const [values, setValues] = useState<TransactionValues>(() => ({ ...EMPTY_VALUES, date: localDate() }));
@@ -32,6 +38,14 @@ export function AddTransactionForm(props: AddTransactionFormProps): ReactElement
   const [alert, setAlert] = useState<AlertView | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const [seenCategories, setSeenCategories] = useState(categories);
+
+  // Whenever the list changes, the choice goes through it (#461 D3): the form never holds an id
+  // the list does not hold, and holds none while there is no list.
+  if (seenCategories !== categories) {
+    setSeenCategories(categories);
+    setValues((previous) => ({ ...previous, ...heldChoice(categories, previous, NO_CHOICE) }));
+  }
 
   useEffect(() => {
     if (focusRequest !== null && focusRequest.target.kind === 'add-date') {
@@ -75,13 +89,27 @@ export function AddTransactionForm(props: AddTransactionFormProps): ReactElement
     inFlight.current = true;
     setBusy(true);
     let result: CreateTransactionResult;
+    // Read again while the form is still busy, so nothing is sent before the choice is corrected.
+    let reread: CategoryListState | null = null;
     try {
       result = await createTransaction(validation.input, deps);
+      if (result.kind === 'category-unavailable') {
+        reread = await refreshCategories();
+      }
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
-    if (result.kind === 'created') {
+    if (reread !== null) {
+      const next = reread;
+      setValues((previous) => ({ ...previous, ...heldChoice(next, previous, NO_CHOICE) }));
+      if (next.kind === 'ready') {
+        setErrors({ category: CATEGORY_STALE });
+        focusField(refs, 'category');
+      } else {
+        setAlert({ text: CATEGORY_STALE, signIn: false });
+      }
+    } else if (result.kind === 'created') {
       setValues({ ...EMPTY_VALUES, date: localDate() });
     } else if (result.kind === 'currency-mismatch' || result.kind === 'balance-out-of-range') {
       // A field error next to the amount; what was typed is kept.
@@ -101,6 +129,7 @@ export function AddTransactionForm(props: AddTransactionFormProps): ReactElement
   return (
     <form noValidate onSubmit={onSubmit} className="account-form">
       <TransactionFields
+        categories={categories}
         idPrefix={idPrefix}
         values={values}
         errors={errors}

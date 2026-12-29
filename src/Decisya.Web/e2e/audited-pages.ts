@@ -51,10 +51,29 @@ export type AuditedState =
   | 'transactions-after-adjustment'
   | 'edit-adjustment'
   | 'delete-adjustment-undo'
+  // #461: the categories on the transactions page, and the categories page.
+  | 'transactions-category-controls'
+  | 'transactions-category-lines'
+  | 'transactions-category-stale'
+  | 'transactions-categories-unavailable'
+  | 'categories-empty'
+  | 'categories-listed-owner'
+  | 'categories-member'
+  | 'categories-form-error'
+  | 'categories-limit-reached'
+  | 'categories-rename-open'
+  | 'categories-move-open'
+  | 'categories-move-nowhere'
+  | 'categories-delete-open'
+  | 'categories-entry-gone'
+  | 'categories-list-failed'
   /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
   | 'alice-transactions-denied';
 
-/** The eleven states of the transactions page that axe audits (#417 D10, R-W29), and the ten of #394 (D10, R-W40). */
+/**
+ * The states of the transactions page that axe audits: the eleven of #417 (D10, R-W29), the ten of
+ * #394 (D10, R-W40) and the four of #461 (D8, R-W47).
+ */
 export const TRANSACTIONS_STATES = [
   'transactions-empty',
   'transactions-lines-with-history',
@@ -77,6 +96,25 @@ export const TRANSACTIONS_STATES = [
   'transactions-after-adjustment',
   'edit-adjustment',
   'delete-adjustment-undo',
+  'transactions-category-controls',
+  'transactions-category-lines',
+  'transactions-category-stale',
+  'transactions-categories-unavailable',
+] as const satisfies readonly AuditedState[];
+
+/** The eleven states of /categories that axe audits (#461 D8, R-W47). */
+export const CATEGORIES_STATES = [
+  'categories-empty',
+  'categories-listed-owner',
+  'categories-member',
+  'categories-form-error',
+  'categories-limit-reached',
+  'categories-rename-open',
+  'categories-move-open',
+  'categories-move-nowhere',
+  'categories-delete-open',
+  'categories-entry-gone',
+  'categories-list-failed',
 ] as const satisfies readonly AuditedState[];
 
 /** The account the stubbed transaction states open, and one the stubs answer 404 for. Synthetic ids. */
@@ -222,6 +260,31 @@ const TRANSACTIONS_ROWS: readonly AuditedPage[] = [
     state: 'delete-adjustment-undo',
     kind: 'route',
   },
+  // #461 (R-W47): the categories on the transactions page.
+  {
+    name: 'transactions page, add form with a category and a sub-category chosen',
+    path: transactionsPath,
+    state: 'transactions-category-controls',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, lines with each kind of category text',
+    path: transactionsPath,
+    state: 'transactions-category-lines',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, edit dialog after a choice that is no longer available',
+    path: transactionsPath,
+    state: 'transactions-category-stale',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, categories not loaded',
+    path: transactionsPath,
+    state: 'transactions-categories-unavailable',
+    kind: 'route',
+  },
   // The denial page of the same address, with its own stub: ledger.transactions is false (R-W29).
   { name: 'transactions, denial page', path: transactionsPath, state: 'alice-transactions-denied', kind: 'denied' },
 ];
@@ -245,6 +308,14 @@ export const auditedPages: readonly AuditedPage[] = [
   { name: 'accounts, two accounts with warning, member', path: '/accounts', state: 'accounts-two-member-warning', kind: 'route' },
   { name: 'transactions, capability true', path: '/transactions', state: 'alice', kind: 'route' },
   ...TRANSACTIONS_ROWS,
+  ...CATEGORIES_STATES.map(
+    (state): AuditedPage => ({
+      name: `categories page, ${state.slice('categories-'.length).replaceAll('-', ' ')}`,
+      path: '/categories',
+      state,
+      kind: 'route',
+    }),
+  ),
   {
     name: 'scenarios, capability true (stubbed Pro manifest)',
     path: '/scenarios',

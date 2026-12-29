@@ -1122,10 +1122,11 @@ test.describe('the member view is read-only', () => {
     await expect(page.getByText(MEMBER_STATEMENT)).toBeVisible();
     await expectNoWriteControls(page);
     // The only stops in main are each row's link to its transactions (#417): after the nav's own
-    // "Transactions" link come the two row links, then the footer. No control takes focus.
+    // "Transactions" and "Categories" (#461) links come the two row links, then the footer. No
+    // control takes focus.
     await page.getByRole('link', { name: 'Accounts' }).first().focus();
     const stops: { label: string; inMain: boolean }[] = [];
-    for (let index = 0; index < 5; index += 1) {
+    for (let index = 0; index < 6; index += 1) {
       await page.keyboard.press('Tab');
       stops.push(
         await page.evaluate(() => {
@@ -1137,9 +1138,11 @@ test.describe('the member view is read-only', () => {
         }),
       );
     }
-    expect(stops.map((stop) => stop.inMain)).toEqual([false, true, true, false, false]);
-    expect(stops[1]?.label).toBe('Transactions of Everyday');
-    expect(stops[2]?.label).toBe('Transactions of Travel');
+    expect(stops.map((stop) => stop.inMain)).toEqual([false, false, true, true, false, false]);
+    expect(stops[0]?.label).toBe('Transactions');
+    expect(stops[1]?.label).toBe('Categories');
+    expect(stops[2]?.label).toBe('Transactions of Everyday');
+    expect(stops[3]?.label).toBe('Transactions of Travel');
   });
 
   test('an owner is not shown the member statement', async ({ page, baseURL }) => {
@@ -1257,7 +1260,7 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
     await expect(page.getByRole('button', { name: 'Rename Everyday', exact: true })).toBeVisible();
     await expect(submitButton(page)).toBeVisible();
     const stops: { label: string; outlined: boolean }[] = [];
-    for (let index = 0; index < 18; index += 1) {
+    for (let index = 0; index < 19; index += 1) {
       await page.keyboard.press('Tab');
       stops.push(await activeStop(page));
     }
@@ -1267,6 +1270,7 @@ test.describe('keyboard, focus and reflow (NFR-88)', () => {
       'Home',
       'Accounts',
       'Transactions',
+      'Categories',
       'Transactions of Everyday',
       'Rename Everyday',
       'Correct opening balance of Everyday',

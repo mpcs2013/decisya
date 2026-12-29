@@ -16,6 +16,7 @@ import {
   loadManifest,
   type ManifestRefresher,
 } from './api/capabilities';
+import { CategoriesPage } from './categories/CategoriesPage';
 import { LegalPage } from './legal/LegalPage';
 import { findLegalPage, languageFromSearch } from './legal/pages';
 import { PageHeading } from './PageHeading';
@@ -103,6 +104,9 @@ function GatedPage(props: {
   }
   if (route.view === 'transactions') {
     return <TransactionsRoute heading={route.heading} onForbidden={onForbidden} />;
+  }
+  if (route.view === 'categories') {
+    return <CategoriesPage heading={route.heading} onForbidden={onForbidden} />;
   }
   return (
     <>

@@ -5,7 +5,7 @@ import { FEATURE_KEYS, type FeatureKey } from './api/capabilities';
 // imported here, so Vitest can load this file.
 
 /** Which element App.tsx renders for the route. */
-export type RouteView = 'home' | 'not-built' | 'accounts' | 'transactions';
+export type RouteView = 'home' | 'not-built' | 'accounts' | 'transactions' | 'categories';
 
 export interface RouteDef {
   readonly path: string;
@@ -22,6 +22,9 @@ export interface RouteDef {
 
 /** The address of one account's transactions page; the account id is its only state (#417 D1). */
 export const TRANSACTIONS_ROUTE = '/accounts/:accountId/transactions';
+
+/** The categories page: no parameter and no query, so no name or id ever reaches the address (#461 D1). */
+export const CATEGORIES_PATH = '/categories';
 
 export const routes: readonly RouteDef[] = [
   { path: '/', label: 'Home', heading: 'Decisya', feature: null, view: 'home', navigation: true },
@@ -47,6 +50,14 @@ export const routes: readonly RouteDef[] = [
     heading: 'Transactions',
     feature: FEATURE_KEYS.transactions,
     view: 'not-built',
+    navigation: true,
+  },
+  {
+    path: CATEGORIES_PATH,
+    label: 'Categories',
+    heading: 'Categories',
+    feature: FEATURE_KEYS.transactions,
+    view: 'categories',
     navigation: true,
   },
   {

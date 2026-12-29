@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_WIRE_MINOR, MIN_WIRE_MINOR } from '../money/minor-units';
 import lock from './ledger-contract.lock.json';
 import {
+  CATEGORY_CODES,
   CONFIRM_DELETE_VALUE,
   CONFIRM_HEADER,
   CURSOR_PATTERN,
@@ -270,6 +271,14 @@ describe('ledger.json and the transaction key lists (R-W28)', () => {
 
 // #460 slice S1: the choice on a transaction, and the category schemas and operations.
 describe('ledger.json and the category part (#460)', () => {
+  it('names every category code the client branches on, and the limit member (#461, R-W46)', () => {
+    const codes = schema('ProblemDetails').properties?.code?.enum;
+    for (const code of Object.values(CATEGORY_CODES)) {
+      expect(codes, code).toContain(code);
+    }
+    expect(schema('ProblemDetails').properties).toHaveProperty('limit');
+  });
+
   it.each(['TransactionDto', 'TransactionListItemDto', 'CreateTransactionRequest', 'EditTransactionRequest'])(
     '%s: the choice is a nullable uuid',
     (name) => {

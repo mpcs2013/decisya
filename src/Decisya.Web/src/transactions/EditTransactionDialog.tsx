@@ -15,6 +15,7 @@ import { isolatedText } from '../shared/isolated-text';
 import { ProblemAlert } from '../shared/ProblemAlert';
 import { editFailureView, type AlertView } from './alert-view';
 import { focusField, TransactionFields, useFieldRefs } from './TransactionFields';
+import { choiceOf, hasMissing, heldChoice, type CategoryChoice, type CategoryListState } from './category-model';
 import {
   validateAdjustmentEdit,
   validateAmount,
@@ -24,6 +25,7 @@ import {
 } from './form-model';
 import {
   CANCEL_ACTION,
+  CATEGORY_STALE,
   HEADING_EDIT,
   HEADING_EDIT_ADJUSTMENT,
   LABEL_ACCOUNT,
@@ -40,7 +42,11 @@ export interface EditTransactionDialogProps {
   /** The account the page shows: the line sits on it now. */
   readonly currentAccountId: string;
   readonly deps: LedgerDeps;
-  /** Escape or Cancel: nothing is sent; the page puts focus back on that line's Edit button. */
+  /** The category list the page holds. */
+  readonly categories: CategoryListState;
+  /** The page's one way to read the list again. */
+  readonly refreshCategories: () => Promise<CategoryListState>;
+  /** Escape or Cancel: nothing is sent;the page puts focus back on that line's Edit button. */
   readonly onCancel: () => void;
   /** A write is about to be sent. */
   readonly onSubmitStart: () => void;
@@ -76,6 +82,7 @@ function optionLabel(account: Account, current: boolean): string {
  */
 export function EditTransactionDialog(props: EditTransactionDialogProps): ReactElement {
   const { line, accounts, currentAccountId, deps, onCancel, onSubmitStart, onOutcome } = props;
+  const { categories, refreshCategories } = props;
   const baseId = useId();
   const titleId = `${baseId}-title`;
   const accountId = `${baseId}-account`;
@@ -83,7 +90,13 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
   const refs = useFieldRefs();
   const inFlight = useRef(false);
   const [version, setVersion] = useState(line.version);
-  const [values, setValues] = useState<TransactionValues>(() => valuesOf(line));
+  const [values, setValues] = useState<TransactionValues>(() => ({
+    ...valuesOf(line),
+    ...heldChoice(categories, line, line),
+  }));
+  // The stored choice of the transaction as read: what is held while there is no category list.
+  const [stored, setStored] = useState<CategoryChoice>(() => choiceOf(line));
+  const [seenCategories, setSeenCategories] = useState(categories);
   const [selected, setSelected] = useState(currentAccountId);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [alert, setAlert] = useState<AlertView | null>(null);
@@ -97,6 +110,12 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
   // The currency is read from the account selected now, never from an earlier parse (A1).
   const currency = destination?.currency ?? sourceCurrency;
   const others = accounts.filter((account) => account.id !== currentAccountId);
+
+  // Whenever the list changes, the choice goes through it (#461 D3).
+  if (seenCategories !== categories) {
+    setSeenCategories(categories);
+    setValues((previous) => ({ ...previous, ...heldChoice(categories, previous, stored) }));
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -152,8 +171,14 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
     inFlight.current = true;
     setBusy(true);
     let result: Awaited<ReturnType<typeof getTransaction>>;
+    let held = categories;
     try {
       result = await getTransaction(line.id, deps);
+      // At most one more read of the list per activation, only for a choice it does not hold, and
+      // before that choice is corrected: another member's fresh assignment is kept (S461-02).
+      if (result.kind === 'ok' && held.kind === 'ready' && hasMissing([result.transaction], held.list)) {
+        held = await refreshCategories();
+      }
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -162,7 +187,8 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
       const latest = result.transaction;
       const latestAccount = accounts.find((account) => account.id === latest.accountId) ?? source;
       setVersion(latest.version);
-      setValues(valuesOf(latest));
+      setStored(choiceOf(latest));
+      setValues({ ...valuesOf(latest), ...heldChoice(held, latest, latest) });
       setSelected(latestAccount?.id ?? currentAccountId);
       setMoveNote('');
       setErrors({});
@@ -210,13 +236,27 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
     inFlight.current = true;
     setBusy(true);
     let result: EditTransactionResult;
+    // Read again while the form is still busy, so nothing is sent before the choice is corrected.
+    let reread: CategoryListState | null = null;
     try {
       result = await send();
+      if (result.kind === 'category-unavailable') {
+        reread = await refreshCategories();
+      }
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
-    if (result.kind === 'changed') {
+    if (reread !== null) {
+      const next = reread;
+      setValues((previous) => ({ ...previous, ...heldChoice(next, previous, stored) }));
+      if (next.kind === 'ready') {
+        setErrors({ category: CATEGORY_STALE });
+        focusField(refs, 'category');
+      } else {
+        setAlert({ text: CATEGORY_STALE, signIn: false });
+      }
+    } else if (result.kind === 'changed') {
       setConflict(true);
       setAlert(editFailureView(result));
     } else if (result.kind === 'currency-mismatch' || result.kind === 'balance-out-of-range') {
@@ -249,6 +289,7 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
           errors={errors}
           currency={currency}
           refs={refs}
+          categories={categories}
           onChange={(next) => {
             setValues(next);
             if (errors.amount !== undefined && next.amount !== values.amount) {

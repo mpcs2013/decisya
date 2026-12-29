@@ -1,5 +1,7 @@
 import { useMemo, useRef, type ReactElement, type RefObject } from 'react';
 import type { Direction, TransactionKind } from '../api/ledger';
+import { CategoryFields } from './CategoryFields';
+import type { CategoryListState } from './category-model';
 import type { FieldErrors, FieldName, TransactionValues } from './form-model';
 import {
   HINT_DATE,
@@ -20,6 +22,8 @@ export interface FieldRefs {
   readonly amount: RefObject<HTMLInputElement | null>;
   readonly payee: RefObject<HTMLInputElement | null>;
   readonly note: RefObject<HTMLTextAreaElement | null>;
+  readonly category: RefObject<HTMLSelectElement | null>;
+  readonly subcategory: RefObject<HTMLSelectElement | null>;
 }
 
 /** One stable set of refs for a form. */
@@ -29,7 +33,12 @@ export function useFieldRefs(): FieldRefs {
   const amount = useRef<HTMLInputElement>(null);
   const payee = useRef<HTMLInputElement>(null);
   const note = useRef<HTMLTextAreaElement>(null);
-  return useMemo(() => ({ date, direction, amount, payee, note }), [date, direction, amount, payee, note]);
+  const category = useRef<HTMLSelectElement>(null);
+  const subcategory = useRef<HTMLSelectElement>(null);
+  return useMemo(
+    () => ({ date, direction, amount, payee, note, category, subcategory }),
+    [date, direction, amount, payee, note, category, subcategory],
+  );
 }
 
 const DIRECTION_CHOICES: readonly (readonly [Direction, string])[] = [
@@ -49,6 +58,8 @@ export interface TransactionFieldsProps {
   /** The currency of the account the amount is read in: part of the amount's label. */
   readonly currency: string;
   readonly refs: FieldRefs;
+  /** The category list the page holds, for the two controls of an ordinary transaction. */
+  readonly categories: CategoryListState;
   readonly onChange: (next: TransactionValues) => void;
   /**
    * The kind of the transaction the fields are for (#394 A16, A17). A balance adjustment has no
@@ -63,7 +74,7 @@ export interface TransactionFieldsProps {
  * default; there is no currency control (the currency is the account's).
  */
 export function TransactionFields(props: TransactionFieldsProps): ReactElement {
-  const { idPrefix, values, errors, currency, refs, onChange, kind = 'ordinary' } = props;
+  const { idPrefix, values, errors, currency, refs, categories, onChange, kind = 'ordinary' } = props;
   const ids = {
     date: `${idPrefix}-date`,
     dateHint: `${idPrefix}-date-hint`,
@@ -193,6 +204,17 @@ export function TransactionFields(props: TransactionFieldsProps): ReactElement {
             />
             {errorText('note')}
           </div>
+
+          <CategoryFields
+            idPrefix={idPrefix}
+            categories={categories}
+            choice={values}
+            error={errors.category}
+            refs={refs}
+            onChange={(choice) => {
+              onChange({ ...values, ...choice });
+            }}
+          />
         </>
       ) : null}
     </>

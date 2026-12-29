@@ -582,8 +582,19 @@ export interface WireTransactionDeletion {
   readonly extensionsLeft: number;
 }
 
-// The category schemas of ledger.json (#460, slice S1): wire types and key lists only. No screen
-// calls these operations yet (#461), so there is no client function or parser for them.
+// The category schemas of ledger.json (#460): wire types and key lists. The client functions and
+// parsers of the categories screens (#461) are at the end of this file.
+
+/** The category codes the client branches on. */
+export const CATEGORY_CODES = {
+  nameInvalid: 'ledger.category_name_invalid',
+  nameInUse: 'ledger.category_name_in_use',
+  categoryLimitReached: 'ledger.category_limit_reached',
+  subcategoryLimitReached: 'ledger.subcategory_limit_reached',
+  unchanged: 'ledger.category_unchanged',
+  unavailable: 'ledger.category_unavailable',
+} as const;
+
 export const WIRE_CATEGORY_NAME_KEYS = ['name'] as const;
 export const WIRE_MOVE_SUBCATEGORY_KEYS = ['categoryId'] as const;
 export const WIRE_CATEGORY_USAGE_KEYS = ['used', 'limit'] as const;
@@ -685,6 +696,8 @@ type WriteRefusal =
   | { readonly kind: 'invalid' }
   | { readonly kind: 'currency-mismatch' }
   | { readonly kind: 'balance-out-of-range' }
+  /** The chosen category or sub-category is deleted, moved or unknown (#461). */
+  | { readonly kind: 'category-unavailable' }
   | { readonly kind: 'not-found' };
 export type CreateTransactionResult =
   | { readonly kind: 'created'; readonly transaction: Transaction }
@@ -917,6 +930,9 @@ function writeRefusal(status: number, code: string | null): WriteRefusal | Ledge
   }
   if (status === 409 && code === TRANSACTION_CODES.balanceOutOfRange) {
     return { kind: 'balance-out-of-range' };
+  }
+  if (status === 409 && code === CATEGORY_CODES.unavailable) {
+    return { kind: 'category-unavailable' };
   }
   return failureOf(status);
 }
@@ -1320,6 +1336,365 @@ export async function deleteAccount(accountId: string, deps: LedgerDeps = defaul
       return isHasTransactions(await readJson(response)) ? { kind: 'has-transactions' } : FAILED;
     }
     return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The categories client (#461 G2 D4). The same rules as above. An id is checked before it reaches
+// a path or a body, names go only into a JSON body, every answer fails closed, nothing is cached.
+// ---------------------------------------------------------------------------------------------
+
+const CATEGORIES_API_PATH = '/api/ledger/categories';
+const SUBCATEGORIES_API_PATH = '/api/ledger/subcategories';
+
+export interface CategoryUsage {
+  readonly used: number;
+  readonly limit: number | null;
+}
+export interface Subcategory {
+  readonly id: string;
+  readonly categoryId: string;
+  readonly name: string;
+  readonly transactionCount: number;
+}
+export interface Category {
+  readonly id: string;
+  readonly name: string;
+  readonly transactionCount: number;
+  readonly subcategories: readonly Subcategory[];
+  readonly subcategoryUsage: CategoryUsage;
+}
+export interface CategoryList {
+  readonly categories: readonly Category[];
+  readonly usage: CategoryUsage;
+}
+
+export type CategoryLevel = 'category' | 'subcategory';
+
+export type NameRefusal =
+  | { readonly kind: 'name-invalid' }
+  | { readonly kind: 'name-in-use' }
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'limit-reached'; readonly level: CategoryLevel; readonly limit: number | null }
+  | { readonly kind: 'not-found' };
+
+export type CategoryListResult = { readonly kind: 'ok'; readonly list: CategoryList } | LedgerFailure;
+export type CreateCategoryResult =
+  | { readonly kind: 'created'; readonly category: Category }
+  | NameRefusal
+  | LedgerFailure;
+export type RenameCategoryResult =
+  | { readonly kind: 'renamed'; readonly category: Category }
+  | NameRefusal
+  | LedgerFailure;
+export type CreateSubcategoryResult =
+  | { readonly kind: 'created'; readonly subcategory: Subcategory }
+  | NameRefusal
+  | LedgerFailure;
+export type RenameSubcategoryResult =
+  | { readonly kind: 'renamed'; readonly subcategory: Subcategory }
+  | NameRefusal
+  | LedgerFailure;
+export type MoveSubcategoryResult =
+  | { readonly kind: 'moved'; readonly subcategory: Subcategory }
+  | NameRefusal
+  | LedgerFailure;
+export type DeleteEntryResult = { readonly kind: 'deleted' } | { readonly kind: 'not-found' } | LedgerFailure;
+
+function parseCategoryUsage(body: unknown): CategoryUsage | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_CATEGORY_USAGE_KEYS)) {
+    return null;
+  }
+  const { used, limit: cap } = body;
+  if (!isCount(used) || !(cap === null || isCount(cap))) {
+    return null;
+  }
+  return { used, limit: cap };
+}
+
+export function parseSubcategory(body: unknown): Subcategory | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_SUBCATEGORY_KEYS)) {
+    return null;
+  }
+  const { id, categoryId, name, transactionCount } = body;
+  if (!isCanonicalId(id) || !isCanonicalId(categoryId) || typeof name !== 'string' || !isCount(transactionCount)) {
+    return null;
+  }
+  return { id, categoryId, name, transactionCount };
+}
+
+/** A category with its sub-categories; each of them must name this category as its parent. */
+export function parseCategory(body: unknown): Category | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_CATEGORY_KEYS)) {
+    return null;
+  }
+  const { id, name, transactionCount, subcategories: rawSubcategories } = body;
+  if (!isCanonicalId(id) || typeof name !== 'string' || !isCount(transactionCount)) {
+    return null;
+  }
+  const subcategoryUsage = parseCategoryUsage(body.subcategoryUsage);
+  if (subcategoryUsage === null || !Array.isArray(rawSubcategories)) {
+    return null;
+  }
+  const subcategories: Subcategory[] = [];
+  for (const raw of rawSubcategories as unknown[]) {
+    const subcategory = parseSubcategory(raw);
+    if (subcategory === null || subcategory.categoryId !== id) {
+      return null;
+    }
+    subcategories.push(subcategory);
+  }
+  return { id, name, transactionCount, subcategories, subcategoryUsage };
+}
+
+/** Both levels in the order received. A duplicate id at either level fails the whole answer. */
+export function parseCategoryList(body: unknown): CategoryList | null {
+  if (!isRecord(body) || !hasKeys(body, WIRE_CATEGORY_LIST_KEYS)) {
+    return null;
+  }
+  const usage = parseCategoryUsage(body.usage);
+  const rawCategories = body.categories;
+  if (usage === null || !Array.isArray(rawCategories)) {
+    return null;
+  }
+  const categories: Category[] = [];
+  const categoryIds = new Set<string>();
+  const subcategoryIds = new Set<string>();
+  for (const raw of rawCategories as unknown[]) {
+    const category = parseCategory(raw);
+    if (category === null || categoryIds.has(category.id)) {
+      return null;
+    }
+    categoryIds.add(category.id);
+    for (const subcategory of category.subcategories) {
+      if (subcategoryIds.has(subcategory.id)) {
+        return null;
+      }
+      subcategoryIds.add(subcategory.id);
+    }
+    categories.push(category);
+  }
+  return { categories, usage };
+}
+
+/** Which refusals one write can answer. */
+interface RefusalRules {
+  readonly named: boolean;
+  readonly unchanged: boolean;
+  readonly notFound: boolean;
+  /** The level a full-space or full-category refusal is about, or null when the write has none. */
+  readonly level: CategoryLevel | null;
+}
+
+const CATEGORY_CREATE_RULES: RefusalRules = { named: true, unchanged: false, notFound: false, level: 'category' };
+const SUBCATEGORY_CREATE_RULES: RefusalRules = { named: true, unchanged: false, notFound: true, level: 'subcategory' };
+const RENAME_RULES: RefusalRules = { named: true, unchanged: true, notFound: true, level: null };
+const MOVE_RULES: RefusalRules = { named: false, unchanged: true, notFound: true, level: 'subcategory' };
+
+function conflictRefusal(body: unknown, rules: RefusalRules): NameRefusal | LedgerFailure {
+  const code = codeOf(body);
+  if (code === CATEGORY_CODES.nameInUse) {
+    return { kind: 'name-in-use' };
+  }
+  if (code === CATEGORY_CODES.unchanged && rules.unchanged) {
+    return { kind: 'unchanged' };
+  }
+  const reached =
+    rules.level === 'category' ? CATEGORY_CODES.categoryLimitReached : CATEGORY_CODES.subcategoryLimitReached;
+  if (rules.level !== null && code === reached && isRecord(body)) {
+    const cap = body.limit;
+    return { kind: 'limit-reached', level: rules.level, limit: isCount(cap) ? cap : null };
+  }
+  return FAILED;
+}
+
+async function categoryRefusal(response: Response, rules: RefusalRules): Promise<NameRefusal | LedgerFailure> {
+  if (response.status === 400) {
+    // Only the name code is a field refusal; any other 400 is a defect of this client.
+    return rules.named && codeOf(await readJson(response)) === CATEGORY_CODES.nameInvalid
+      ? { kind: 'name-invalid' }
+      : FAILED;
+  }
+  if (response.status === 404 && rules.notFound) {
+    return { kind: 'not-found' };
+  }
+  if (response.status === 409) {
+    return conflictRefusal(await readJson(response), rules);
+  }
+  return failureOf(response.status);
+}
+
+export async function listCategories(deps: LedgerDeps = defaultDeps): Promise<CategoryListResult> {
+  try {
+    const response = await deps.fetch(CATEGORIES_API_PATH, bodylessRequest('GET'), deps.onForbidden);
+    if (response.status !== 200) {
+      return failureOf(response.status);
+    }
+    const list = parseCategoryList(await readJson(response));
+    return list === null ? FAILED : { kind: 'ok', list };
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function createCategory(name: string, deps: LedgerDeps = defaultDeps): Promise<CreateCategoryResult> {
+  const payload: WireCategoryNameRequest = { name };
+  try {
+    const response = await deps.fetch(CATEGORIES_API_PATH, jsonRequest('POST', payload), deps.onForbidden);
+    if (response.status === 201) {
+      const category = parseCategory(await readJson(response));
+      return category === null ? FAILED : { kind: 'created', category };
+    }
+    return await categoryRefusal(response, CATEGORY_CREATE_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function renameCategory(
+  categoryId: string,
+  name: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<RenameCategoryResult> {
+  if (!CANONICAL_UUID.test(categoryId)) {
+    return FAILED;
+  }
+  const payload: WireCategoryNameRequest = { name };
+  try {
+    const response = await deps.fetch(
+      `${CATEGORIES_API_PATH}/${encodeURIComponent(categoryId)}/name`,
+      jsonRequest('PUT', payload),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const category = parseCategory(await readJson(response));
+      return category === null || category.id !== categoryId ? FAILED : { kind: 'renamed', category };
+    }
+    return await categoryRefusal(response, RENAME_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function createSubcategory(
+  categoryId: string,
+  name: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<CreateSubcategoryResult> {
+  if (!CANONICAL_UUID.test(categoryId)) {
+    return FAILED;
+  }
+  const payload: WireCategoryNameRequest = { name };
+  try {
+    const response = await deps.fetch(
+      `${CATEGORIES_API_PATH}/${encodeURIComponent(categoryId)}/subcategories`,
+      jsonRequest('POST', payload),
+      deps.onForbidden,
+    );
+    if (response.status === 201) {
+      const subcategory = parseSubcategory(await readJson(response));
+      return subcategory === null || subcategory.categoryId !== categoryId
+        ? FAILED
+        : { kind: 'created', subcategory };
+    }
+    return await categoryRefusal(response, SUBCATEGORY_CREATE_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function renameSubcategory(
+  subcategoryId: string,
+  name: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<RenameSubcategoryResult> {
+  if (!CANONICAL_UUID.test(subcategoryId)) {
+    return FAILED;
+  }
+  const payload: WireCategoryNameRequest = { name };
+  try {
+    const response = await deps.fetch(
+      `${SUBCATEGORIES_API_PATH}/${encodeURIComponent(subcategoryId)}/name`,
+      jsonRequest('PUT', payload),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const subcategory = parseSubcategory(await readJson(response));
+      return subcategory === null || subcategory.id !== subcategoryId ? FAILED : { kind: 'renamed', subcategory };
+    }
+    return await categoryRefusal(response, RENAME_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function moveSubcategory(
+  subcategoryId: string,
+  targetId: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<MoveSubcategoryResult> {
+  if (!CANONICAL_UUID.test(subcategoryId) || !CANONICAL_UUID.test(targetId)) {
+    return FAILED;
+  }
+  const payload: WireMoveSubcategoryRequest = { categoryId: targetId };
+  try {
+    const response = await deps.fetch(
+      `${SUBCATEGORIES_API_PATH}/${encodeURIComponent(subcategoryId)}/category`,
+      jsonRequest('PUT', payload),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const subcategory = parseSubcategory(await readJson(response));
+      return subcategory === null || subcategory.id !== subcategoryId || subcategory.categoryId !== targetId
+        ? FAILED
+        : { kind: 'moved', subcategory };
+    }
+    return await categoryRefusal(response, MOVE_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+function deleteOutcome(status: number): DeleteEntryResult {
+  if (status === 204) {
+    return { kind: 'deleted' };
+  }
+  return status === 404 ? { kind: 'not-found' } : failureOf(status);
+}
+
+/** The confirm header and no body. The page calls this from the delete dialog's confirm handler only. */
+export async function deleteCategory(categoryId: string, deps: LedgerDeps = defaultDeps): Promise<DeleteEntryResult> {
+  if (!CANONICAL_UUID.test(categoryId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      `${CATEGORIES_API_PATH}/${encodeURIComponent(categoryId)}`,
+      bodylessRequest('DELETE', { [CONFIRM_HEADER]: CONFIRM_DELETE_VALUE }),
+      deps.onForbidden,
+    );
+    return deleteOutcome(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
+export async function deleteSubcategory(
+  subcategoryId: string,
+  deps: LedgerDeps = defaultDeps,
+): Promise<DeleteEntryResult> {
+  if (!CANONICAL_UUID.test(subcategoryId)) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      `${SUBCATEGORIES_API_PATH}/${encodeURIComponent(subcategoryId)}`,
+      bodylessRequest('DELETE', { [CONFIRM_HEADER]: CONFIRM_DELETE_VALUE }),
+      deps.onForbidden,
+    );
+    return deleteOutcome(response.status);
   } catch {
     return FAILED;
   }

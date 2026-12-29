@@ -2,12 +2,13 @@ import { matchPath } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import {
   ACCOUNTS_STATES,
+  CATEGORIES_STATES,
   TRANSACTIONS_STATES,
   auditedPages,
   type AuditedPage,
 } from '../e2e/audited-pages';
 import { LEGAL_LANGUAGES, legalPages } from './legal/pages';
-import { TRANSACTIONS_ROUTE, routes } from './routes';
+import { CATEGORIES_PATH, TRANSACTIONS_ROUTE, routes } from './routes';
 
 // R-W29: a parameterised route is matched by its pattern, so it needs a concrete audited row.
 function audits(path: string, page: AuditedPage): boolean {
@@ -38,13 +39,23 @@ describe('the axe audited-page list', () => {
 });
 
 describe('the route table (R-W29)', () => {
-  it('lists exactly four routes in the primary navigation: Home, Accounts, Transactions, Scenarios', () => {
+  it('lists exactly five routes in the primary navigation: Home, Accounts, Transactions, Categories, Scenarios (R-W47)', () => {
     expect(routes.filter((route) => route.navigation).map((route) => route.label)).toEqual([
       'Home',
       'Accounts',
       'Transactions',
+      'Categories',
       'Scenarios',
     ]);
+  });
+
+  it('gates /categories by the key of Accounts and gives it no parameter and no query (R-W47)', () => {
+    const page = routes.find((route) => route.view === 'categories');
+    expect(page?.path).toBe(CATEGORIES_PATH);
+    expect(CATEGORIES_PATH).toBe('/categories');
+    expect(CATEGORIES_PATH).not.toMatch(/[:*?]/);
+    expect(page?.heading).toBe('Categories');
+    expect(page?.feature).toBe(routes.find((route) => route.path === '/accounts')?.feature);
   });
 
   it('keeps the account transactions page out of the navigation, behind the same key as Accounts', () => {
@@ -97,9 +108,18 @@ describe('the audited list covers the accounts screen in every state (#342, R-W1
 });
 
 describe('the audited list covers the transactions page in every state (#417, R-W29; #394, R-W40)', () => {
-  it('names twenty-one distinct states: the eleven of #417 and the ten of #394', () => {
-    expect(TRANSACTIONS_STATES).toHaveLength(21);
-    expect(new Set(TRANSACTIONS_STATES).size).toBe(21);
+  it('names twenty-five distinct states: eleven of #417, ten of #394 and four of #461 (R-W47)', () => {
+    expect(TRANSACTIONS_STATES).toHaveLength(25);
+    expect(new Set(TRANSACTIONS_STATES).size).toBe(25);
+  });
+
+  it('names the four states of #461 (R-W47)', () => {
+    expect(TRANSACTIONS_STATES.slice(21)).toEqual([
+      'transactions-category-controls',
+      'transactions-category-lines',
+      'transactions-category-stale',
+      'transactions-categories-unavailable',
+    ]);
   });
 
   it('names the ten states of #394 D10, in the fixed names of the interface (R-W40)', () => {
@@ -117,7 +137,7 @@ describe('the audited list covers the transactions page in every state (#417, R-
     ] as const) {
       expect(TRANSACTIONS_STATES, state).toContain(state);
     }
-    expect(TRANSACTIONS_STATES.slice(11)).toHaveLength(10);
+    expect(TRANSACTIONS_STATES.slice(11, 21)).toHaveLength(10);
   });
 
   it('names the states of D10', () => {
@@ -156,6 +176,25 @@ describe('the audited list covers the transactions page in every state (#417, R-
     const rows = auditedPages.filter((page) => audits(TRANSACTIONS_ROUTE, page) && page.kind === 'denied');
     expect(rows.map((row) => row.name)).toEqual(['transactions, denial page']);
     expect(rows.map((row) => row.state)).toEqual(['alice-transactions-denied']);
+  });
+});
+
+describe('the audited list covers the categories page in every state (#461, R-W47)', () => {
+  it('names eleven distinct states', () => {
+    expect(CATEGORIES_STATES).toHaveLength(11);
+    expect(new Set(CATEGORIES_STATES).size).toBe(11);
+  });
+
+  it.each(CATEGORIES_STATES)('audits /categories in the state %s once', (state) => {
+    const rows = auditedPages.filter(
+      (page) => page.path === CATEGORIES_PATH && page.kind === 'route' && page.state === state,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('audits no other state of /categories', () => {
+    const states = auditedPages.filter((page) => page.path === CATEGORIES_PATH).map((page) => page.state);
+    expect([...states].sort()).toEqual([...CATEGORIES_STATES].sort());
   });
 });
 
