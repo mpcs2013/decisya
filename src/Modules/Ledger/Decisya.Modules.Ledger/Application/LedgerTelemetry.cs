@@ -36,6 +36,8 @@ internal static class LedgerTelemetry
     public const string OperationSubcategoryRename = "subcategory_rename";
     public const string OperationSubcategoryMove = "subcategory_move";
     public const string OperationSubcategoryDelete = "subcategory_delete";
+    public const string OperationStarterSetAccept = "starter_set_accept";
+    public const string OperationStarterSetDecline = "starter_set_decline";
 
     public const string ResultOk = "ok";
     public const string ResultRefused = "refused";
@@ -64,6 +66,7 @@ internal static class LedgerTelemetry
     public const string ReasonNameInUse = "name_in_use";
     public const string ReasonCategoryUnchanged = "category_unchanged";
     public const string ReasonCategoryUnavailable = "category_unavailable";
+    public const string ReasonStarterSetUnavailable = "starter_set_unavailable";
 
     private static readonly Counter<long> Requests =
         LedgerModule.Meter.CreateCounter<long>("decisya.ledger.requests", unit: "{request}");

@@ -70,4 +70,10 @@ public enum AuditAction
 
     /// <summary>A tenant owner deleted a sub-category. Subject = sub-category id. Appended only by Modules.Ledger.</summary>
     LedgerSubcategoryDelete = 21,
+
+    /// <summary>A tenant owner accepted the starter category set (#462). Subject = category book id. Appended only by Modules.Ledger.</summary>
+    LedgerStarterSetAccept = 22,
+
+    /// <summary>A tenant owner declined the starter category set (#462). Subject = category book id. Appended only by Modules.Ledger.</summary>
+    LedgerStarterSetDecline = 23,
 }

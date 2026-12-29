@@ -101,6 +101,7 @@ internal static class LedgerWriteReport
         CategoryOutcome.CategoryLimitReached => LedgerTelemetry.ReasonLimitReached,
         CategoryOutcome.SubcategoryLimitReached => LedgerTelemetry.ReasonLimitReached,
         CategoryOutcome.Unchanged => LedgerTelemetry.ReasonCategoryUnchanged,
+        CategoryOutcome.StarterSetUnavailable => LedgerTelemetry.ReasonStarterSetUnavailable,
         _ => throw new InvalidOperationException("The category outcome has no refusal reason."),
     };
 

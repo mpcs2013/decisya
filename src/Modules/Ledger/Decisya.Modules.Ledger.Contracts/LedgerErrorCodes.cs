@@ -110,4 +110,10 @@ public static class LedgerErrorCodes
 
     /// <summary>A transaction's choice is unknown, deleted, another space's or a sub-category of another category (409).</summary>
     public const string CategoryUnavailable = "ledger.category_unavailable";
+
+    /// <summary>The starter set is not on offer: answered, withdrawn, or the space holds a category (409).</summary>
+    public const string StarterSetUnavailable = "ledger.starter_set_unavailable";
+
+    /// <summary>The starter set's language is not one of <see cref="StarterSetLanguages"/> (400).</summary>
+    public const string LanguageInvalid = "ledger.language_invalid";
 }

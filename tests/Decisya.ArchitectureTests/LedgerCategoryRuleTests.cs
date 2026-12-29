@@ -22,6 +22,7 @@ public class LedgerCategoryRuleTests
     [
         "CreateCategoryHandler", "RenameCategoryHandler", "DeleteCategoryHandler",
         "CreateSubcategoryHandler", "RenameSubcategoryHandler", "MoveSubcategoryHandler", "DeleteSubcategoryHandler",
+        "AcceptStarterSetHandler", "DeclineStarterSetHandler",
     ];
 
     private static readonly HashSet<string> GuardedMembers =

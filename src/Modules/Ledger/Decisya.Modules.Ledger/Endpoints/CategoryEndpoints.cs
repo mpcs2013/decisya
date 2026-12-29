@@ -10,9 +10,10 @@ using Microsoft.Extensions.Logging;
 namespace Decisya.Modules.Ledger.Endpoints;
 
 /// <summary>
-/// The nine category and sub-category operations (issue #460, G2 "API"), mapped into the <c>/api/ledger</c> group, so
-/// they carry its entitlement policy and <c>no-store</c>. Owners and members list, read and create; rename, move and
-/// delete also require <see cref="LedgerModule.OwnerPolicy"/> (A9; G3 M460-01 (c)). The shared parsing and problem
+/// The nine category and sub-category operations (issue #460, G2 "API") and the two starter set answers (issue #462),
+/// mapped into the <c>/api/ledger</c> group, so they carry its entitlement policy and <c>no-store</c>. Owners and
+/// members list, read and create; rename, move, delete, accept and decline also require
+/// <see cref="LedgerModule.OwnerPolicy"/> (A9; G3 M460-01 (c), M462-01). The shared parsing and problem
 /// helpers are <see cref="LedgerEndpoints"/>'s: one generic 404, a <c>code</c> only, no name or id in any body.
 /// </summary>
 internal static class CategoryEndpoints
@@ -105,6 +106,63 @@ internal static class CategoryEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/category-starter-set/accept", AcceptStarterSetAsync)
+            .RequireAuthorization(LedgerModule.OwnerPolicy)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationStarterSetAccept))
+            .WithName("Ledger_AcceptStarterSet")
+            .WithTags(Tag)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/category-starter-set/decline", DeclineStarterSetAsync)
+            .RequireAuthorization(LedgerModule.OwnerPolicy)
+            .WithMetadata(new LedgerOperationMetadata(LedgerTelemetry.OperationStarterSetDecline))
+            .WithName("Ledger_DeclineStarterSet")
+            .WithTags(Tag)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    private static async Task<IResult> AcceptStarterSetAsync(
+        HttpContext http,
+        AcceptStarterSetHandler handler,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationStarterSetAccept;
+
+        // The owner policy has already run. The body, then the language, both before any query (G3 M462-02).
+        var body = await LedgerEndpoints.ReadBodyAsync<AcceptStarterSetRequest>(http, cancellationToken).ConfigureAwait(false);
+        if (body is null)
+        {
+            return LedgerEndpoints.Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        if (!StarterSet.TryParse(body.Language, out var language))
+        {
+            return LedgerEndpoints.Reject(http, logger, operation, LedgerErrorCodes.LanguageInvalid);
+        }
+
+        var result = await handler.HandleAsync(new AcceptStarterSet(language), cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == CategoryOutcome.Succeeded
+            ? TypedResults.NoContent()
+            : Refusal(http, result.Outcome);
+    }
+
+    // No body is read.
+    private static async Task<IResult> DeclineStarterSetAsync(
+        HttpContext http, DeclineStarterSetHandler handler, CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome == CategoryOutcome.Succeeded
+            ? TypedResults.NoContent()
+            : Refusal(http, result.Outcome);
     }
 
     private static async Task<IResult> ListCategoriesAsync(CategoryQueries queries, CancellationToken cancellationToken)
@@ -335,6 +393,8 @@ internal static class CategoryEndpoints
         CategoryOutcome.NotFound => LedgerEndpoints.NotFound(http),
         CategoryOutcome.NameInUse => LedgerEndpoints.Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.CategoryNameInUse),
         CategoryOutcome.Unchanged => LedgerEndpoints.Problem(http, StatusCodes.Status409Conflict, LedgerErrorCodes.CategoryUnchanged),
+        CategoryOutcome.StarterSetUnavailable => LedgerEndpoints.Problem(
+            http, StatusCodes.Status409Conflict, LedgerErrorCodes.StarterSetUnavailable),
         CategoryOutcome.CategoryLimitReached => LedgerEndpoints.Problem(
             http,
             StatusCodes.Status409Conflict,

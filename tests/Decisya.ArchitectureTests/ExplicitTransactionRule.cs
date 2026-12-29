@@ -31,7 +31,7 @@ public static class ExplicitTransactionRule
 
     private static readonly string[] WriterMembers = ["UseTransaction", "UseTransactionAsync"];
 
-    /// <summary>The twenty-two types that may control a transaction (ADR-0013, #341 G2 R-L3, #413 R-413-3, #394 D6, #460 R-460-3), each with the members it may use.</summary>
+    /// <summary>The twenty-four types that may control a transaction (ADR-0013, #341 G2 R-L3, #413 R-413-3, #394 D6, #460 R-460-3, #462 R-462-1), each with the members it may use.</summary>
     public static IReadOnlyDictionary<string, string[]> AllowedTypes { get; } = new Dictionary<string, string[]>
     {
         ["Decisya.Modules.Entitlements.Application.StartTrialHandler"] = HandlerMembers,
@@ -55,6 +55,8 @@ public static class ExplicitTransactionRule
         ["Decisya.Modules.Ledger.Application.RenameSubcategoryHandler"] = HandlerMembers,
         ["Decisya.Modules.Ledger.Application.MoveSubcategoryHandler"] = HandlerMembers,
         ["Decisya.Modules.Ledger.Application.DeleteSubcategoryHandler"] = HandlerMembers,
+        ["Decisya.Modules.Ledger.Application.AcceptStarterSetHandler"] = HandlerMembers,
+        ["Decisya.Modules.Ledger.Application.DeclineStarterSetHandler"] = HandlerMembers,
         [CrossTenantAuditRule.WriterFullName] = WriterMembers,
     };
 

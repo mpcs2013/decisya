@@ -95,6 +95,18 @@ public static class LedgerOpenApi
                     }
                 }
 
+                // Issue #462: the starter set of the category list is a required member, a null or an array of the
+                // component. Stated here so the contract does not depend on how the generator renders a nullable array.
+                if (Schema(schemas, "CategoryListResponse") is { Properties: { } listProperties }
+                    && listProperties.ContainsKey("starterSet"))
+                {
+                    listProperties["starterSet"] = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.Null | JsonSchemaType.Array,
+                        Items = new OpenApiSchemaReference("StarterSetLanguageDto", document),
+                    };
+                }
+
                 if (Schema(schemas, "MoneyDto") is { } money)
                 {
                     money.AdditionalPropertiesAllowed = false;
@@ -424,6 +436,8 @@ public static class LedgerOpenApi
         LedgerErrorCodes.SubcategoryLimitReached,
         LedgerErrorCodes.CategoryUnchanged,
         LedgerErrorCodes.CategoryUnavailable,
+        LedgerErrorCodes.StarterSetUnavailable,
+        LedgerErrorCodes.LanguageInvalid,
     ];
 
     private static readonly HashSet<string> ConfirmedDeletes = new(StringComparer.Ordinal)
@@ -470,6 +484,7 @@ public static class LedgerOpenApi
         ["Ledger_CreateSubcategory"] = typeof(CategoryNameRequest),
         ["Ledger_RenameSubcategory"] = typeof(CategoryNameRequest),
         ["Ledger_MoveSubcategory"] = typeof(MoveSubcategoryRequest),
+        ["Ledger_AcceptStarterSet"] = typeof(AcceptStarterSetRequest),
     };
 
     private static readonly string[] RequestsWithOpeningBalance =
@@ -487,6 +502,7 @@ public static class LedgerOpenApi
         "EditBalanceAdjustmentRequest",
         "CategoryNameRequest",
         "MoveSubcategoryRequest",
+        "AcceptStarterSetRequest",
     ];
 
     // Money members of CreateBalanceAdjustmentRequest that are rewritten to the MoneyDto reference.
@@ -513,8 +529,13 @@ public static class LedgerOpenApi
 
     private static readonly string[] KindValues = [TransactionKinds.Ordinary, TransactionKinds.BalanceAdjustment];
 
+    private static readonly string[] StarterLanguageValues =
+        [StarterSetLanguages.English, StarterSetLanguages.German, StarterSetLanguages.French, StarterSetLanguages.Portuguese];
+
     private static readonly (string Schema, string Member, string[] Values)[] StringEnumMembers =
     [
+        ("AcceptStarterSetRequest", "language", StarterLanguageValues),
+        ("StarterSetLanguageDto", "language", StarterLanguageValues),
         ("CreateTransactionRequest", "direction", DirectionValues),
         ("EditTransactionRequest", "direction", DirectionValues),
         ("EditBalanceAdjustmentRequest", "direction", DirectionValues),
