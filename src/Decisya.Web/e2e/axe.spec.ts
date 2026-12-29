@@ -203,6 +203,8 @@ for (const audited of auditedPages) {
       audited.state === 'categories-limit-reached' ||
       audited.state === 'categories-entry-gone' ||
       audited.state === 'categories-list-failed' ||
+      audited.state === 'categories-offer-stale' || // #462: the stubbed 409 and 500 of the offer
+      audited.state === 'categories-offer-failed' ||
       audited.state === 'transactions-category-stale' ||
       audited.state === 'transactions-categories-unavailable' ||
       audited.state === 'transactions-not-found'; // the stubbed 404 of the register

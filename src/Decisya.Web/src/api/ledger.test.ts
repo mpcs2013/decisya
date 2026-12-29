@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { ApiFetchLike } from './bff';
 import {
   CONFIRM_HEADER,
+  STARTER_SET_LANGUAGES,
+  acceptStarterSet,
   correctOpeningBalance,
+  declineStarterSet,
   createAccount,
   createCategory,
   createSubcategory,
@@ -25,6 +28,7 @@ import {
   renameCategory,
   renameSubcategory,
   type LedgerDeps,
+  type StarterSetLanguage,
   type WireAccount,
   type WireAccountList,
   type WireCategory,
@@ -620,8 +624,12 @@ function wireCategory(overrides: Record<string, unknown> = {}): Record<string, u
   return { ...base, ...overrides };
 }
 
-function wireCategories(categories: unknown[], usage: unknown = { used: 1, limit: 5 }): unknown {
-  return { categories, usage };
+function wireCategories(
+  categories: unknown[],
+  usage: unknown = { used: 1, limit: 5 },
+  starterSet: unknown = null,
+): unknown {
+  return { categories, usage, starterSet };
 }
 
 function without(body: Record<string, unknown>, key: string): Record<string, unknown> {
@@ -649,8 +657,9 @@ describe('the category parsers fail closed (M461-05 b)', () => {
   });
 
   it.each<[string, unknown]>([
-    ['a list without usage', { categories: [] }],
-    ['a list without categories', { usage: { used: 0, limit: 5 } }],
+    ['a list without usage', { categories: [], starterSet: null }],
+    ['a list without categories', { usage: { used: 0, limit: 5 }, starterSet: null }],
+    ['a list without the starter set member', { categories: [], usage: { used: 0, limit: 5 } }],
     ['a bad category id', wireCategories([wireCategory({ id: '../x', subcategories: [] })])],
     ['a bad sub-category id', wireCategories([wireCategory({ subcategories: [wireSub({ id: CAT.toUpperCase() })] })])],
     ['a name that is not a string', wireCategories([wireCategory({ name: 7 })])],
@@ -852,6 +861,125 @@ describe('the category writes and the read (R-W46, M461-05)', () => {
     ] as const) {
       expect(await send(fakeDeps(() => json(status, {})).deps), String(status)).toEqual({ kind });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The starter set (#462, R-W49)
+// ---------------------------------------------------------------------------------------------
+
+/** Synthetic names: the real ones are the server's, and the client keeps no copy of them. */
+function starterLanguage(language: string): Record<string, unknown> {
+  return {
+    language,
+    categories: [1, 2, 3, 4].map((category) => ({
+      name: `${language} ${String(category)}`,
+      subcategories: [1, 2, 3].map((entry) => `${language} ${String(category)}.${String(entry)}`),
+    })),
+  };
+}
+
+function starterSet(): Record<string, unknown>[] {
+  return STARTER_SET_LANGUAGES.map(starterLanguage);
+}
+
+/** The set with the first category of the first language replaced. */
+function withFirstCategory(category: unknown): unknown[] {
+  const [first, ...rest] = starterSet();
+  const categories = (first?.categories as unknown[]).slice(1);
+  return [{ ...first, categories: [category, ...categories] }, ...rest];
+}
+
+function emptyWith(set: unknown): unknown {
+  return wireCategories([], { used: 0, limit: 5 }, set);
+}
+
+describe('the starter set of the list fails closed (R-W49)', () => {
+  it('reads null, and the four languages in order, member by member', () => {
+    expect(parseCategoryList(emptyWith(null))?.starterSet).toBeNull();
+    const parsed = parseCategoryList(emptyWith(starterSet().map((set) => ({ ...set, extra: 1 }))));
+    expect(parsed?.starterSet).toEqual(starterSet());
+  });
+
+  const good = { name: 'n', subcategories: ['a', 'b', 'c'] };
+
+  it.each<[string, unknown]>([
+    ['not an array', {}],
+    ['a string', 'en'],
+    ['three languages', starterSet().slice(1)],
+    ['five languages', [...starterSet(), starterLanguage('en')]],
+    ['another order', [...starterSet()].reverse()],
+    ['another language', [...starterSet().slice(0, 3), starterLanguage('it')]],
+    ['a language tag for a code', [...starterSet().slice(0, 3), starterLanguage('pt-PT')]],
+    ['three categories', [{ language: 'en', categories: [good, good, good] }, ...starterSet().slice(1)]],
+    ['five categories', [{ language: 'en', categories: [good, good, good, good, good] }, ...starterSet().slice(1)]],
+    ['a category without a name', withFirstCategory({ subcategories: good.subcategories })],
+    ['an empty name', withFirstCategory({ ...good, name: '' })],
+    ['a name that is not a string', withFirstCategory({ ...good, name: 7 })],
+    ['two sub-categories', withFirstCategory({ ...good, subcategories: ['a', 'b'] })],
+    ['four sub-categories', withFirstCategory({ ...good, subcategories: ['a', 'b', 'c', 'd'] })],
+    ['an empty sub-category name', withFirstCategory({ ...good, subcategories: ['a', '', 'c'] })],
+    ['a sub-category that is not a string', withFirstCategory({ ...good, subcategories: ['a', 7, 'c'] })],
+  ])('refuses %s as a whole', (_name, set) => {
+    expect(parseCategoryList(emptyWith(set))).toBeNull();
+  });
+
+  it('refuses an offer beside a category', () => {
+    expect(parseCategoryList(wireCategories([wireCategory()], { used: 1, limit: 5 }, starterSet()))).toBeNull();
+  });
+});
+
+describe('the two answers to the offer (R-W49)', () => {
+  const noContent = (): Response => new Response(null, { status: 204 });
+
+  it.each(STARTER_SET_LANGUAGES)('accepts in "%s": one POST of the fixed path with the language alone', async (language) => {
+    const { deps, calls } = fakeDeps(noContent);
+    expect(await acceptStarterSet(language, deps)).toEqual({ kind: 'accepted' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe('/api/ledger/category-starter-set/accept');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ language }));
+    expect(new Headers(calls[0]?.init.headers).get('Content-Type')).toBe('application/json');
+    expect(new Headers(calls[0]?.init.headers).has(CONFIRM_HEADER)).toBe(false);
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('declines with a POST of the fixed path, no body and no header', async () => {
+    const { deps, calls } = fakeDeps(noContent);
+    expect(await declineStarterSet(deps)).toEqual({ kind: 'declined' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe('/api/ledger/category-starter-set/decline');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(calls[0]?.init.headers).toBeUndefined();
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it.each(['it', 'EN', 'pt-PT', 'de-CH', '', ' en'])('makes no request for the language "%s"', async (language) => {
+    const { deps, calls } = fakeDeps(noContent);
+    expect(await acceptStarterSet(language as StarterSetLanguage, deps)).toEqual({ kind: 'failed' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each<[number, unknown, string]>([
+    [409, { code: 'ledger.starter_set_unavailable' }, 'unavailable'],
+    [409, { code: 'ledger.category_limit_reached', limit: 5 }, 'failed'],
+    [409, 'not json', 'failed'],
+    [400, { code: 'ledger.language_invalid' }, 'failed'],
+    [401, {}, 'session-ended'],
+    [403, {}, 'forbidden'],
+    [429, {}, 'rate-limited'],
+    [500, {}, 'failed'],
+    [200, {}, 'failed'],
+  ])('maps an answer %i %j of both to %s', async (status, body, kind) => {
+    expect(await acceptStarterSet('en', fakeDeps(() => json(status, body)).deps)).toEqual({ kind });
+    expect(await declineStarterSet(fakeDeps(() => json(status, body)).deps)).toEqual({ kind });
+  });
+
+  it('maps a thrown fetch of both to a failure', async () => {
+    const deps: LedgerDeps = { fetch: () => Promise.reject(new TypeError('network')) };
+    expect(await acceptStarterSet('en', deps)).toEqual({ kind: 'failed' });
+    expect(await declineStarterSet(deps)).toEqual({ kind: 'failed' });
   });
 });
 

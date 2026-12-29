@@ -154,6 +154,78 @@ public sealed partial class LedgerEndpointPostgresTests
         await StarterAssertOpenAsync(stack, other);
     }
 
+    // ---- M462-04 (c): one 409 body for every closed state ----
+
+    [Fact]
+    public async Task Every_closed_state_refuses_both_answers_with_one_and_the_same_409_and_shows_no_offer()
+    {
+        await using var stack = await StartAsync();
+        var declined = Space.New();
+        var emptied = Space.New();
+        var withdrawn = Space.New();
+        var holding = Space.New();
+
+        using (var answer = await stack.SendAsync(HttpMethod.Post, StarterDecline, declined.Owner, declined.Tenant))
+        {
+            answer.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using (var answer = await stack.SendAsync(HttpMethod.Post, StarterAccept, emptied.Owner, emptied.Tenant, StarterBody("en")))
+        {
+            answer.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        List<string> ids;
+        using (var list = await CatListAsync(stack, emptied))
+        {
+            ids = [.. list.RootElement.GetProperty("categories").EnumerateArray().Select(c => c.GetProperty("id").GetString()!)];
+        }
+
+        ids.Should().HaveCount(4);
+        foreach (var id in ids)
+        {
+            using var deleted = await CatDeleteAsync(stack, emptied, $"{Cats}/{id}");
+            deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        await stack.SeedMemberAsync(withdrawn);
+        var members = await CatCreateAsync(stack, withdrawn, "Mine", withdrawn.Member);
+        using (var deleted = await CatDeleteAsync(stack, withdrawn, $"{Cats}/{members}"))
+        {
+            deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        // A defect state: the book says pending while the space holds a category.
+        await CatCreateAsync(stack, holding, "Held");
+        await stack.QueryAsync($"UPDATE ledger.category_books SET starter_offer = 'pending' WHERE tenant_id = '{holding.Tenant}'");
+
+        var shapes = new List<string>();
+        foreach (var (label, space) in new[] { ("declined", declined), ("accepted", emptied), ("withdrawn", withdrawn), ("holds a category", holding) })
+        {
+            var before = await StarterStateAsync(stack, space.Tenant);
+            using (var list = await CatListAsync(stack, space))
+            {
+                list.RootElement.GetProperty("starterSet").ValueKind.Should().Be(JsonValueKind.Null, label);
+            }
+
+            using var accept = await stack.SendAsync(HttpMethod.Post, StarterAccept, space.Owner, space.Tenant, StarterBody("en"));
+            using var decline = await stack.SendAsync(HttpMethod.Post, StarterDecline, space.Owner, space.Tenant);
+
+            accept.StatusCode.Should().Be(HttpStatusCode.Conflict, label);
+            decline.StatusCode.Should().Be(HttpStatusCode.Conflict, label);
+            shapes.Add(await StarterRefusalShapeAsync(accept));
+            shapes.Add(await StarterRefusalShapeAsync(decline));
+            var after = await StarterStateAsync(stack, space.Tenant);
+
+            // The lock version may move; the state, the entries and the records do not.
+            after.Where(r => !r.StartsWith("b|", StringComparison.Ordinal)).Should()
+                .Equal(before.Where(r => !r.StartsWith("b|", StringComparison.Ordinal)), label);
+        }
+
+        shapes.Should().HaveCount(8);
+        shapes.Distinct().Should().ContainSingle().Which.Should().Contain("ledger.starter_set_unavailable");
+    }
+
     // ---- M462-02 (b), (c): a closed, exact language and a strict body, refused before any query ----
 
     [Fact]

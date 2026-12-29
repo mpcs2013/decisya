@@ -64,6 +64,10 @@ public class LedgerApiAntiforgeryTests
         { "PUT", $"/api/ledger/subcategories/{CategoryId}/category", $"{{\"categoryId\":\"{CategoryId}\"}}" },
         { "DELETE", $"/api/ledger/categories/{CategoryId}", string.Empty },
         { "DELETE", $"/api/ledger/subcategories/{CategoryId}", string.Empty },
+
+        // Issue #462 (G3 M462-01 (d)): both starter set answers, the bodiless decline included.
+        { "POST", "/api/ledger/category-starter-set/accept", "{\"language\":\"en\"}" },
+        { "POST", "/api/ledger/category-starter-set/decline", string.Empty },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>

@@ -523,6 +523,7 @@ public sealed class LedgerRoleIntegrationTests(PostgresFixture pg)
             "ledger.transaction.undo", "ledger.transaction.undo_extend", "ledger.transaction.balance_adjustment_create",
             "ledger.category.create", "ledger.category.rename", "ledger.category.delete", "ledger.subcategory.create",
             "ledger.subcategory.rename", "ledger.subcategory.move", "ledger.subcategory.delete",
+            "ledger.starter_set.accept", "ledger.starter_set.decline",
         ];
 
         foreach (var action in insertedActions)

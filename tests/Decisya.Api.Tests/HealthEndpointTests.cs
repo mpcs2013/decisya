@@ -97,6 +97,8 @@ public class HealthEndpointTests
                 "/api/ledger/categories/{categoryId}", "/api/ledger/categories/{categoryId}/name",
                 "/api/ledger/categories/{categoryId}/subcategories", "/api/ledger/subcategories/{subcategoryId}/name",
                 "/api/ledger/subcategories/{subcategoryId}/category", "/api/ledger/subcategories/{subcategoryId}",
+                // #462: the two starter set answers.
+                "/api/ledger/category-starter-set/accept", "/api/ledger/category-starter-set/decline",
             ]);
     }
 
@@ -130,6 +132,8 @@ public class HealthEndpointTests
                 "/api/ledger/categories/{categoryId}", "/api/ledger/categories/{categoryId}/name",
                 "/api/ledger/categories/{categoryId}/subcategories", "/api/ledger/subcategories/{subcategoryId}/name",
                 "/api/ledger/subcategories/{subcategoryId}/category", "/api/ledger/subcategories/{subcategoryId}",
+                // #462: the two starter set answers.
+                "/api/ledger/category-starter-set/accept", "/api/ledger/category-starter-set/decline",
             ]);
 
         foreach (var endpoint in routeEndpoints)

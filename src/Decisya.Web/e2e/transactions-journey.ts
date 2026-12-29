@@ -33,7 +33,16 @@ export type TransactionsJourneyFact =
   | 'subcategory-created'
   | 'choice-assigned-listed'
   | 'subcategory-deleted-keeps-category'
-  | 'category-deleted-uncategorised';
+  | 'category-deleted-uncategorised'
+  /** #462: read-only, at the category leg, only while the space's starter offer is open. */
+  | 'starter-offer-shown'
+  | 'starter-offer-withdrawn';
+
+export const STARTER_OFFER_FACTS: readonly TransactionsJourneyFact[] = [
+  'starter-offer-shown',
+  'starter-offer-withdrawn',
+];
+export const STARTER_OFFER_SKIPPED_REASON = 'skipped: the space has no open starter offer';
 
 export const CATEGORY_LEG_FACTS: readonly TransactionsJourneyFact[] = [
   'category-created',
@@ -118,6 +127,7 @@ const ALL_FACTS: readonly TransactionsJourneyFact[] = [
   'isolation',
   'writes-only-own',
   ...CATEGORY_LEG_FACTS,
+  ...STARTER_OFFER_FACTS,
 ];
 
 /**
@@ -146,15 +156,18 @@ export const REQUIRED_TRANSACTIONS_FACTS: Readonly<
 
 /**
  * What an observed set lacks and what it holds beyond the path's set; both must be empty. A skipped
- * category leg takes its five facts out of the set: proving one of them then counts as extra.
+ * category leg takes its five facts out of the set: proving one of them then counts as extra. A
+ * space with no open starter offer takes the two offer facts out the same way.
  */
 export function compareTransactionsFacts(
   path: TransactionsJourneyPath,
   proved: ReadonlySet<TransactionsJourneyFact>,
   categoryLeg = true,
+  starterOffer = true,
 ): { readonly missing: TransactionsJourneyFact[]; readonly extra: TransactionsJourneyFact[] } {
   const required = REQUIRED_TRANSACTIONS_FACTS[path].filter(
-    (fact) => categoryLeg || !CATEGORY_LEG_FACTS.includes(fact),
+    (fact) =>
+      (categoryLeg || !CATEGORY_LEG_FACTS.includes(fact)) && (starterOffer || !STARTER_OFFER_FACTS.includes(fact)),
   );
   return {
     missing: required.filter((fact) => !proved.has(fact)),

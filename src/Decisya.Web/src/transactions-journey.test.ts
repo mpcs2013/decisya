@@ -16,6 +16,8 @@ import {
   OWN_ACCOUNTS_REQUIRED_MESSAGE,
   payeeCanary,
   REQUIRED_TRANSACTIONS_FACTS,
+  STARTER_OFFER_FACTS,
+  STARTER_OFFER_SKIPPED_REASON,
   transactionsPathReport,
   writesOutsideRun,
   type TransactionsJourneyFact,
@@ -99,6 +101,9 @@ describe('the proof sets', () => {
     'choice-assigned-listed',
     'subcategory-deleted-keeps-category',
     'category-deleted-uncategorised',
+    // #462: the starter offer, read only, on both paths.
+    'starter-offer-shown',
+    'starter-offer-withdrawn',
   ];
   // The facts only the own-accounts path proves: it creates, moves and sets a balance on accounts of its own.
   const ownOnly: TransactionsJourneyFact[] = [
@@ -225,6 +230,27 @@ describe('the category leg (#461, R-W47)', () => {
   });
 });
 
+describe('the starter offer facts (#462)', () => {
+  it('takes the two facts out of the set only when the space has no open offer', () => {
+    const rest = REQUIRED_TRANSACTIONS_FACTS['own-accounts'].filter((fact) => !STARTER_OFFER_FACTS.includes(fact));
+    expect(STARTER_OFFER_FACTS).toHaveLength(2);
+    expect(compareTransactionsFacts('own-accounts', new Set(rest), true, false)).toEqual({ missing: [], extra: [] });
+    expect(compareTransactionsFacts('own-accounts', new Set(rest)).missing).toEqual([...STARTER_OFFER_FACTS]);
+    expect(
+      compareTransactionsFacts('own-accounts', new Set([...rest, 'starter-offer-shown']), true, false).extra,
+    ).toEqual(['starter-offer-shown']);
+    expect(STARTER_OFFER_SKIPPED_REASON).toBe('skipped: the space has no open starter offer');
+  });
+
+  it('never answers the offer on the real stack: the answer would be permanent', () => {
+    const spec = readFileSync(join(webRoot, 'e2e/transactions-journey.spec.ts'), 'utf8');
+    expect(spec).not.toMatch(/STARTER_ACCEPT|STARTER_DECLINE|category-starter-set/);
+    for (const fact of STARTER_OFFER_FACTS) {
+      expect(spec, fact).toContain(`prove('${fact}')`);
+    }
+  });
+});
+
 describe('every write addresses a transaction of this run (M417-05)', () => {
   const own = ['7d1e2f30-4a51-4b62-8c73-9d84ea95fb06', '8e2f3041-5b62-4c73-9d84-ea95fb06ac17'];
   const foreign = '00000000-0000-4000-8000-000000000001';
@@ -276,7 +302,7 @@ describe('the spec of the journey observes and never fulfils (M417-05)', () => {
   });
 
   it('proves a fact only through prove(), and checks the set at the end', () => {
-    expect(spec).toContain('compareTransactionsFacts(path, proved, categoryLeg)');
+    expect(spec).toContain('compareTransactionsFacts(path, proved, categoryLeg, starterOffer)');
     expect(spec).toContain('transactions-journey-path');
     expect(spec).toContain('writesOutsideRun(everCreatedIds, observedWrites)');
     expect(spec).toContain('chooseTransactionsPath(');

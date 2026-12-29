@@ -5,6 +5,7 @@ import {
   DELETE_ACTION,
   MOVE_ACTION,
   RENAME_ACTION,
+  STARTER_ACCEPT,
   SUBMIT_ADD_SUBCATEGORY,
   SUBMIT_CREATE_CATEGORY,
   SUBMIT_MOVE,
@@ -19,7 +20,9 @@ import {
   categoryStatus,
   control,
   openCategories,
+  openStarterOffer,
   seed,
+  starterOffer,
   sub,
 } from './category-stubs';
 import { expect, test } from './fixtures';
@@ -224,6 +227,30 @@ test('category names on a line and in the controls are text and stay out of the 
   await expect(editDialog(page)).toBeVisible();
   await expect(page.locator('main img')).toHaveCount(0);
   await expectNoName(page, 'transactions page and edit dialog');
+});
+
+// #462 S462-01: the chosen language and the starter names stay on the screen.
+test('the starter offer writes nothing to the title, address, history state or web storage', async ({ page, baseURL }) => {
+  if (baseURL === undefined) {
+    throw new Error('The Playwright config must set baseURL.');
+  }
+  await openStarterOffer(page, baseURL);
+  const before = await addressAndDevice(page);
+  const expectUnchanged = async (after: string): Promise<void> => {
+    const state = await addressAndDevice(page);
+    expect(state, after).toBe(before);
+    for (const word of ['pt-PT', 'Português', 'Habitação', 'Faturas e serviços']) {
+      expect(state, after).not.toContain(word);
+    }
+  };
+
+  await starterOffer(page).getByRole('radio', { name: 'Português', exact: true }).check();
+  await expect(starterOffer(page).getByText('Habitação', { exact: true })).toBeVisible();
+  await expectUnchanged('language change');
+
+  await control(page, STARTER_ACCEPT).click();
+  await expect(categoryHeading(page, 'Habitação')).toBeVisible();
+  await expectUnchanged('accept');
 });
 
 test('the allowlist file is read and holds entries', () => {

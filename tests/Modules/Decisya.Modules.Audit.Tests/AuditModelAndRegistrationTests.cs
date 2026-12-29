@@ -80,7 +80,8 @@ public class AuditModelAndRegistrationTests
 
         var action = record.GetCheckConstraints().Single(c => c.Name == "ck_audit_records_action").Sql;
         action.Should().Contain("'entitlements.trial.start'").And.Contain("'entitlements.override.grant'").And.Contain("'entitlements.override.revoke'");
-        action.Split('\'').Where((_, i) => i % 2 == 1).Should().HaveCount(21, "the closed set holds exactly the twenty-one action codes (issues #413, #394 and #460)");
+        action.Split('\'').Where((_, i) => i % 2 == 1).Should().HaveCount(23, "the closed set holds exactly the twenty-three action codes (issues #413, #394, #460 and #462)");
+        action.Should().Contain("'ledger.starter_set.accept'").And.Contain("'ledger.starter_set.decline'");
         action.Should().Contain("'ledger.category.create'").And.Contain("'ledger.category.rename'").And.Contain("'ledger.category.delete'")
             .And.Contain("'ledger.subcategory.create'").And.Contain("'ledger.subcategory.rename'")
             .And.Contain("'ledger.subcategory.move'").And.Contain("'ledger.subcategory.delete'");
@@ -89,7 +90,8 @@ public class AuditModelAndRegistrationTests
             .And.Contain("'ledger.transaction.balance_adjustment_create'");
 
         var subject = record.GetCheckConstraints().Single(c => c.Name == "ck_audit_records_subject").Sql;
-        subject.Split('\'').Where((_, i) => i % 2 == 1).Should().HaveCount(18, "the ledger family's eighteen subject-carrying codes (issues #413, #394 and #460)");
+        subject.Split('\'').Where((_, i) => i % 2 == 1).Should().HaveCount(20, "the ledger family's twenty subject-carrying codes (issues #413, #394, #460 and #462)");
+        subject.Should().Contain("'ledger.starter_set.accept'").And.Contain("'ledger.starter_set.decline'");
         record.GetCheckConstraints().Single(c => c.Name == "ck_audit_records_outcome").Sql.Should().Contain("'succeeded'").And.NotContain(",");
     }
 

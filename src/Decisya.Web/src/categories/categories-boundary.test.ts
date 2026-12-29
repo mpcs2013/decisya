@@ -89,6 +89,8 @@ describe('the scan itself', () => {
       'CategoryNameForm.tsx',
       'MoveSubcategoryForm.tsx',
       'DeleteCategoryDialog.tsx',
+      'StarterSetOffer.tsx',
+      'starter-languages.ts',
       'category-model.ts',
       'alert-view.ts',
       'messages.ts',
@@ -222,6 +224,53 @@ describe('R-W42: text stays text on the categories page (M461-01)', () => {
     expect(inputs.length).toBeGreaterThanOrEqual(1);
     for (const input of inputs) {
       expect(input).toContain('autoComplete="off"');
+    }
+  });
+});
+
+describe('R-W48: the offer of the starter set (#462)', () => {
+  const offer = source('src/categories/StarterSetOffer.tsx');
+  const page = source('src/categories/CategoriesPage.tsx');
+
+  it.each(['acceptStarterSet', 'declineStarterSet'])('calls %s once, from the offer alone', (name) => {
+    const call = new RegExp(`\\b${name}\\(`, 'g');
+    const callers = sources
+      .filter((candidate) => candidate.name !== 'src/api/ledger.ts')
+      .filter((candidate) => new RegExp(`\\b${name}\\(`).test(candidate.code))
+      .map((candidate) => candidate.name);
+    expect(callers).toEqual(['src/categories/StarterSetOffer.tsx']);
+    expect(offer.code.match(call)).toHaveLength(1);
+  });
+
+  it('is rendered by the page alone, for a known owner with an open offer only', () => {
+    const renderers = sources.filter((candidate) => /<StarterSetOffer\b/.test(candidate.code)).map((c) => c.name);
+    expect(renderers).toEqual(['src/categories/CategoriesPage.tsx']);
+    expect(page.code.match(/<StarterSetOffer\b/g)).toHaveLength(1);
+    expect(page.text).toMatch(/view\.list\.starterSet !== null && role === 'owner' \? \(\s*<StarterSetOffer\b/);
+  });
+
+  it('takes every lang value from the one table of languages', () => {
+    const values = components.flatMap((candidate) =>
+      [...candidate.text.matchAll(/\slang=(\{[^}]*\}|"[^"]*")/g)].map((match) => `${candidate.name}: ${match[1] ?? ''}`),
+    );
+    expect(values.sort()).toEqual([
+      'src/categories/StarterSetOffer.tsx: {chosen?.tag}',
+      'src/categories/StarterSetOffer.tsx: {option.tag}',
+    ]);
+    expect(offer.text).toContain('const chosen = STARTER_LANGUAGES.find(');
+    expect(offer.text).toContain('{STARTER_LANGUAGES.map((option) =>');
+  });
+
+  it('holds no starter name of its own, and renders the names of its prop in bdi', () => {
+    expect(offer.text).toContain('const preview = starterSet.find(');
+    expect(offer.text).toContain('<bdi>{category.name}</bdi>');
+    expect(offer.text).toContain('<bdi>{entry}</bdi>');
+  });
+
+  it('has no timer, storage, native disabled or confirm header', () => {
+    for (const candidate of [offer, source('src/categories/starter-languages.ts')]) {
+      expect(candidate.text, candidate.name).not.toMatch(/setTimeout|Storage|Decisya-Confirm|CONFIRM_HEADER/);
+      expect(candidate.text, candidate.name).not.toMatch(/\sdisabled(?:=|\s|>)/);
     }
   });
 });

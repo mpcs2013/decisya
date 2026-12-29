@@ -106,6 +106,17 @@ public class LedgerModuleBoundaryTests
             .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest");
     }
 
+    /// <summary>Issue #462, R-462-6: an accept carries the language and nothing else, so no name or space can ride along.</summary>
+    [Fact]
+    public void The_starter_set_accept_request_has_exactly_one_member_the_language()
+    {
+        var properties = typeof(Decisya.Modules.Ledger.Contracts.AcceptStarterSetRequest)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+        properties.Should().ContainSingle().Which.Name.Should().Be("Language");
+        properties[0].PropertyType.Should().Be<string>();
+    }
+
     [Fact]
     public void The_Ledger_module_never_reads_the_system_clock_directly()
     {

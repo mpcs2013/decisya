@@ -59,6 +59,9 @@ public sealed class LedgerPersonalDataTests
     [InlineData(typeof(CategoryNameRequest), "Name")]
     [InlineData(typeof(CategoryDto), "Name")]
     [InlineData(typeof(SubcategoryDto), "Name")]
+    // Issue #462, R-462-9: the starter names become category names once accepted.
+    [InlineData(typeof(StarterCategoryDto), "Name")]
+    [InlineData(typeof(StarterCategoryDto), "Subcategories")]
     public void Every_category_and_subcategory_name_member_is_Sensitive(Type type, string member)
     {
         var property = type.GetProperty(member, AllDeclared);
@@ -77,6 +80,21 @@ public sealed class LedgerPersonalDataTests
             .Select(m => $"{m.Type.Name}.{m.Property.Name}");
 
         unmarked.Should().BeEmpty();
+    }
+
+    // ---- issue #462, R-462-9: no language reaches a log or a telemetry member ----
+
+    [Theory]
+    [InlineData("Decisya.Modules.Ledger.Application.LedgerLog")]
+    [InlineData("Decisya.Modules.Ledger.Application.LedgerTelemetry")]
+    public void No_LedgerLog_or_LedgerTelemetry_member_takes_a_starter_set_language(string typeName)
+    {
+        var type = typeof(LedgerModule).Assembly.GetType(typeName, throwOnError: true)!;
+        var parameters = type.GetMethods(AllDeclared).SelectMany(m => m.GetParameters()).ToList();
+
+        parameters.Should().NotBeEmpty();
+        parameters.Should().NotContain(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(StarterSetLanguage));
+        parameters.Should().NotContain(p => p.Name!.Contains("language", StringComparison.OrdinalIgnoreCase));
     }
 
     // ---- the compiled log messages ----

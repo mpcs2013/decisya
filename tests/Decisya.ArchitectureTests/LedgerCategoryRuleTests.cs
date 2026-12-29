@@ -117,6 +117,27 @@ public class LedgerCategoryRuleTests
         violations.Should().BeEmpty(string.Join("; ", violations));
     }
 
+    /// <summary>Issue #462, G3 M462-04 (a): both answers ensure, lock, load the book, count, then ask the offer rule.</summary>
+    [Theory]
+    [InlineData("AcceptStarterSetHandler")]
+    [InlineData("DeclineStarterSetHandler")]
+    public void A_starter_set_answer_ensures_the_book_locks_loads_counts_and_then_asks_the_offer_rule(string handler)
+    {
+        using var assembly = AssemblyDefinition.ReadAssembly(Ledger.Location);
+        var references = ReferencesOf(assembly, Application + handler).Single(m => m.Exists(IsBookLock));
+
+        int[] order =
+        [
+            references.FindIndex(r => r.Declaring == Application + "CategoryBooks" && r.Member == "EnsureAsync"),
+            references.FindIndex(IsBookLock),
+            references.FindIndex(r => r.Member == "SingleAsync"),
+            references.FindIndex(r => r.Member == "CountAsync"),
+            references.FindIndex(r => r.Declaring == "Decisya.Modules.Ledger.Domain.StarterOfferRule" && r.Member == "IsOpen"),
+        ];
+
+        order.Should().OnlyContain(i => i >= 0).And.BeInAscendingOrder();
+    }
+
     private static MethodInfo Member(string type, string method) => Ledger.GetType(Application + type, throwOnError: true)!.GetMethod(method)!;
 
     [Fact]

@@ -13,6 +13,14 @@ import {
   NAME_IN_USE,
   NO_MOVE_TARGET,
   RENAME_ACTION,
+  STARTER_ACCEPT,
+  STARTER_ADDED,
+  STARTER_DECLINE,
+  STARTER_DECLINED,
+  STARTER_INTRO,
+  STARTER_LANGUAGE_LEGEND,
+  STARTER_ONCE,
+  STARTER_UNAVAILABLE,
   SUBMIT_ADD_SUBCATEGORY,
   SUBMIT_CREATE_CATEGORY,
   SUBMIT_MOVE,
@@ -30,6 +38,7 @@ import {
   ID_TRAVEL_CATEGORY,
   ID_TRAVEL_WATER,
   ID_WATER,
+  STARTER_SET,
   billsList,
   categoryHeading,
   categoryProblem,
@@ -37,7 +46,9 @@ import {
   control,
   listHeadingOfCategories,
   openCategories,
+  openStarterOffer,
   seed,
+  starterOffer,
   stubCategories,
   sub,
   type CategorySeed,
@@ -660,6 +671,277 @@ test.describe('the page leaves nothing behind (M461-01 d)', () => {
     await expect(categoryStatus(page)).toHaveText(`Deleted: ${canary}.`);
     expect(await pageHide(page)).not.toContain(canary);
     expect(stub.writes).toHaveLength(1);
+  });
+});
+
+const LANGUAGES = [
+  { code: 'en', label: 'English', tag: 'en' },
+  { code: 'de', label: 'Deutsch', tag: 'de' },
+  { code: 'fr', label: 'Français', tag: 'fr' },
+  { code: 'pt', label: 'Português', tag: 'pt-PT' },
+] as const;
+
+function starterNames(code: (typeof LANGUAGES)[number]['code']): { categories: string[]; subcategories: string[] } {
+  const set = STARTER_SET.find((candidate) => candidate.language === code);
+  return {
+    categories: (set?.categories ?? []).map((category) => category.name),
+    subcategories: (set?.categories ?? []).flatMap((category) => [...category.subcategories]),
+  };
+}
+
+function languageChoice(page: Page, label: string): ReturnType<Page['getByRole']> {
+  return starterOffer(page).getByRole('radio', { name: label, exact: true });
+}
+
+async function expectPreview(page: Page, language: (typeof LANGUAGES)[number]): Promise<void> {
+  const preview = starterOffer(page).locator('.starter-preview');
+  const names = starterNames(language.code);
+  await expect(preview).toHaveAttribute('lang', language.tag);
+  await expect(preview.locator(':scope > ul > li > bdi')).toHaveText(names.categories);
+  await expect(preview.locator('li li bdi')).toHaveText(names.subcategories);
+}
+
+// #462: the offer of the starter set, against stubbed answers. The stubbed role is the owner unless
+// a test says otherwise.
+test.describe('the starter set offer (#462)', () => {
+  test('an empty space shows the offer, with English chosen and the page as before', async ({ page, baseURL }) => {
+    const stub = await openStarterOffer(page, requireBase(baseURL));
+    const offer = starterOffer(page);
+    await expect(offer.getByRole('heading', { level: 2, name: 'Starter categories', exact: true })).toBeVisible();
+    await expect(offer).toContainText(STARTER_INTRO);
+    await expect(offer).toContainText(STARTER_ONCE);
+    await expect(offer.getByRole('group', { name: STARTER_LANGUAGE_LEGEND, exact: true })).toBeVisible();
+    await expect(offer.getByRole('radio')).toHaveCount(4);
+    for (const language of LANGUAGES) {
+      await expect(offer.locator('label span').filter({ hasText: language.label })).toHaveAttribute('lang', language.tag);
+    }
+    await expect(languageChoice(page, 'English')).toBeChecked();
+    await expectPreview(page, LANGUAGES[0]);
+    await expect(control(page, STARTER_ACCEPT)).toBeVisible();
+    await expect(control(page, STARTER_DECLINE)).toBeVisible();
+    await expect(page.getByText(EMPTY_LIST)).toBeVisible();
+    await expect(page.locator('.limit-use')).toHaveText('0 of 5 categories used');
+    await expect(control(page, SUBMIT_CREATE_CATEGORY)).toBeVisible();
+    expect(stub.writes).toHaveLength(0);
+  });
+
+  test('the preview follows the choice, declares its language and sends nothing', async ({ page, baseURL }) => {
+    const stub = await openStarterOffer(page, requireBase(baseURL));
+    for (const language of [...LANGUAGES].reverse()) {
+      await languageChoice(page, language.label).check();
+      await expectPreview(page, language);
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    }
+    expect(stub.writes).toHaveLength(0);
+    expect(stub.listCount).toBe(1);
+  });
+
+  for (const language of LANGUAGES) {
+    test(`accepting in ${language.label} sends the language alone and reads the list once`, async ({ page, baseURL }) => {
+      const stub = await openStarterOffer(page, requireBase(baseURL));
+      await languageChoice(page, language.label).check();
+      await control(page, STARTER_ACCEPT).click();
+
+      await expect(categoryStatus(page)).toHaveText(STARTER_ADDED);
+      await expect(listHeadingOfCategories(page)).toBeFocused();
+      await expect(starterOffer(page)).toHaveCount(0);
+      await expect(page.locator('li.category h3')).toHaveText(starterNames(language.code).categories);
+      await expect(page.locator('.entry-name')).toHaveText(starterNames(language.code).subcategories);
+      await expect(page.locator('.limit-use')).toHaveText('4 of 5 categories used');
+      await expect(page.locator('li.category').getByText('3 of 5 sub-categories used')).toHaveCount(4);
+      expect(stub.listCount).toBe(2);
+      expect(stub.writes).toEqual([
+        {
+          method: 'POST',
+          path: '/api/ledger/category-starter-set/accept',
+          body: { language: language.code },
+          xsrf: true,
+          confirm: null,
+        },
+      ]);
+    });
+  }
+
+  test('declining sends no body, removes the offer and it stays away after a reload', async ({ page, baseURL }) => {
+    const stub = await openStarterOffer(page, requireBase(baseURL));
+    await control(page, STARTER_DECLINE).click();
+
+    await expect(categoryStatus(page)).toHaveText(STARTER_DECLINED);
+    await expect(listHeadingOfCategories(page)).toBeFocused();
+    await expect(starterOffer(page)).toHaveCount(0);
+    await expect(page.getByText(EMPTY_LIST)).toBeVisible();
+    expect(stub.listCount).toBe(2);
+    expect(stub.writes).toEqual([
+      { method: 'POST', path: '/api/ledger/category-starter-set/decline', body: null, xsrf: true, confirm: null },
+    ]);
+
+    await page.reload();
+    await expect(page.getByText(EMPTY_LIST)).toBeVisible();
+    await expect(starterOffer(page)).toHaveCount(0);
+  });
+
+  test('a category created instead ends the offer', async ({ page, baseURL }) => {
+    await openStarterOffer(page, requireBase(baseURL));
+    await nameField(page).fill('Own');
+    await control(page, SUBMIT_CREATE_CATEGORY).click();
+    await expect(categoryHeading(page, 'Own')).toBeFocused();
+    await expect(starterOffer(page)).toHaveCount(0);
+  });
+
+  for (const action of [STARTER_ACCEPT, STARTER_DECLINE]) {
+    test(`"${action}" on an offer that ended elsewhere says so and reads the list once`, async ({
+      page,
+      baseURL,
+      monitor,
+    }) => {
+      monitor.allowConsoleErrors = true; // the browser logs the stubbed 409
+      const stub = await openStarterOffer(page, requireBase(baseURL));
+      stub.writeOutcome = () => {
+        stub.starterSet = null;
+        return categoryProblem(409, { code: 'ledger.starter_set_unavailable' });
+      };
+      await control(page, action).click();
+      await expect(page.getByRole('alert')).toHaveText(STARTER_UNAVAILABLE);
+      await expect(listHeadingOfCategories(page)).toBeFocused();
+      await expect(starterOffer(page)).toHaveCount(0);
+      await expect(categoryStatus(page)).toHaveText('');
+      await page.waitForTimeout(300);
+      expect(stub.listCount).toBe(2);
+      expect(stub.writes).toHaveLength(1);
+    });
+  }
+
+  const offerFailures = [
+    { status: 500, message: WRITE_FAILED },
+    { status: 429, message: TOO_MANY_REQUESTS },
+    { status: 401, message: SESSION_ENDED },
+    { status: 403, message: WRITE_FORBIDDEN },
+  ] as const;
+
+  for (const failure of offerFailures) {
+    for (const action of [STARTER_ACCEPT, STARTER_DECLINE]) {
+      test(`"${action}" answered ${String(failure.status)} keeps the offer, reads the list once and resends nothing`, async ({
+        page,
+        baseURL,
+        monitor,
+      }) => {
+        monitor.allowConsoleErrors = true; // the browser logs the stubbed answer
+        const stub = await openStarterOffer(page, requireBase(baseURL), (prepared) => {
+          prepared.writeOutcome = () => categoryProblem(failure.status);
+        });
+        await control(page, action).click();
+        await expect(page.getByRole('alert')).toContainText(failure.message);
+        await expect.poll(() => stub.listCount).toBe(2);
+        await page.waitForTimeout(300);
+        expect(stub.listCount).toBe(2);
+        expect(stub.writes).toHaveLength(1);
+        await expect(starterOffer(page)).toBeVisible();
+        await expect(control(page, action)).toBeFocused();
+        await expect(control(page, action)).not.toHaveAttribute('aria-disabled', 'true');
+      });
+    }
+  }
+
+  test('a failure whose list read finds the offer closed keeps the message and focuses the heading', async ({
+    page,
+    baseURL,
+    monitor,
+  }) => {
+    monitor.allowConsoleErrors = true; // the browser logs the stubbed 500
+    const stub = await openStarterOffer(page, requireBase(baseURL));
+    stub.writeOutcome = () => {
+      stub.starterSet = null;
+      return categoryProblem(500);
+    };
+    await control(page, STARTER_ACCEPT).click();
+    await expect(page.getByRole('alert')).toHaveText(WRITE_FAILED);
+    await expect(listHeadingOfCategories(page)).toBeFocused();
+    await expect(starterOffer(page)).toHaveCount(0);
+    expect(stub.listCount).toBe(2);
+  });
+
+  test('a 403 that shows the role to be a member hides the offer and focuses the heading', async ({
+    page,
+    baseURL,
+    monitor,
+  }) => {
+    monitor.allowConsoleErrors = true; // the browser logs the stubbed 403
+    await stubCapabilities(page);
+    const stub = await stubCategories(page, []);
+    stub.starterSet = STARTER_SET;
+    stub.writeOutcome = () => categoryProblem(403);
+    let roleReads = 0;
+    await page.route('**/api/tenancy/me', async (route) => {
+      roleReads += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ membership: { role: roleReads === 1 ? 'Owner' : 'Member' } }),
+      });
+    });
+    await signIn(page, requireBase(baseURL), 'dev-alice');
+    await page.goto('/categories');
+    await control(page, STARTER_ACCEPT).click();
+    await expect(page.getByRole('alert')).toHaveText(WRITE_FORBIDDEN);
+    await expect(starterOffer(page)).toHaveCount(0);
+    await expect(listHeadingOfCategories(page)).toBeFocused();
+    expect(roleReads).toBe(2);
+    expect(stub.writes).toHaveLength(1);
+  });
+
+  for (const action of [STARTER_ACCEPT, STARTER_DECLINE]) {
+    test(`a second activation of "${action}" while sending sends nothing (S462-01)`, async ({ page, baseURL }) => {
+      const stub = await openStarterOffer(page, requireBase(baseURL));
+      stub.writeOutcome = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        return null;
+      };
+      await control(page, action).dblclick();
+      await expect(control(page, STARTER_ACCEPT)).toHaveAttribute('aria-disabled', 'true');
+      await expect(control(page, STARTER_DECLINE)).toHaveAttribute('aria-disabled', 'true');
+      await control(page, action).press('Enter');
+      // Playwright treats aria-disabled as not clickable; the person's click still happens.
+      await control(page, STARTER_ACCEPT).click({ force: true });
+      await control(page, STARTER_DECLINE).click({ force: true });
+      await expect(starterOffer(page)).toHaveCount(0);
+      expect(stub.writes).toHaveLength(1);
+      expect(stub.listCount).toBe(2);
+    });
+  }
+
+  test('a member sees no offer and no control of it', async ({ page, baseURL }) => {
+    const roleRead = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/tenancy/me');
+    await openCategories(page, requireBase(baseURL), {
+      categories: [],
+      role: 'member',
+      prepare: (stub) => {
+        stub.starterSet = STARTER_SET;
+      },
+    });
+    await roleRead;
+    await expect(control(page, SUBMIT_CREATE_CATEGORY)).toBeVisible();
+    await expect(starterOffer(page)).toHaveCount(0);
+    await expect(control(page, STARTER_ACCEPT)).toHaveCount(0);
+    await expect(control(page, STARTER_DECLINE)).toHaveCount(0);
+    await expect(page.getByRole('radio')).toHaveCount(0);
+  });
+
+  test('the language is chosen and the set added by keyboard alone, and the offer reflows', async ({ page, baseURL }) => {
+    const stub = await openStarterOffer(page, requireBase(baseURL));
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await languageChoice(page, 'English').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(languageChoice(page, 'Deutsch')).toBeChecked();
+    await expect(languageChoice(page, 'Deutsch')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(control(page, STARTER_ACCEPT)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(control(page, STARTER_DECLINE)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    await expect(listHeadingOfCategories(page)).toBeFocused();
+    expect(stub.writes.map((write) => write.body)).toEqual([{ language: 'de' }]);
   });
 });
 
