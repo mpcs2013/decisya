@@ -365,6 +365,18 @@ public sealed partial class LedgerEndpointPostgresTests
 
         var points = telemetry.MetricPoints.Where(p => p.Meter == "Decisya.Ledger").ToList();
         points.Should().NotBeEmpty();
+
+        // R-462-9: a refused answer is counted with the bounded reason of the offer.
+        var requests = points.Where(p => p.Instrument == "decisya.ledger.requests").ToList();
+        foreach (var operation in new[] { "starter_set_accept", "starter_set_decline" })
+        {
+            requests.Should().Contain(
+                p => p.Tags["decisya.ledger.operation"] == operation
+                    && p.Tags["result"] == "refused"
+                    && p.Tags["decisya.ledger.reason"] == "starter_set_unavailable",
+                operation);
+        }
+
         foreach (var point in points)
         {
             point.Tags.Keys.Should().BeEquivalentTo(["decisya.ledger.operation", "result", "decisya.ledger.reason"], point.Instrument);

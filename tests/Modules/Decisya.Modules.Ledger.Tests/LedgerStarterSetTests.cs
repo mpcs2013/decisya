@@ -241,6 +241,52 @@ public sealed class LedgerStarterSetTests(PostgresFixture pg)
         (await h.AuditRowTextsAsync(ct)).Should().BeEmpty();
     }
 
+    // ---- Story 1: after the set was added ----
+
+    [Fact]
+    public async Task After_an_accept_one_place_stays_free_and_a_sixth_category_is_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await StartAsync(pg, ct);
+        (await AcceptAsync(h, Space, "en", ct)).Outcome.Should().Be(CategoryOutcome.Succeeded);
+
+        var fifth = await h.CreateCategoryAsync(Space, "Fifth", ct);
+        var sixth = await h.CreateCategoryAsync(Space, "Sixth", ct);
+
+        fifth.Outcome.Should().Be(CategoryOutcome.Succeeded);
+        sixth.Outcome.Should().Be(CategoryOutcome.CategoryLimitReached);
+        CategoryLimitCheck.ShownCategoryLimit.Should().Be(5, "the refusal names this limit");
+        (await CountAsync(h, "categories", Space, ct)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Starter_entries_can_be_renamed_moved_and_deleted_like_any_other_entry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await StartAsync(pg, ct);
+        (await AcceptAsync(h, Space, "en", ct)).Outcome.Should().Be(CategoryOutcome.Succeeded);
+        var added = (await ListAsync(h, Space, ct)).Categories;
+        var home = added.Single(c => c.Name == "Home");
+        var food = added.Single(c => c.Name == "Food");
+        var transport = added.Single(c => c.Name == "Transport");
+
+        (await h.RenameCategoryAsync(Space, home.Id, "House", ct)).Outcome.Should().Be(CategoryOutcome.Succeeded);
+        (await h.RenameSubAsync(Space, home.Subcategories.Single(s => s.Name == "Rent or mortgage").Id, "Rent", ct))
+            .Outcome.Should().Be(CategoryOutcome.Succeeded);
+        (await h.MoveSubAsync(Space, home.Subcategories.Single(s => s.Name == "Furnishings").Id, transport.Id, ct))
+            .Outcome.Should().Be(CategoryOutcome.Succeeded);
+        (await h.DeleteSubAsync(Space, home.Subcategories.Single(s => s.Name == "Maintenance").Id, ct))
+            .Outcome.Should().Be(CategoryOutcome.Succeeded);
+        (await h.DeleteCategoryAsync(Space, food.Id, ct)).Outcome.Should().Be(CategoryOutcome.Succeeded);
+
+        (await h.QueryAsOwnerAsync($"SELECT name FROM ledger.categories WHERE tenant_id = '{Space.Value:D}'", ct))
+            .Should().BeEquivalentTo("House", "Bills & Utilities", "Transport");
+        (await StoredPairsAsync(h, Space, ct)).Should().BeEquivalentTo(
+            "House|Rent",
+            "Bills & Utilities|Electricity", "Bills & Utilities|Water & Sewer", "Bills & Utilities|Internet & Mobile",
+            "Transport|Public transport", "Transport|Fuel", "Transport|Car costs", "Transport|Furnishings");
+    }
+
     // ---- M462-03: all or nothing ----
 
     private const string FailSeventhSubcategory =
