@@ -67,6 +67,9 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         ("DELETE", "/api/ledger/categories/{categoryId}/favourite", null),
         ("PUT", "/api/ledger/subcategories/{subcategoryId}/favourite", null),
         ("DELETE", "/api/ledger/subcategories/{subcategoryId}/favourite", null),
+
+        // Issue #477: the space's transaction search (a read by POST), same rule as above.
+        ("POST", "/api/ledger/transactions/search", "{}"),
     ];
 
     private const string CategoryNameBody = """{"name":"Canary category"}""";
@@ -273,6 +276,9 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
                 (await CallAsync($"{who} delete", index, HttpMethod.Delete, $"/api/ledger/transactions/{transactions[index]}", withConfirm: true)).Status.Should().Be(HttpStatusCode.OK);
                 (await CallAsync($"{who} extend", index, HttpMethod.Post, $"/api/ledger/transactions/{transactions[index]}/undo-extension")).Status.Should().Be(HttpStatusCode.OK);
                 (await CallAsync($"{who} undo", index, HttpMethod.Post, $"/api/ledger/transactions/{transactions[index]}/undo")).Status.Should().Be(HttpStatusCode.OK);
+                var found = await CallAsync($"{who} search", index, HttpMethod.Post, "/api/ledger/transactions/search", "{}");
+                found.Status.Should().Be(HttpStatusCode.OK);
+                Member(found.Body, "total").Should().Be("1");
             }
 
             // Each caller against the other's account and transaction: the generic 404 on every route.
@@ -292,7 +298,7 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
                     .Should().Be(HttpStatusCode.NotFound);
             }
 
-            scanned.Should().HaveCount(28, "the scan is not vacuous: eight calls and six foreign calls per tenant");
+            scanned.Should().HaveCount(30, "the scan is not vacuous: nine calls and six foreign calls per tenant");
             foreach (var (label, callerIndex, text) in scanned)
             {
                 foreach (var forbidden in persons.SelectMany(Spellings))

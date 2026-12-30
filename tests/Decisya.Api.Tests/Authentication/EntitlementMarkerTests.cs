@@ -30,6 +30,9 @@ public class EntitlementMarkerTests : IDisposable
     private const string Trial = "/api/admin/tenants/{tenantId}/trial";
     private const string Override = "/api/admin/tenants/{tenantId}/overrides/{featureKey}";
 
+    // #477: the one ledger read that is a POST, so that its filters never travel in a URL (NFR-107).
+    private const string ReadByPost = "POST /api/ledger/transactions/search";
+
     [Fact]
     public async Task The_marked_set_is_exactly_the_seven_api_endpoints()
     {
@@ -96,7 +99,7 @@ public class EntitlementMarkerTests : IDisposable
         var (fallback, resolved) = await ServicesAsync("/api/ledger");
 
         fallback.AuthenticationSchemes.Should().NotBeEmpty("the live fallback names its scheme, so a dropped Combine is visible here");
-        resolved.Should().HaveCount(31, "the thirty-one ledger operations (seven for accounts, nine for transactions, nine for categories, two for the starter set, four for favourites)");
+        resolved.Should().HaveCount(32, "the thirty-two ledger operations (seven for accounts, ten for transactions, nine for categories, two for the starter set, four for favourites)");
         foreach (var (endpoint, combined) in resolved)
         {
             combined.Should().NotBeNull(Describe(endpoint));
@@ -131,7 +134,8 @@ public class EntitlementMarkerTests : IDisposable
         var (_, resolved) = await ServicesAsync("/api/ledger");
         var endpoints = resolved.Select(r => r.Endpoint).ToList();
 
-        endpoints.Should().HaveCount(31);
+        endpoints.Should().HaveCount(32);
+        var readsByPost = 0;
         var favouriteWrites = 0;
         var starterSetAnswers = 0;
         var accountWrites = 0;
@@ -158,6 +162,16 @@ public class EntitlementMarkerTests : IDisposable
                 reads++;
                 carriesOwner.Should().BeFalse($"{Describe(endpoint)}: members read (R-L13)");
                 carriesOperation.Should().BeFalse($"{Describe(endpoint)}: a read carries no operation metadata");
+            }
+            else if (Describe(endpoint) == ReadByPost)
+            {
+                // #477 (R-477-3): one exact route, a read whose filters travel in the body. It is not a write.
+                readsByPost++;
+                carriesOwner.Should().BeFalse($"{Describe(endpoint)}: owners and members read");
+                carriesOperation.Should().BeFalse($"{Describe(endpoint)}: a read carries no operation metadata");
+                endpoint.Metadata.Any(m => m is Microsoft.AspNetCore.Http.Metadata.IAcceptsMetadata)
+                    .Should().BeFalse($"{Describe(endpoint)}: the body is read by the endpoint, after authentication");
+                endpoint.RoutePattern.Parameters.Should().BeEmpty(Describe(endpoint));
             }
             else if (endpoint.RoutePattern.RawText!.EndsWith("/favourite", StringComparison.OrdinalIgnoreCase))
             {
@@ -206,6 +220,7 @@ public class EntitlementMarkerTests : IDisposable
         }
 
         reads.Should().Be(6, "accounts list, account, transaction, register, categories list, category");
+        readsByPost.Should().Be(1, "the space's transaction search (#477)");
         categoryOwnerWrites.Should().Be(5, "two renames, the move and two deletes");
         categoryMemberWrites.Should().Be(2, "the two creates");
         starterSetAnswers.Should().Be(2, "the accept and the decline");
@@ -216,13 +231,13 @@ public class EntitlementMarkerTests : IDisposable
 
     /// <summary>
     /// Issue #394, G2 R-394-6 and G3 M394-01 (b), extended by #460 (R-460-6) and #462 (R-462-5): a positive list, so no test exempts a path prefix and no
-    /// count is lowered. The thirty-one ledger operations by method and pattern: exactly the five account writes, the five category renames, move and
+    /// count is lowered. Extended by #477 (R-477-3): the search, a read by POST, carries neither. The thirty-two ledger operations by method and pattern: exactly the five account writes, the five category renames, move and
     /// deletes and the two starter set answers carry the owner policy; the seven transaction writes, the two category creates and the four favourite
     /// writes (#463) carry an operation and no owner policy; the six reads carry neither. None carries the membership skip or the no-entitlement marker, and every one holds the entitlement
     /// policy of the group.
     /// </summary>
     [Fact]
-    public async Task The_ledger_operations_are_exactly_these_thirty_one_with_the_owner_policy_on_exactly_the_account_category_and_starter_set_owner_writes()
+    public async Task The_ledger_operations_are_exactly_these_thirty_two_with_the_owner_policy_on_exactly_the_account_category_and_starter_set_owner_writes()
     {
         var (_, resolved) = await ServicesAsync("/api/ledger");
 
@@ -272,6 +287,7 @@ public class EntitlementMarkerTests : IDisposable
             ("DELETE /api/ledger/categories/{categoryId}/favourite", false, true),
             ("PUT /api/ledger/subcategories/{subcategoryId}/favourite", false, true),
             ("DELETE /api/ledger/subcategories/{subcategoryId}/favourite", false, true),
+            (ReadByPost, false, false),
         };
 
         actual.Select(a => (a.Route, a.Owner, a.Operation)).Should().BeEquivalentTo(expected);

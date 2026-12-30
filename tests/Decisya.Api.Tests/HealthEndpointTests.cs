@@ -102,6 +102,8 @@ public class HealthEndpointTests
                 // #463: mark and unmark, at both levels.
                 "/api/ledger/categories/{categoryId}/favourite", "/api/ledger/categories/{categoryId}/favourite",
                 "/api/ledger/subcategories/{subcategoryId}/favourite", "/api/ledger/subcategories/{subcategoryId}/favourite",
+                // #477: the space's transaction search (a read by POST).
+                "/api/ledger/transactions/search",
             ]);
     }
 
@@ -140,6 +142,8 @@ public class HealthEndpointTests
                 // #463: mark and unmark, at both levels.
                 "/api/ledger/categories/{categoryId}/favourite", "/api/ledger/categories/{categoryId}/favourite",
                 "/api/ledger/subcategories/{subcategoryId}/favourite", "/api/ledger/subcategories/{subcategoryId}/favourite",
+                // #477: the space's transaction search (a read by POST).
+                "/api/ledger/transactions/search",
             ]);
 
         foreach (var endpoint in routeEndpoints)

@@ -77,7 +77,7 @@ public sealed class LedgerOpeningDateRulesTests
     public void No_request_type_has_a_member_named_for_today_a_clock_a_zone_or_the_limit()
     {
         var requests = ContractsAssembly.GetExportedTypes().Where(t => t.Name.EndsWith("Request", StringComparison.Ordinal)).ToList();
-        requests.Should().HaveCount(11, "create, rename, currency change and correction, plus the transaction add and edit (issue #413), the set-balance create and adjustment edit (issue #394), the category name and sub-category move (issue #460) and the starter set accept (issue #462)");
+        requests.Should().HaveCount(12, "create, rename, currency change and correction, plus the transaction add and edit (issue #413), the set-balance create and adjustment edit (issue #394), the category name and sub-category move (issue #460), the starter set accept (issue #462) and the transaction search (issue #477)");
 
         var names = requests.SelectMany(t => t.GetProperties().Select(p => p.Name)).ToList();
         names.Should().NotBeEmpty();
@@ -134,7 +134,7 @@ public sealed class LedgerOpeningDateRulesTests
     }
 
     [Fact]
-    public void The_contracts_export_the_341_types_plus_the_correction_transaction_set_balance_category_and_starter_set_types_and_thirty_seven_codes()
+    public void The_contracts_export_the_341_types_plus_the_correction_transaction_set_balance_category_starter_set_and_search_types_and_thirty_nine_codes()
     {
         ContractsAssembly.GetExportedTypes().Select(t => t.Name).Should().BeEquivalentTo(
             "AccountDto", "AccountListResponse", "AccountUsageDto", "ChangeAccountCurrencyRequest", "CorrectOpeningBalanceRequest",
@@ -144,12 +144,27 @@ public sealed class LedgerOpeningDateRulesTests
             "TransactionPageSizes", "LedgerHeaders",
             "BalanceAdjustmentDto", "CreateBalanceAdjustmentRequest", "EditBalanceAdjustmentRequest", "TransactionKinds",
             "CategoryDto", "CategoryListResponse", "CategoryNameRequest", "CategoryUsageDto", "MoveSubcategoryRequest", "SubcategoryDto",
-            "AcceptStarterSetRequest", "StarterSetLanguages", "StarterSetLanguageDto", "StarterCategoryDto");
+            "AcceptStarterSetRequest", "StarterSetLanguages", "StarterSetLanguageDto", "StarterCategoryDto",
+            "SearchTransactionsRequest", "TransactionSearchPageDto", "TransactionSearchItemDto");
 
         typeof(LedgerErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(f => f.IsLiteral)
             .Select(f => (string)f.GetRawConstantValue()!)
-            .Should().HaveCount(37).And.OnlyHaveUniqueItems();
+            .Should().HaveCount(39).And.OnlyHaveUniqueItems();
+
+        // R-477-4: the members, in order; a line carries no note, actor, version or balance (M477-02 (d)).
+        typeof(SearchTransactionsRequest).GetConstructors().Single().GetParameters().Select(p => p.Name).Should().Equal(
+            "AccountId", "Payee", "CategoryId", "SubcategoryId", "Uncategorised", "From", "To", "PageSize", "Cursor");
+        typeof(TransactionSearchPageDto).GetConstructors().Single().GetParameters().Select(p => p.Name).Should().Equal(
+            "Items", "Total", "PageSize", "NextCursor");
+        typeof(TransactionSearchItemDto).GetConstructors().Single().GetParameters().Select(p => p.Name).Should().Equal(
+            "Id", "AccountId", "Date", "Direction", "Kind", "Amount", "Payee", "CategoryId", "SubcategoryId");
+        foreach (var filter in new[] { "AccountId", "Payee", "CategoryId", "SubcategoryId", "From", "To", "Cursor" })
+        {
+            typeof(SearchTransactionsRequest).GetProperty(filter)!
+                .GetCustomAttribute<Decisya.SharedKernel.Observability.SensitiveAttribute>()
+                .Should().NotBeNull($"the filter {filter} is personal data (NFR-107)");
+        }
 
         // R-462-4: the closed language set and the list answer's members.
         typeof(StarterSetLanguages).GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
