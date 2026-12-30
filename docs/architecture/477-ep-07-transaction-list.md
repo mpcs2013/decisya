@@ -599,9 +599,11 @@ write `package.json` (no new npm package is needed); nobody changes the BFF, the
     add and a category change between pages do not repeat or drop a row that kept its position; the count equals the
     lines across all pages when nothing changes.
   - Body refusals: not JSON, wrong content type or charset, over 4 KiB, unknown or duplicate member, `"50"` as a string,
-    25, a bad or upper-case id, a bad date, From after To, `subcategoryId` without `categoryId`, `uncategorised` with a
+    25, a bad id, a bad date, From after To, `subcategoryId` without `categoryId`, `uncategorised` with a
     category, an 81-scalar payee, a lone surrogate, a noncharacter, `""` as cursor: each 400 with its code and no echo,
     none a 500. Filters given only as query parameters change nothing.
+  - Correction 2026-12-30 (Marco: "approve dropping upper-case from G2 and G3 as recommended"): an upper-case id is not
+    refused; it is the same uuid under `TryReadOptionalId`'s rule and answers like any other id.
   - Payee: G1 Story 3 rows, `100%`, `_`, `\`, `İ`, precomposed versus decomposed.
   - A balance adjustment listed and counted, left out by payee and every category filter; pending and expired deletions
     neither listed nor counted; after a search the expired rows are still there and no audit row was written.

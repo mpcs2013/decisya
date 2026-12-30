@@ -22,6 +22,7 @@
 - Dependency audit: no output was given in my brief, so it is reported missing. #477 adds no package (G2, "Packages: none"; no Postgres extension), so this does not change G3. G6 needs the orchestrator's `dotnet list package --vulnerable --include-transitive` and `npm audit` (from `src/Decisya.Web`) output.
 - Key change: none (no trust file, `lock.*` or `usage.project_id` in the diff).
 - Reviewer: security-reviewer agent, 2026-12-30, G3. Reads only; no network fetch; the manifest is not edited.
+- Correction 2026-12-30 (Marco: "approve dropping upper-case from G2 and G3 as recommended"): M477-03 (a) no longer lists an upper-case id as a 400. The search reuses `TransactionInput.TryReadOptionalId` (`Guid.TryParseExact(text, "D")`), which accepts either case, so an upper-case id is the same uuid and answers through the tenant filter like any other (M477-01 (b)). No rating changes.
 
 ## Verdict
 
@@ -133,7 +134,7 @@ G4 backend-dev (`TransactionSearchInput`, `PayeeSearchText`, `TextKey`, `Transac
   - not JSON; a wrong content type or charset;
   - over 4 KiB, with a `Content-Length` and again chunked without one;
   - an unknown or duplicate member; `"50"` as a string; `25`; `null` for `uncategorised`; nesting deeper than `MaxDepth`;
-  - a bad or upper-case id; a bad date; From after To; `subcategoryId` without `categoryId`; `uncategorised` with a category member.
+  - a bad id; a bad date; From after To; `subcategoryId` without `categoryId`; `uncategorised` with a category member.
 - (b) **Unicode in the payee text:** each case below answers 400 `ledger.payee_filter_invalid` or `ledger.body_invalid`, never a 500 and never an exception log:
   - a lone high and a lone low surrogate, sent as JSON `\u` escapes;
   - U+FFFE and U+FDD0;
