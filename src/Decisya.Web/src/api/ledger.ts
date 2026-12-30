@@ -599,8 +599,15 @@ export const CATEGORY_CODES = {
 export const WIRE_CATEGORY_NAME_KEYS = ['name'] as const;
 export const WIRE_MOVE_SUBCATEGORY_KEYS = ['categoryId'] as const;
 export const WIRE_CATEGORY_USAGE_KEYS = ['used', 'limit'] as const;
-export const WIRE_SUBCATEGORY_KEYS = ['id', 'categoryId', 'name', 'transactionCount'] as const;
-export const WIRE_CATEGORY_KEYS = ['id', 'name', 'transactionCount', 'subcategories', 'subcategoryUsage'] as const;
+export const WIRE_SUBCATEGORY_KEYS = ['id', 'categoryId', 'name', 'transactionCount', 'favourite'] as const;
+export const WIRE_CATEGORY_KEYS = [
+  'id',
+  'name',
+  'transactionCount',
+  'subcategories',
+  'subcategoryUsage',
+  'favourite',
+] as const;
 export const WIRE_CATEGORY_LIST_KEYS = ['categories', 'usage', 'starterSet'] as const;
 
 // The starter set (#462). Its names are server data: the client keeps no copy of any of them.
@@ -638,6 +645,8 @@ export interface WireSubcategory {
   readonly categoryId: string;
   readonly name: string;
   readonly transactionCount: number;
+  /** The caller's own mark (#463); it says nothing about another person. */
+  readonly favourite: boolean;
 }
 export interface WireCategory {
   readonly id: string;
@@ -645,6 +654,7 @@ export interface WireCategory {
   readonly transactionCount: number;
   readonly subcategories: readonly WireSubcategory[];
   readonly subcategoryUsage: WireCategoryUsage;
+  readonly favourite: boolean;
 }
 export interface WireCategoryList {
   readonly categories: readonly WireCategory[];
@@ -939,7 +949,7 @@ function transactionPayload(input: TransactionInput): WireCreateTransactionReque
   };
 }
 
-function bodylessRequest(method: 'GET' | 'POST' | 'DELETE', headers?: Record<string, string>): RequestInit {
+function bodylessRequest(method: 'GET' | 'POST' | 'PUT' | 'DELETE', headers?: Record<string, string>): RequestInit {
   return { method, ...(headers === undefined ? {} : { headers }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
 }
 
@@ -1381,6 +1391,7 @@ export interface Subcategory {
   readonly categoryId: string;
   readonly name: string;
   readonly transactionCount: number;
+  readonly favourite: boolean;
 }
 export interface Category {
   readonly id: string;
@@ -1388,6 +1399,7 @@ export interface Category {
   readonly transactionCount: number;
   readonly subcategories: readonly Subcategory[];
   readonly subcategoryUsage: CategoryUsage;
+  readonly favourite: boolean;
 }
 export interface StarterCategory {
   readonly name: string;
@@ -1460,11 +1472,14 @@ export function parseSubcategory(body: unknown): Subcategory | null {
   if (!isRecord(body) || !hasKeys(body, WIRE_SUBCATEGORY_KEYS)) {
     return null;
   }
-  const { id, categoryId, name, transactionCount } = body;
+  const { id, categoryId, name, transactionCount, favourite } = body;
   if (!isCanonicalId(id) || !isCanonicalId(categoryId) || typeof name !== 'string' || !isCount(transactionCount)) {
     return null;
   }
-  return { id, categoryId, name, transactionCount };
+  if (typeof favourite !== 'boolean') {
+    return null;
+  }
+  return { id, categoryId, name, transactionCount, favourite };
 }
 
 /** A category with its sub-categories; each of them must name this category as its parent. */
@@ -1472,8 +1487,11 @@ export function parseCategory(body: unknown): Category | null {
   if (!isRecord(body) || !hasKeys(body, WIRE_CATEGORY_KEYS)) {
     return null;
   }
-  const { id, name, transactionCount, subcategories: rawSubcategories } = body;
+  const { id, name, transactionCount, subcategories: rawSubcategories, favourite } = body;
   if (!isCanonicalId(id) || typeof name !== 'string' || !isCount(transactionCount)) {
+    return null;
+  }
+  if (typeof favourite !== 'boolean') {
     return null;
   }
   const subcategoryUsage = parseCategoryUsage(body.subcategoryUsage);
@@ -1488,7 +1506,7 @@ export function parseCategory(body: unknown): Category | null {
     }
     subcategories.push(subcategory);
   }
-  return { id, name, transactionCount, subcategories, subcategoryUsage };
+  return { id, name, transactionCount, subcategories, subcategoryUsage, favourite };
 }
 
 // The fixed shape of the starter set: the offer's own text states it, so anything else fails.
@@ -1754,6 +1772,39 @@ export async function moveSubcategory(
         : { kind: 'moved', subcategory };
     }
     return await categoryRefusal(response, MOVE_RULES);
+  } catch {
+    return FAILED;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Favourites (#463): one person's own mark on an entry. No body, no confirm header. The answer
+// holds no state: the pressed state always comes from the next read of the list.
+// ---------------------------------------------------------------------------------------------
+
+export type FavouriteLevel = 'category' | 'subcategory';
+export type SetFavouriteResult = { readonly kind: 'saved' } | { readonly kind: 'not-found' } | LedgerFailure;
+
+export async function setFavourite(
+  level: FavouriteLevel,
+  id: string,
+  marked: boolean,
+  deps: LedgerDeps = defaultDeps,
+): Promise<SetFavouriteResult> {
+  if (!CANONICAL_UUID.test(id)) {
+    return FAILED;
+  }
+  const base = level === 'category' ? CATEGORIES_API_PATH : SUBCATEGORIES_API_PATH;
+  try {
+    const response = await deps.fetch(
+      `${base}/${id}/favourite`,
+      bodylessRequest(marked ? 'PUT' : 'DELETE'),
+      deps.onForbidden,
+    );
+    if (response.status === 204) {
+      return { kind: 'saved' };
+    }
+    return response.status === 404 ? { kind: 'not-found' } : failureOf(response.status);
   } catch {
     return FAILED;
   }

@@ -98,6 +98,10 @@ describe('the proof sets', () => {
     // #461 (R-W47): the category leg, on both paths.
     'category-created',
     'subcategory-created',
+    // #463: the three favourite facts of the same leg.
+    'favourite-marked',
+    'favourite-first-in-form',
+    'favourite-unmarked',
     'choice-assigned-listed',
     'subcategory-deleted-keeps-category',
     'category-deleted-uncategorised',
@@ -211,9 +215,9 @@ describe('the category leg (#461, R-W47)', () => {
     expect(CATEGORY_LEG_SKIPPED_REASON).toBe('skipped: the space has no free category place');
   });
 
-  it('takes the five facts out of the set only when the leg is skipped', () => {
+  it('takes the eight facts out of the set only when the leg is skipped', () => {
     const rest = REQUIRED_TRANSACTIONS_FACTS['own-accounts'].filter((fact) => !CATEGORY_LEG_FACTS.includes(fact));
-    expect(CATEGORY_LEG_FACTS).toHaveLength(5);
+    expect(CATEGORY_LEG_FACTS).toHaveLength(8);
     expect(compareTransactionsFacts('own-accounts', new Set(rest), false)).toEqual({ missing: [], extra: [] });
     expect(compareTransactionsFacts('own-accounts', new Set(rest)).missing).toEqual([...CATEGORY_LEG_FACTS]);
     expect(

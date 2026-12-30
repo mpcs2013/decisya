@@ -13,9 +13,17 @@ import { exponentOf } from '../money/currencies';
 import { minorToMajorText } from '../money/minor-units';
 import { isolatedText } from '../shared/isolated-text';
 import { ProblemAlert } from '../shared/ProblemAlert';
-import { editFailureView, type AlertView } from './alert-view';
+import { editFailureView, favouriteFailureView, type AlertView } from './alert-view';
+import type { FavouriteHooks } from './CategoryFields';
 import { focusField, TransactionFields, useFieldRefs } from './TransactionFields';
-import { choiceOf, hasMissing, heldChoice, type CategoryChoice, type CategoryListState } from './category-model';
+import {
+  choiceOf,
+  hasMissing,
+  heldChoice,
+  withoutFavouriteGone,
+  type CategoryChoice,
+  type CategoryListState,
+} from './category-model';
 import {
   validateAdjustmentEdit,
   validateAmount,
@@ -26,6 +34,7 @@ import {
 import {
   CANCEL_ACTION,
   CATEGORY_STALE,
+  FAVOURITE_GONE,
   HEADING_EDIT,
   HEADING_EDIT_ADJUSTMENT,
   LABEL_ACCOUNT,
@@ -103,8 +112,29 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
   const [conflict, setConflict] = useState(false);
   const [moveNote, setMoveNote] = useState('');
   const [busy, setBusy] = useState(false);
+  /** What the last star toggle's failure said (#463), apart from a version conflict's alert. */
+  const [favouriteAlert, setFavouriteAlert] = useState<AlertView | null>(null);
 
-  const source = accounts.find((account) => account.id === currentAccountId);
+  const favourites: FavouriteHooks = {
+    deps,
+    refreshCategories,
+    onFavouriteGone: (next) => {
+      if (next.kind === 'ready') {
+        setErrors((previous) => ({ ...previous, category: FAVOURITE_GONE }));
+        focusField(refs, 'category');
+      } else {
+        setFavouriteAlert({ text: FAVOURITE_GONE, signIn: false });
+      }
+    },
+    onFavouriteFailure: (failure) => {
+      setFavouriteAlert(failure === null ? null : favouriteFailureView(failure));
+      if (failure === null) {
+        setErrors(withoutFavouriteGone);
+      }
+    },
+  };
+
+  const source =accounts.find((account) => account.id === currentAccountId);
   const destination = accounts.find((account) => account.id === selected) ?? source;
   const sourceCurrency = source?.currency ?? line.amount.currency;
   // The currency is read from the account selected now, never from an earlier parse (A1).
@@ -232,6 +262,7 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
     }
     setErrors({});
     setAlert(null);
+    setFavouriteAlert(null);
     onSubmitStart();
     inFlight.current = true;
     setBusy(true);
@@ -290,6 +321,7 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
           currency={currency}
           refs={refs}
           categories={categories}
+          favourites={favourites}
           onChange={(next) => {
             setValues(next);
             if (errors.amount !== undefined && next.amount !== values.amount) {
@@ -342,6 +374,7 @@ export function EditTransactionDialog(props: EditTransactionDialogProps): ReactE
             </button>
           </div>
         ) : null}
+        {favouriteAlert !== null ? <ProblemAlert text={favouriteAlert.text} signIn={favouriteAlert.signIn} /> : null}
         {alert !== null ? <ProblemAlert text={alert.text} signIn={alert.signIn} /> : null}
         <div className="actions">
           <button type="button" className="secondary" onClick={cancel}>

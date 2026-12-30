@@ -108,13 +108,18 @@ describe('the audited list covers the accounts screen in every state (#342, R-W1
 });
 
 describe('the audited list covers the transactions page in every state (#417, R-W29; #394, R-W40)', () => {
-  it('names twenty-five distinct states: eleven of #417, ten of #394 and four of #461 (R-W47)', () => {
-    expect(TRANSACTIONS_STATES).toHaveLength(25);
-    expect(new Set(TRANSACTIONS_STATES).size).toBe(25);
+  it('names twenty-eight distinct states: eleven of #417, ten of #394, four of #461 and three of #463 (R-W47)', () => {
+    expect(TRANSACTIONS_STATES).toHaveLength(28);
+    expect(new Set(TRANSACTIONS_STATES).size).toBe(28);
+    expect(TRANSACTIONS_STATES.slice(25)).toEqual([
+      'transactions-favourites-add',
+      'transactions-favourites-edit',
+      'transactions-favourite-gone',
+    ]);
   });
 
   it('names the four states of #461 (R-W47)', () => {
-    expect(TRANSACTIONS_STATES.slice(21)).toEqual([
+    expect(TRANSACTIONS_STATES.slice(21, 25)).toEqual([
       'transactions-category-controls',
       'transactions-category-lines',
       'transactions-category-stale',
@@ -180,10 +185,15 @@ describe('the audited list covers the transactions page in every state (#417, R-
 });
 
 describe('the audited list covers the categories page in every state (#461, R-W47)', () => {
-  it('names eighteen distinct states: eleven of #461 and seven of #462 (R-W47)', () => {
-    expect(CATEGORIES_STATES).toHaveLength(18);
-    expect(new Set(CATEGORIES_STATES).size).toBe(18);
-    expect(CATEGORIES_STATES.slice(11)).toEqual([
+  it('names twenty-one distinct states: eleven of #461, seven of #462 and three of #463 (R-W47)', () => {
+    expect(CATEGORIES_STATES).toHaveLength(21);
+    expect(new Set(CATEGORIES_STATES).size).toBe(21);
+    expect(CATEGORIES_STATES.slice(18)).toEqual([
+      'categories-favourites-owner',
+      'categories-favourites-member',
+      'categories-favourite-gone',
+    ]);
+    expect(CATEGORIES_STATES.slice(11, 18)).toEqual([
       'categories-offer-en',
       'categories-offer-de',
       'categories-offer-fr',

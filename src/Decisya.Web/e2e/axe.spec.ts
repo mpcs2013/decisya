@@ -226,6 +226,8 @@ for (const audited of auditedPages) {
       audited.state === 'categories-offer-failed' ||
       audited.state === 'transactions-category-stale' ||
       audited.state === 'transactions-categories-unavailable' ||
+      audited.state === 'categories-favourite-gone' || // #463: the stubbed 404s of a mark
+      audited.state === 'transactions-favourite-gone' ||
       audited.state === 'transactions-not-found'; // the stubbed 404 of the register
 
     await reachState(page, baseURL, audited);

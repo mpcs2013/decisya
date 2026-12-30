@@ -292,6 +292,11 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
         { "ledger.starter_set.decline", null, false, "ck_audit_records_subject" },
         { "ledger.starter_set.accept", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
         { "ledger.starter_set.withdraw", null, false, "ck_audit_records_action" },
+        // Issue #463: the two favourite actions need a subject and no feature key.
+        { "ledger.favourite.mark", null, false, "ck_audit_records_subject" },
+        { "ledger.favourite.unmark", null, false, "ck_audit_records_subject" },
+        { "ledger.favourite.mark", "forecasting.scenarios", true, "ck_audit_records_feature_key" },
+        { "ledger.favourite.toggle", null, false, "ck_audit_records_action" },
         { "ledger.account.purge", null, false, "ck_audit_records_action" },
         { "ledger.transaction.purge", null, false, "ck_audit_records_action" },
     };
@@ -344,12 +349,14 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             (await InsertRawAuditRowAsync(connectionString, "ledger.subcategory.delete", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.starter_set.accept", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "ledger.starter_set.decline", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.favourite.mark", null, Guid.CreateVersion7(), ct)).Should().Be(1);
+            (await InsertRawAuditRowAsync(connectionString, "ledger.favourite.unmark", null, Guid.CreateVersion7(), ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.trial.start", null, null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.grant", "forecasting.scenarios", null, ct)).Should().Be(1);
             (await InsertRawAuditRowAsync(connectionString, "entitlements.override.revoke", "forecasting.scenarios", null, ct)).Should().Be(1);
         }
 
-        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(46, "23 actions, once per connection");
+        (await h.AuditRowTextsAsync(ct)).Should().HaveCount(50, "25 actions, once per connection");
     }
 
     [Fact]
@@ -370,8 +377,9 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
                 .Should().Be(1, name);
         }
 
-        // M462-05 (a): read from the database catalog after the migration, the checks list exactly codes 1 to 23
-        // (issue #413 added five, #394 one, #460 seven, #462 two) and, for the subject, exactly the ledger family's twenty.
+        // M462-05 (a) and M463-04 (a): read from the database catalog after the migration, the checks list exactly codes
+        // 1 to 25 (issue #413 added five, #394 one, #460 seven, #462 two, #463 two) and, for the subject, exactly the
+        // ledger family's twenty-two.
         string[] ledgerCodes =
         [
             "ledger.account.create", "ledger.account.rename", "ledger.account.currency_change",
@@ -381,6 +389,7 @@ public sealed class LedgerAuditTests(PostgresFixture pg)
             "ledger.category.create", "ledger.category.rename", "ledger.category.delete", "ledger.subcategory.create",
             "ledger.subcategory.rename", "ledger.subcategory.move", "ledger.subcategory.delete",
             "ledger.starter_set.accept", "ledger.starter_set.decline",
+            "ledger.favourite.mark", "ledger.favourite.unmark",
         ];
         string[] entitlementCodes = ["entitlements.trial.start", "entitlements.override.grant", "entitlements.override.revoke"];
 

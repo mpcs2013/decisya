@@ -61,6 +61,12 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
         // Issue #462: the two starter set answers (the decline reads no body), same rule as above.
         ("POST", "/api/ledger/category-starter-set/accept", """{"language":"en"}"""),
         ("POST", "/api/ledger/category-starter-set/decline", null),
+
+        // Issue #463: the four favourite operations (no body is read), same rule as above.
+        ("PUT", "/api/ledger/categories/{categoryId}/favourite", null),
+        ("DELETE", "/api/ledger/categories/{categoryId}/favourite", null),
+        ("PUT", "/api/ledger/subcategories/{subcategoryId}/favourite", null),
+        ("DELETE", "/api/ledger/subcategories/{subcategoryId}/favourite", null),
     ];
 
     private const string CategoryNameBody = """{"name":"Canary category"}""";

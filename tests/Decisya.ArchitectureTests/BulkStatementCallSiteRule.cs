@@ -41,10 +41,12 @@ public static class BulkStatementCallSiteRule
         CategoryRemovalType + "ClearSubcategoryAsync",
     ];
 
-    /// <summary>The Ledger's exact bulk-delete set (R-413-1, extended by #460 R-460-1).</summary>
+    /// <summary>The Ledger's exact bulk-delete set (R-413-1, extended by #460 R-460-1 and #463 R-463-2).</summary>
     public static IReadOnlyCollection<string> LedgerDeleteSites { get; } =
     [
         LedgerPurgeSite,
+        CategoryRemovalType + "DeleteFavouritesOfCategoryAsync",
+        CategoryRemovalType + "DeleteFavouritesOfSubcategoryAsync",
         CategoryRemovalType + "DeleteCategoryAsync",
         CategoryRemovalType + "DeleteSubcategoriesOfAsync",
         CategoryRemovalType + "DeleteSubcategoryAsync",

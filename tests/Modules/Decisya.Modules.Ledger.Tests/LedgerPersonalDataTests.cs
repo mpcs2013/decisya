@@ -1,6 +1,7 @@
 using System.Reflection;
 using Decisya.Modules.Ledger.Contracts;
 using Decisya.Modules.Ledger.Domain;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Observability;
 using Microsoft.Extensions.Logging;
 
@@ -95,6 +96,20 @@ public sealed class LedgerPersonalDataTests
         parameters.Should().NotBeEmpty();
         parameters.Should().NotContain(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(StarterSetLanguage));
         parameters.Should().NotContain(p => p.Name!.Contains("language", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ---- issue #463, R-463-10: whose mark it is reaches no log or telemetry member ----
+
+    [Theory]
+    [InlineData("Decisya.Modules.Ledger.Application.LedgerLog")]
+    [InlineData("Decisya.Modules.Ledger.Application.LedgerTelemetry")]
+    public void No_LedgerLog_or_LedgerTelemetry_member_takes_a_person_id(string typeName)
+    {
+        var type = typeof(LedgerModule).Assembly.GetType(typeName, throwOnError: true)!;
+        var parameters = type.GetMethods(AllDeclared).SelectMany(m => m.GetParameters()).ToList();
+
+        parameters.Should().NotBeEmpty();
+        parameters.Should().NotContain(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(PersonId));
     }
 
     // ---- the compiled log messages ----

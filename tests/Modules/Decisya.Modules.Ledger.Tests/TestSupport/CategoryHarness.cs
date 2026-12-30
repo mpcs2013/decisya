@@ -1,7 +1,9 @@
 using Decisya.Modules.Ledger.Application;
 using Decisya.Modules.Ledger.Domain;
 using Decisya.SharedKernel;
+using Decisya.SharedKernel.Identity;
 using Decisya.SharedKernel.Tenancy;
+using Decisya.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 
@@ -44,6 +46,26 @@ internal static class CategoryHarness
 
     public static Task<CategoryCommandResult> DeleteSubAsync(this LedgerHarness h, TenantId tenant, Guid id, CancellationToken ct) =>
         RunAsync<DeleteSubcategoryHandler>(h, tenant, x => x.HandleAsync(new DeleteSubcategory(id), ct));
+
+    /// <summary>
+    /// One mark or unmark as one request of <paramref name="person"/> (issue #463). The person is set on the scope's own
+    /// caller, so parallel requests of two people never share the harness-wide <see cref="LedgerHarness.CallerPerson"/>.
+    /// </summary>
+    public static async Task<CategoryCommandResult> SetFavouriteAsync(
+        this LedgerHarness h, TenantId tenant, PersonId person, FavouriteLevel level, Guid entryId, bool marked, CancellationToken ct)
+    {
+        using var scope = h.Scope(tenant);
+        scope.ServiceProvider.GetRequiredService<TestCurrentCaller>().Person = person;
+        return await scope.ServiceProvider.GetRequiredService<SetFavouriteHandler>()
+            .HandleAsync(new SetFavourite(level, entryId, marked), ct);
+    }
+
+    /// <summary>Every stored mark, any space, as <c>tenant|person|category|subcategory</c> ("-" for none), as the owner.</summary>
+    public static Task<List<string>> FavouriteRowsAsync(this LedgerHarness h, CancellationToken ct) =>
+        h.QueryAsOwnerAsync(
+            "SELECT tenant_id::text || '|' || person_id::text || '|' || coalesce(category_id::text, '-') || '|' || " +
+            "coalesce(subcategory_id::text, '-') FROM ledger.category_favourites ORDER BY 1",
+            ct);
 
     public static async Task<Guid> CategoryOkAsync(this LedgerHarness h, TenantId tenant, string name, CancellationToken ct)
     {

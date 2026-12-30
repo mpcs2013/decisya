@@ -99,7 +99,8 @@ internal sealed class CreateCategoryHandler(
             cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        var dto = CategoryMapper.ToDto(new CategoryRow(category.Id, category.Name, 0, []));
+        // A new id has no mark.
+        var dto = CategoryMapper.ToDto(new CategoryRow(category.Id, category.Name, 0, [], Favourite: false));
         return new CategoryCommandResult(CategoryOutcome.Succeeded, dto, null, category.Id);
     }
 }

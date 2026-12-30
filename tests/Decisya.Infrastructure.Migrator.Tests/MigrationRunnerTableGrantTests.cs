@@ -14,17 +14,19 @@ public sealed class MigrationRunnerTableGrantTests
     private const string History = "__EFMigrationsHistory";
 
     [Fact]
-    public void The_ledger_role_holds_exactly_four_per_table_DELETE_grants_on_accounts_transactions_categories_and_subcategories()
+    public void The_ledger_role_holds_exactly_five_per_table_DELETE_grants_on_accounts_transactions_categories_subcategories_and_favourites()
     {
         // #413 G2 R-413-9: DELETE on accounts (#393) and on transactions (the purge of expired deletions); #460 adds the
-        // two category levels; never on payees (G2 Q-5 A), account_books or category_books.
+        // two category levels and #463 the favourites; never on payees (G2 Q-5 A), account_books or category_books.
         MigrationRunner.LedgerTableGrants.Should().BeEquivalentTo(
         [
             new MigrationRunner.TableGrant(LedgerModule.AccountsTable, "DELETE"),
             new MigrationRunner.TableGrant(LedgerModule.TransactionsTable, "DELETE"),
             new MigrationRunner.TableGrant(LedgerModule.CategoriesTable, "DELETE"),
             new MigrationRunner.TableGrant(LedgerModule.SubcategoriesTable, "DELETE"),
+            new MigrationRunner.TableGrant(LedgerModule.CategoryFavouritesTable, "DELETE"),
         ]);
+        LedgerModule.CategoryFavouritesTable.Should().Be("category_favourites");
         LedgerModule.AccountsTable.Should().Be("accounts");
         LedgerModule.TransactionsTable.Should().Be("transactions");
         LedgerModule.CategoriesTable.Should().Be("categories");

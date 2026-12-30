@@ -75,12 +75,19 @@ export type AuditedState =
   | 'categories-offer-stale'
   | 'categories-offer-failed'
   | 'categories-member-offer-hidden'
+  // #463: the star toggles on both pages.
+  | 'categories-favourites-owner'
+  | 'categories-favourites-member'
+  | 'categories-favourite-gone'
+  | 'transactions-favourites-add'
+  | 'transactions-favourites-edit'
+  | 'transactions-favourite-gone'
   /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
   | 'alice-transactions-denied';
 
 /**
  * The states of the transactions page that axe audits: the eleven of #417 (D10, R-W29), the ten of
- * #394 (D10, R-W40) and the four of #461 (D8, R-W47).
+ * #394 (D10, R-W40), the four of #461 (D8, R-W47) and the three of #463.
  */
 export const TRANSACTIONS_STATES = [
   'transactions-empty',
@@ -108,9 +115,12 @@ export const TRANSACTIONS_STATES = [
   'transactions-category-lines',
   'transactions-category-stale',
   'transactions-categories-unavailable',
+  'transactions-favourites-add',
+  'transactions-favourites-edit',
+  'transactions-favourite-gone',
 ] as const satisfies readonly AuditedState[];
 
-/** The eighteen states of /categories that axe audits: eleven of #461 (R-W47), seven of #462. */
+/** The twenty-one states of /categories that axe audits: eleven of #461 (R-W47), seven of #462, three of #463. */
 export const CATEGORIES_STATES = [
   'categories-empty',
   'categories-listed-owner',
@@ -130,6 +140,9 @@ export const CATEGORIES_STATES = [
   'categories-offer-stale',
   'categories-offer-failed',
   'categories-member-offer-hidden',
+  'categories-favourites-owner',
+  'categories-favourites-member',
+  'categories-favourite-gone',
 ] as const satisfies readonly AuditedState[];
 
 /** The account the stubbed transaction states open, and one the stubs answer 404 for. Synthetic ids. */
@@ -298,6 +311,25 @@ const TRANSACTIONS_ROWS: readonly AuditedPage[] = [
     name: 'transactions page, categories not loaded',
     path: transactionsPath,
     state: 'transactions-categories-unavailable',
+    kind: 'route',
+  },
+  // #463: favourites first and the star toggles in the two forms.
+  {
+    name: 'transactions page, add form with favourites first and a marked category',
+    path: transactionsPath,
+    state: 'transactions-favourites-add',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, edit dialog with a marked sub-category',
+    path: transactionsPath,
+    state: 'transactions-favourites-edit',
+    kind: 'route',
+  },
+  {
+    name: 'transactions page, a marked entry that no longer exists',
+    path: transactionsPath,
+    state: 'transactions-favourite-gone',
     kind: 'route',
   },
   // The denial page of the same address, with its own stub: ledger.transactions is false (R-W29).

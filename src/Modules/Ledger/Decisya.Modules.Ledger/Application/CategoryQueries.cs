@@ -13,9 +13,10 @@ namespace Decisya.Modules.Ledger.Application;
 /// transaction. A count covers live transactions only. The write handlers use the static readers inside their own
 /// transaction. A list with no category reads the book in a second statement, after the categories (issue #462): a
 /// book read as pending at that point means the space had never held a category then, so an open offer is never shown
-/// wrongly.
+/// wrongly. Each entry's <c>Favourite</c> is the viewer's own mark only (issue #463, NFR-106).
 /// </summary>
-internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant, ILogger<CategoryQueries> logger)
+internal sealed class CategoryQueries(
+    LedgerDbContext db, ICurrentTenant tenant, ICurrentCaller caller, ILogger<CategoryQueries> logger)
 {
     public async Task<CategoryListResponse> ListAsync(CancellationToken cancellationToken)
     {
@@ -23,7 +24,7 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
 
         try
         {
-            var rows = await ReadAsync(db, null, cancellationToken).ConfigureAwait(false);
+            var rows = await ReadAsync(db, null, caller, cancellationToken).ConfigureAwait(false);
 
             // The order matters (G3 M462-04 (c)): the categories first, then the book.
             var offered = false;
@@ -57,7 +58,7 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
 
         try
         {
-            var rows = await ReadAsync(db, categoryId, cancellationToken).ConfigureAwait(false);
+            var rows = await ReadAsync(db, categoryId, caller, cancellationToken).ConfigureAwait(false);
             if (rows.Count == 0)
             {
                 LedgerTelemetry.SetResult(span, LedgerTelemetry.ResultRefused);
@@ -81,8 +82,9 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
 
     /// <summary>Every category of the space, or only <paramref name="categoryId"/>, unsorted.</summary>
     internal static async Task<List<CategoryRow>> ReadAsync(
-        LedgerDbContext db, Guid? categoryId, CancellationToken cancellationToken)
+        LedgerDbContext db, Guid? categoryId, ICurrentCaller viewer, CancellationToken cancellationToken)
     {
+        var person = viewer.PersonId;
         var categories = db.Categories.AsNoTracking();
         if (categoryId is { } only)
         {
@@ -103,8 +105,10 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
                         s.CategoryId,
                         s.Name,
                         TransactionCount = db.Transactions.Count(t => t.SubcategoryId == s.Id && t.DeletedAt == null),
+                        Favourite = db.CategoryFavourites.Any(f => f.SubcategoryId == s.Id && f.PersonId == person),
                     })
                     .ToList(),
+                Favourite = db.CategoryFavourites.Any(f => f.CategoryId == c.Id && f.PersonId == person),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -113,13 +117,16 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
             c.Id,
             c.Name,
             c.DirectCount,
-            c.Subcategories.ConvertAll(s => new SubcategoryRow(s.Id, s.CategoryId, s.Name, s.TransactionCount))));
+            c.Subcategories.ConvertAll(s =>
+                new SubcategoryRow(s.Id, s.CategoryId, s.Name, s.TransactionCount, s.Favourite)),
+            c.Favourite));
     }
 
     /// <summary>One sub-category with its count. The caller has already found it in this transaction.</summary>
     internal static async Task<SubcategoryRow> ReadSubcategoryAsync(
-        LedgerDbContext db, Guid subcategoryId, CancellationToken cancellationToken)
+        LedgerDbContext db, Guid subcategoryId, ICurrentCaller viewer, CancellationToken cancellationToken)
     {
+        var person = viewer.PersonId;
         var found = await db.Subcategories
             .AsNoTracking()
             .Where(s => s.Id == subcategoryId)
@@ -129,10 +136,11 @@ internal sealed class CategoryQueries(LedgerDbContext db, ICurrentTenant tenant,
                 s.CategoryId,
                 s.Name,
                 TransactionCount = db.Transactions.Count(t => t.SubcategoryId == s.Id && t.DeletedAt == null),
+                Favourite = db.CategoryFavourites.Any(f => f.SubcategoryId == s.Id && f.PersonId == person),
             })
             .SingleAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return new SubcategoryRow(found.Id, found.CategoryId, found.Name, found.TransactionCount);
+        return new SubcategoryRow(found.Id, found.CategoryId, found.Name, found.TransactionCount, found.Favourite);
     }
 }

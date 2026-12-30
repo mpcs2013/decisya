@@ -16,6 +16,7 @@ namespace Decisya.Modules.Ledger.Application;
 internal sealed class MoveSubcategoryHandler(
     LedgerDbContext db,
     ICurrentTenant tenant,
+    ICurrentCaller caller,
     IAuditWriter audit,
     ILogger<MoveSubcategoryHandler> logger)
 {
@@ -106,7 +107,7 @@ internal sealed class MoveSubcategoryHandler(
             tx.GetDbTransaction(),
             cancellationToken).ConfigureAwait(false);
 
-        var row = await CategoryQueries.ReadSubcategoryAsync(db, subcategoryId, cancellationToken).ConfigureAwait(false);
+        var row = await CategoryQueries.ReadSubcategoryAsync(db, subcategoryId, caller, cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return new CategoryCommandResult(CategoryOutcome.Succeeded, null, CategoryMapper.ToDto(row), subcategoryId);

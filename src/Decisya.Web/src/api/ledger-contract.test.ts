@@ -350,6 +350,26 @@ describe('ledger.json and the category part (#460)', () => {
     expect(sorted(Object.keys(operation?.responses ?? {}))).toEqual(sorted(statuses));
   });
 
+  it.each([
+    '/api/ledger/categories/{categoryId}/favourite',
+    '/api/ledger/subcategories/{subcategoryId}/favourite',
+  ])('%s has exactly a bodiless put and delete with their statuses and no confirm header (#463, R-W51)', (path) => {
+    const operations = document.paths[path] ?? {};
+    expect(sorted(Object.keys(operations))).toEqual(['delete', 'put']);
+    for (const verb of ['put', 'delete']) {
+      const operation = operations[verb];
+      expect(sorted(Object.keys(operation?.responses ?? {})), verb).toEqual(['204', '403', '404']);
+      expect(operation, verb).not.toHaveProperty('requestBody');
+      const headers = operation?.parameters?.filter((parameter) => parameter.in === 'header');
+      expect(headers?.map((parameter) => parameter.name), verb).toEqual(['X-XSRF-TOKEN']);
+    }
+  });
+
+  it.each(['SubcategoryDto', 'CategoryDto'])('%s: favourite is a required boolean (#463)', (name) => {
+    expect(schema(name).properties?.favourite?.type).toBe('boolean');
+    expect(schema(name).required).toContain('favourite');
+  });
+
   it.each(['/api/ledger/categories/{categoryId}', '/api/ledger/subcategories/{subcategoryId}'])(
     'requires the confirm header on DELETE %s',
     (path) => {

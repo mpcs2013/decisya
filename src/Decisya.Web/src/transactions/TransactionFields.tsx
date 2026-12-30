@@ -1,6 +1,6 @@
 import { useMemo, useRef, type ReactElement, type RefObject } from 'react';
 import type { Direction, TransactionKind } from '../api/ledger';
-import { CategoryFields } from './CategoryFields';
+import { CategoryFields, type FavouriteHooks } from './CategoryFields';
 import type { CategoryListState } from './category-model';
 import type { FieldErrors, FieldName, TransactionValues } from './form-model';
 import {
@@ -60,6 +60,8 @@ export interface TransactionFieldsProps {
   readonly refs: FieldRefs;
   /** The category list the page holds, for the two controls of an ordinary transaction. */
   readonly categories: CategoryListState;
+  /** For the star toggles beside the two controls (#463). */
+  readonly favourites: FavouriteHooks;
   readonly onChange: (next: TransactionValues) => void;
   /**
    * The kind of the transaction the fields are for (#394 A16, A17). A balance adjustment has no
@@ -74,7 +76,7 @@ export interface TransactionFieldsProps {
  * default; there is no currency control (the currency is the account's).
  */
 export function TransactionFields(props: TransactionFieldsProps): ReactElement {
-  const { idPrefix, values, errors, currency, refs, categories, onChange, kind = 'ordinary' } = props;
+  const { idPrefix, values, errors, currency, refs, categories, favourites, onChange, kind = 'ordinary' } = props;
   const ids = {
     date: `${idPrefix}-date`,
     dateHint: `${idPrefix}-date-hint`,
@@ -211,6 +213,7 @@ export function TransactionFields(props: TransactionFieldsProps): ReactElement {
             choice={values}
             error={errors.category}
             refs={refs}
+            favourites={favourites}
             onChange={(choice) => {
               onChange({ ...values, ...choice });
             }}

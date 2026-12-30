@@ -19,7 +19,7 @@ public static class LedgerModule
     /// <summary>The module's Postgres schema.</summary>
     public const string Schema = "ledger";
 
-    /// <summary>The least-privilege database role the API connects as (G2 D1): SELECT, INSERT and UPDATE on the schema; DELETE on <see cref="AccountsTable"/>, <see cref="TransactionsTable"/>, <see cref="CategoriesTable"/> and <see cref="SubcategoriesTable"/> only.</summary>
+    /// <summary>The least-privilege database role the API connects as (G2 D1): SELECT, INSERT and UPDATE on the schema; DELETE on <see cref="AccountsTable"/>, <see cref="TransactionsTable"/>, <see cref="CategoriesTable"/>, <see cref="SubcategoriesTable"/> and <see cref="CategoryFavouritesTable"/> only.</summary>
     public const string DatabaseRole = "decisya_ledger";
 
     /// <summary>The accounts table: a table the role may <c>DELETE</c> from (issue #393, M393-02).</summary>
@@ -39,6 +39,9 @@ public static class LedgerModule
 
     /// <summary>The category books table: the role may not <c>DELETE</c> from it (issue #460).</summary>
     public const string CategoryBooksTable = "category_books";
+
+    /// <summary>The per-person favourites table: the role may <c>DELETE</c> from it (issue #463, M463-03).</summary>
+    public const string CategoryFavouritesTable = "category_favourites";
 
     /// <summary>The default for the undo extension limit (the Api owns the setting <c>Ledger:UndoMaxExtensions</c>).</summary>
     public const int UndoMaxExtensionsDefault = UndoExtensionLimit.DefaultExtensions;
@@ -117,6 +120,7 @@ public static class LedgerModule
         services.AddScoped<DeleteSubcategoryHandler>();
         services.AddScoped<AcceptStarterSetHandler>();
         services.AddScoped<DeclineStarterSetHandler>();
+        services.AddScoped<SetFavouriteHandler>();
         services.AddScoped<CategoryQueries>();
 
         services.AddAuthorizationBuilder()
@@ -130,10 +134,11 @@ public static class LedgerModule
     }
 
     /// <summary>
-    /// Maps the twenty-seven <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
+    /// Maps the thirty-one <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
     /// currency, correct opening balance, delete), seven for transactions (add, read, edit, delete, undo, extend the
     /// undo, and the account's register), the two balance-adjustment operations (set balance, edit an adjustment),
-    /// nine for categories and sub-categories and the two starter set answers (accept, decline).
+    /// nine for categories and sub-categories, the two starter set answers (accept, decline) and the four favourite
+    /// operations (mark and unmark a category or a sub-category).
     /// </summary>
     public static RouteGroupBuilder MapLedgerEndpoints(this IEndpointRouteBuilder endpoints)
     {

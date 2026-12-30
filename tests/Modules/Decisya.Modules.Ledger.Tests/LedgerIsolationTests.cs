@@ -197,6 +197,46 @@ public sealed class LedgerIsolationTests(PostgresFixture pg)
         (await h.AuditRowsOfAsync(TenantA, ct)).Should().ContainSingle("only the seeding create is audited");
     }
 
+    /// <summary>Issue #463, G3 M463-01 (a): the same person, from another space, reaches no entry and no mark.</summary>
+    [Fact]
+    public async Task A_favourite_of_another_spaces_entry_is_not_found_and_changes_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await TransactionHarness.StartAsync(pg, ct);
+        var person = TransactionHarness.PersonA;
+        var category = await h.CategoryOkAsync(TenantA, "A category", ct);
+        var sub = await h.SubOkAsync(TenantA, category, "A sub", ct);
+        (FavouriteLevel Level, Guid Entry)[] entries = [(FavouriteLevel.Category, category), (FavouriteLevel.Subcategory, sub)];
+        foreach (var (level, entry) in entries)
+        {
+            (await h.SetFavouriteAsync(TenantA, person, level, entry, marked: true, ct)).Outcome.Should().Be(CategoryOutcome.Succeeded);
+        }
+
+        // Space B has a category book, so the entry's check is what refuses.
+        await h.CategoryOkAsync(TenantB, "B category", ct);
+        var rows = await h.FavouriteRowsAsync(ct);
+        rows.Should().HaveCount(2);
+        var auditBefore = await h.AuditRowsOfAsync(TenantA, ct);
+
+        foreach (var (level, entry) in entries)
+        {
+            foreach (var marked in new[] { true, false })
+            {
+                (await h.SetFavouriteAsync(TenantB, person, level, entry, marked, ct)).Outcome.Should().Be(CategoryOutcome.NotFound);
+            }
+        }
+
+        await using (var contextB = h.Context(TenantB))
+        {
+            (await contextB.CategoryFavourites.CountAsync(ct)).Should().Be(0);
+            (await contextB.CategoryFavourites.ExecuteDeleteAsync(ct)).Should().Be(0);
+        }
+
+        (await h.FavouriteRowsAsync(ct)).Should().Equal(rows);
+        (await h.AuditRowsOfAsync(TenantA, ct)).Should().BeEquivalentTo(auditBefore);
+        (await h.AuditRowsOfAsync(TenantB, ct)).Should().NotContain(r => r.Action.StartsWith("ledger.favourite.", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task The_module_persists_only_through_ITenantScoped_aggregates_in_the_ledger_schema()
     {
@@ -206,10 +246,10 @@ public sealed class LedgerIsolationTests(PostgresFixture pg)
 
         var entityTypes = db.Model.GetEntityTypes().ToList();
 
-        entityTypes.Should().HaveCount(7, "accounts, books, payees and transactions (#413), categories, sub-categories and category books (#460)");
+        entityTypes.Should().HaveCount(8, "accounts, books, payees and transactions (#413), categories, sub-categories and category books (#460), favourites (#463)");
         entityTypes.Should().OnlyContain(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType));
         entityTypes.Select(e => e.GetSchema()).Should().OnlyContain(s => s == "ledger");
         entityTypes.Select(e => e.GetTableName()).Should().BeEquivalentTo(
-            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books");
+            "accounts", "account_books", "payees", "transactions", "categories", "subcategories", "category_books", "category_favourites");
     }
 }

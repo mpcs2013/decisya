@@ -81,7 +81,8 @@ public sealed class LedgerOpeningDateRulesTests
 
         var names = requests.SelectMany(t => t.GetProperties().Select(p => p.Name)).ToList();
         names.Should().NotBeEmpty();
-        foreach (var forbidden in new[] { "today", "clock", "zone", "maxdays", "limit" })
+        // #463 (R-463-5): no request names a favourite or a person either.
+        foreach (var forbidden in new[] { "today", "clock", "zone", "maxdays", "limit", "favourite", "personid" })
         {
             names.Should().NotContain(n => n.Contains(forbidden, StringComparison.OrdinalIgnoreCase), forbidden);
         }
@@ -122,7 +123,7 @@ public sealed class LedgerOpeningDateRulesTests
 
         members.Should().BeEquivalentTo(
             "TelemetryName", "Schema", "DatabaseRole", "OwnerPolicy", "AccountsTable", "TransactionsTable", "PayeesTable",
-            "CategoriesTable", "SubcategoriesTable", "CategoryBooksTable",
+            "CategoriesTable", "SubcategoriesTable", "CategoryBooksTable", "CategoryFavouritesTable",
             "UndoMaxExtensionsDefault", "UndoMaxExtensionsMin", "UndoMaxExtensionsMax",
             "OpeningDateMaxDaysAheadDefault", "OpeningDateMaxDaysAheadMin", "OpeningDateMaxDaysAheadMax",
             "AddLedgerModule", "MapLedgerEndpoints");
@@ -157,6 +158,14 @@ public sealed class LedgerOpeningDateRulesTests
             .Should().BeEquivalentTo("en", "de", "fr", "pt");
         typeof(CategoryListResponse).GetConstructors().Single().GetParameters().Select(p => p.Name)
             .Should().Equal("Categories", "Usage", "StarterSet");
+
+        // R-463-5: each entry DTO ends with the caller's own flag.
+        typeof(SubcategoryDto).GetConstructors().Single().GetParameters().Select(p => p.Name)
+            .Should().Equal("Id", "CategoryId", "Name", "TransactionCount", "Favourite");
+        typeof(CategoryDto).GetConstructors().Single().GetParameters().Select(p => p.Name)
+            .Should().Equal("Id", "Name", "TransactionCount", "Subcategories", "SubcategoryUsage", "Favourite");
+        typeof(CategoryDto).GetProperty(nameof(CategoryDto.Favourite))!.PropertyType.Should().Be<bool>();
+        typeof(SubcategoryDto).GetProperty(nameof(SubcategoryDto.Favourite))!.PropertyType.Should().Be<bool>();
     }
 
     [Fact]

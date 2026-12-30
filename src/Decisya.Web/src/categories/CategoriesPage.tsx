@@ -7,9 +7,11 @@ import {
   moveSubcategory,
   renameCategory,
   renameSubcategory,
+  setFavourite,
   type CategoryList as CategoryListModel,
   type CategoryListResult,
   type DeleteEntryResult,
+  type FavouriteLevel,
   type LedgerDeps,
 } from '../api/ledger';
 import { fetchOwnRole, type OwnRole } from '../api/tenancy';
@@ -86,6 +88,8 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
   const [status, setStatus] = useState<Status | null>(null);
   const [pageAlert, setPageAlert] = useState<AlertView | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [favouriteBusy, setFavouriteBusy] = useState<ReadonlySet<string>>(new Set<string>());
+  const favouritesInFlight = useRef(new Set<string>());
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const alive = useRef(false);
@@ -284,6 +288,43 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
     }
   }
 
+  /**
+   * A star toggle (#463). Nothing changes on screen before the list is read again: the pressed state
+   * is the server's. A success says nothing in the status region; the pressed state is the answer.
+   */
+  async function handleFavourite(level: FavouriteLevel, id: string, marked: boolean): Promise<void> {
+    if (favouritesInFlight.current.has(id)) {
+      return;
+    }
+    favouritesInFlight.current.add(id);
+    setFavouriteBusy(new Set(favouritesInFlight.current));
+    setStatus(null);
+    setPageAlert(null);
+    try {
+      const result = await setFavourite(level, id, marked, deps);
+      if (!alive.current) {
+        return;
+      }
+      if (result.kind === 'not-found') {
+        setPageAlert(ENTRY_GONE_VIEW);
+      } else if (result.kind !== 'saved') {
+        setPageAlert(writeFailureView(result));
+        if (result.kind === 'forbidden') {
+          void rereadRole();
+        }
+      }
+      await reload();
+      if (!alive.current) {
+        return;
+      }
+      // A toggle that the read took away hands focus to the list heading.
+      setFocusKey(result.kind === 'not-found' ? LIST_HEADING : `${id}:favourite`);
+    } finally {
+      favouritesInFlight.current.delete(id);
+      setFavouriteBusy(new Set(favouritesInFlight.current));
+    }
+  }
+
   async function handleDeleted(target: DeleteTarget, result: DeleteEntryResult): Promise<void> {
     if (result.kind === 'deleted' || result.kind === 'not-found') {
       setDeleting(null);
@@ -380,6 +421,10 @@ export function CategoriesPage(props: CategoriesPageProps): ReactElement {
           onSubmitStart={onSubmitStart}
           onOutcome={(open, outcome) => {
             void handleOutcome(open, outcome);
+          }}
+          favouriteBusy={favouriteBusy}
+          onFavourite={(level, id, marked) => {
+            void handleFavourite(level, id, marked);
           }}
           keep={keep}
         />

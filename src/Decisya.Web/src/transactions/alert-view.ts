@@ -65,6 +65,11 @@ function commonFailure(failure: LedgerFailure, fallback: string, forbidden: stri
   }
 }
 
+/** The form's alert when a star toggle could not be saved (#463). */
+export function favouriteFailureView(failure: LedgerFailure): AlertView {
+  return commonFailure(failure, WRITE_FAILED, WRITE_FORBIDDEN);
+}
+
 /** The page's own alert when the account or the register could not be shown. */
 export function loadFailureView(failure: LedgerFailure): AlertView {
   return commonFailure(failure, LOAD_FAILED, LOAD_FORBIDDEN);

@@ -15,6 +15,7 @@ namespace Decisya.Modules.Ledger.Application;
 internal sealed class RenameCategoryHandler(
     LedgerDbContext db,
     ICurrentTenant tenant,
+    ICurrentCaller caller,
     IAuditWriter audit,
     ILogger<RenameCategoryHandler> logger)
 {
@@ -95,7 +96,7 @@ internal sealed class RenameCategoryHandler(
             tx.GetDbTransaction(),
             cancellationToken).ConfigureAwait(false);
 
-        var rows = await CategoryQueries.ReadAsync(db, categoryId, cancellationToken).ConfigureAwait(false);
+        var rows = await CategoryQueries.ReadAsync(db, categoryId, caller, cancellationToken).ConfigureAwait(false);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return new CategoryCommandResult(CategoryOutcome.Succeeded, CategoryMapper.ToDto(rows[0]), null, categoryId);

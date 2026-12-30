@@ -810,6 +810,102 @@
         "x-decisya-feature": "ledger.transactions"
       }
     },
+    "/api/ledger/categories/{categoryId}/favourite": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_MarkCategoryFavourite",
+        "parameters": [
+          { "name": "categoryId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      },
+      "delete": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_UnmarkCategoryFavourite",
+        "parameters": [
+          { "name": "categoryId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
+    "/api/ledger/subcategories/{subcategoryId}/favourite": {
+      "put": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_MarkSubcategoryFavourite",
+        "parameters": [
+          { "name": "subcategoryId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      },
+      "delete": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_UnmarkSubcategoryFavourite",
+        "parameters": [
+          { "name": "subcategoryId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
     "/api/ledger/category-starter-set/accept": {
       "post": {
         "tags": [ "LedgerEndpoints" ],
@@ -1157,24 +1253,26 @@
         }
       },
       "SubcategoryDto": {
-        "required": [ "id", "categoryId", "name", "transactionCount" ],
+        "required": [ "id", "categoryId", "name", "transactionCount", "favourite" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "categoryId": { "type": "string", "format": "uuid" },
           "name": { "type": "string" },
-          "transactionCount": { "type": "integer", "format": "int32" }
+          "transactionCount": { "type": "integer", "format": "int32" },
+          "favourite": { "type": "boolean" }
         }
       },
       "CategoryDto": {
-        "required": [ "id", "name", "transactionCount", "subcategories", "subcategoryUsage" ],
+        "required": [ "id", "name", "transactionCount", "subcategories", "subcategoryUsage", "favourite" ],
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "name": { "type": "string" },
           "transactionCount": { "type": "integer", "format": "int32" },
           "subcategories": { "type": "array", "items": { "$ref": "#/components/schemas/SubcategoryDto" } },
-          "subcategoryUsage": { "$ref": "#/components/schemas/CategoryUsageDto" }
+          "subcategoryUsage": { "$ref": "#/components/schemas/CategoryUsageDto" },
+          "favourite": { "type": "boolean" }
         }
       },
       "CategoryListResponse": {

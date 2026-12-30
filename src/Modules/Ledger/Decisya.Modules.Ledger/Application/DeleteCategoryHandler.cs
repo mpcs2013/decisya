@@ -75,6 +75,7 @@ internal sealed class DeleteCategoryHandler(
         await AccountLock.TakeAllInOrderAsync(db, cancellationToken).ConfigureAwait(false);
 
         await CategoryRemoval.ClearCategoryAsync(db, categoryId, cancellationToken).ConfigureAwait(false);
+        await CategoryRemoval.DeleteFavouritesOfCategoryAsync(db, categoryId, cancellationToken).ConfigureAwait(false);
         await CategoryRemoval.DeleteSubcategoriesOfAsync(db, categoryId, cancellationToken).ConfigureAwait(false);
         if (await CategoryRemoval.DeleteCategoryAsync(db, categoryId, cancellationToken).ConfigureAwait(false) != 1)
         {

@@ -7,11 +7,18 @@ import { categoryLimitText, subcategoryLimitText, transactionsUseText } from './
 // The categories page's pure parts (#461 D3, D5; M461-02 e).
 
 function subcategory(id: string, categoryId: string, name: string, transactionCount = 0): Subcategory {
-  return { id, categoryId, name, transactionCount };
+  return { id, categoryId, name, transactionCount, favourite: false };
 }
 
 function category(id: string, name: string, subcategories: Subcategory[] = [], transactionCount = 0): Category {
-  return { id, name, transactionCount, subcategories, subcategoryUsage: { used: subcategories.length, limit: null } };
+  return {
+    id,
+    name,
+    transactionCount,
+    subcategories,
+    subcategoryUsage: { used: subcategories.length, limit: null },
+    favourite: false,
+  };
 }
 
 const water = subcategory('s1', 'c2', 'Water', 4);
@@ -27,6 +34,11 @@ describe('moveTargets', () => {
   it('offers every other category in the server order, full ones included', () => {
     expect(moveTargets(list, water).map((target) => target.name)).toEqual(['Bills', 'Zoo']);
     expect(moveTargets({ ...list, categories: [travel] }, water)).toEqual([]);
+  });
+
+  it('keeps the server order when a target is a favourite (#463, R-W52)', () => {
+    const marked = { ...list, categories: [bills, travel, { ...category('c3', 'Zoo'), favourite: true }] };
+    expect(moveTargets(marked, water).map((target) => target.name)).toEqual(['Bills', 'Zoo']);
   });
 });
 

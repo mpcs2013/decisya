@@ -470,6 +470,16 @@ public sealed partial class LedgerEndpointPostgresTests
 
         list.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         create.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var entry = Guid.CreateVersion7().ToString("D");
+        foreach (var path in new[] { $"{Cats}/{entry}/favourite", $"{Subs}/{entry}/favourite" })
+        {
+            foreach (var method in new[] { HttpMethod.Put, HttpMethod.Delete })
+            {
+                using var favourite = await stack.SendAsync(method, path, space.Owner, space.Tenant);
+                favourite.StatusCode.Should().Be(HttpStatusCode.Forbidden, $"{method} {path}");
+            }
+        }
+
         (await stack.CountAsync("SELECT count(*) FROM ledger.categories")).Should().Be(0);
         (await stack.CountAsync("SELECT count(*) FROM audit.audit_records")).Should().Be(0);
     }
@@ -1395,6 +1405,11 @@ public sealed partial class LedgerEndpointPostgresTests
             (HttpMethod.Put, $"{Subs}/{water}/name", CatName("New")),
             (HttpMethod.Put, $"{Subs}/{water}/category", CatTarget(bills)),
             (HttpMethod.Delete, $"{Subs}/{water}", null),
+            // #463, M463-01 (d): the four favourite operations are behind the same gates.
+            (HttpMethod.Put, $"{Cats}/{bills}/favourite", null),
+            (HttpMethod.Delete, $"{Cats}/{bills}/favourite", null),
+            (HttpMethod.Put, $"{Subs}/{water}/favourite", null),
+            (HttpMethod.Delete, $"{Subs}/{water}/favourite", null),
         };
 
         foreach (var (method, path, body) in routes)
