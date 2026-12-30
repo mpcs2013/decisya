@@ -23,11 +23,10 @@ import { PageHeading } from './PageHeading';
 import { DENIED_HEADING, NOT_FOUND_HEADING, routes, type RouteDef } from './routes';
 import { loadSession, performSignOut, type Session } from './session';
 import { SiteFooter } from './SiteFooter';
+import { TransactionListPage } from './transaction-list/TransactionListPage';
 import { TransactionsRoute } from './transactions/TransactionsRoute';
 
 const NOT_BUILT = 'This feature is not built yet.';
-// M-3 (#417): the space-wide list is EP-07; until then the placeholder points to the accounts page.
-const SPACE_LIST_POINTER = 'Open an account on the Accounts page to see its transactions.';
 
 function BackToHome(): ReactElement {
   return (
@@ -105,13 +104,16 @@ function GatedPage(props: {
   if (route.view === 'transactions') {
     return <TransactionsRoute heading={route.heading} onForbidden={onForbidden} />;
   }
+  if (route.view === 'transaction-list') {
+    return <TransactionListPage heading={route.heading} onForbidden={onForbidden} />;
+  }
   if (route.view === 'categories') {
     return <CategoriesPage heading={route.heading} onForbidden={onForbidden} />;
   }
   return (
     <>
       <PageHeading heading={route.heading} />
-      <p>{route.path === '/transactions' ? SPACE_LIST_POINTER : NOT_BUILT}</p>
+      <p>{NOT_BUILT}</p>
     </>
   );
 }

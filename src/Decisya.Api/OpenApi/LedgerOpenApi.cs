@@ -610,7 +610,7 @@ public static class LedgerOpenApi
         ("CategoryUsageDto", "used", "int32"),
         ("SubcategoryDto", "transactionCount", "int32"),
         ("CategoryDto", "transactionCount", "int32"),
-        ("TransactionSearchPageDto", "total", "int32"),
+        ("TransactionSearchPageDto", "count", "int32"),
         ("TransactionSearchPageDto", "pageSize", "int32"),
     ];
 

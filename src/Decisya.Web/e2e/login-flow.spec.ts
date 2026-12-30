@@ -59,10 +59,8 @@ test('login, identity, navigation, denial and logout', async ({ page, baseURL, c
   if (transactionsAllowed) {
     await page.getByRole('link', { name: 'Transactions' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Transactions' })).toBeFocused();
-    // M-3 (#417): the space-wide list is EP-07; the page points to the accounts page.
-    await expect(
-      page.getByText('Open an account on the Accounts page to see its transactions.'),
-    ).toBeVisible();
+    // #477: the space's transaction list, on the real stack.
+    await expect(page.getByRole('button', { name: 'Apply filters', exact: true })).toBeVisible();
     await expect(page).toHaveTitle(/Transactions/);
   }
 

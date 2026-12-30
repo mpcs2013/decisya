@@ -16,6 +16,10 @@ export type TransactionsJourneyFact =
   | 'move-sentence'
   | 'move-put-200'
   | 'move-listed'
+  /** #477: the space list, filtered by part of a payee and by "Uncategorised", and its account link. */
+  | 'space-list-filtered'
+  /** #477: lines of two accounts in one list, newest first. */
+  | 'space-list-two-accounts'
   /** #394 method 2 on the journey's own EUR account, before its first transaction. */
   | 'set-balance-opening'
   /** #394 method 1 later, with X-XSRF-TOKEN observed; the adjustment is then deleted. */
@@ -123,6 +127,8 @@ const ALL_FACTS: readonly TransactionsJourneyFact[] = [
   'move-sentence',
   'move-put-200',
   'move-listed',
+  'space-list-filtered',
+  'space-list-two-accounts',
   'set-balance-opening',
   'set-balance-adjustment',
   'delete-request-exact',
@@ -155,6 +161,7 @@ export const REQUIRED_TRANSACTIONS_FACTS: Readonly<
         'move-sentence',
         'move-put-200',
         'move-listed',
+        'space-list-two-accounts',
         'set-balance-opening',
         'set-balance-adjustment',
       ].includes(fact),

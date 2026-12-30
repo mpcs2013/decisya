@@ -559,6 +559,92 @@ h3:focus,
   gap: var(--space-1) var(--space-4);
 }
 
+/* The space's transaction list (#477): the filters, then a table that stacks on narrow screens. */
+.filter-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+
+.filter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.result-count {
+  font-weight: 700;
+}
+
+.search-table {
+  width: 100%;
+  margin: 0 0 var(--space-4);
+  border-collapse: collapse;
+}
+
+.search-table th,
+.search-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.search-table .transaction-category {
+  margin: 0;
+}
+
+.account-link {
+  display: inline-block;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
+.cell-label {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .search-table,
+  .search-table thead,
+  .search-table tbody,
+  .search-table tr,
+  .search-table td {
+    display: block;
+  }
+
+  /* Hidden from the eye only: the header cells stay in the accessibility tree. */
+  .search-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .search-table tr {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-2) 0;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+  }
+
+  .search-table td {
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 0;
+  }
+
+  .cell-label {
+    display: block;
+    font-weight: 700;
+    font-size: var(--font-size-small);
+  }
+}
+
 /* The categories page (#461). */
 .category-list,
 .subcategory-list {

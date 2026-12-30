@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { TransactionLine } from '../api/ledger';
+import type { Transaction } from '../api/ledger';
 import { lineChoice, type CategoryListState } from './category-model';
 import { CATEGORY_NOT_AVAILABLE, UNCATEGORISED } from './messages';
 
@@ -8,7 +8,8 @@ import { CATEGORY_NOT_AVAILABLE, UNCATEGORISED } from './messages';
  * Nothing for a balance adjustment.
  */
 export function TransactionCategory(props: {
-  line: TransactionLine;
+  /** Only what the category text depends on, so a line of any list fits (#477). */
+  line: Pick<Transaction, 'kind' | 'categoryId' | 'subcategoryId'>;
   categories: CategoryListState;
 }): ReactElement | null {
   const choice = lineChoice(props.line, props.categories);

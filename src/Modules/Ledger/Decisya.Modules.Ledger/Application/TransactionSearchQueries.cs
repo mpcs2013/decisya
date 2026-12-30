@@ -32,7 +32,7 @@ internal sealed record TransactionSearchRow(
     Guid? CategoryId,
     Guid? SubcategoryId,
     Instant CreatedAt,
-    int Total);
+    int Count);
 
 /// <summary>
 /// The space's transaction list with filters (issue #477). It only reads: no write, purge, audit record or explicit
@@ -104,11 +104,11 @@ internal sealed class TransactionSearchQueries(
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            int total;
+            int count;
             if (rows.Count > 0)
             {
                 // A row proves every given id: it references them, in the same snapshot.
-                total = rows[0].Total;
+                count = rows[0].Count;
             }
             else
             {
@@ -118,7 +118,7 @@ internal sealed class TransactionSearchQueries(
                     return new TransactionSearchResult(TransactionSearchOutcome.NotFound, null);
                 }
 
-                total = search.After is null ? 0 : await matching.CountAsync(cancellationToken).ConfigureAwait(false);
+                count = search.After is null ? 0 : await matching.CountAsync(cancellationToken).ConfigureAwait(false);
             }
 
             var hasNext = rows.Count > search.PageSize;
@@ -142,7 +142,7 @@ internal sealed class TransactionSearchQueries(
 
             return new TransactionSearchResult(
                 TransactionSearchOutcome.Succeeded,
-                new TransactionSearchPageDto(items, total, search.PageSize, nextCursor));
+                new TransactionSearchPageDto(items, count, search.PageSize, nextCursor));
         }
         catch (Exception)
         {

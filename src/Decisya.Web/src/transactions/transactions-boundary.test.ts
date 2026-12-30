@@ -274,12 +274,20 @@ describe('R-W24: import boundaries of src/transactions', () => {
     expect(importers).toEqual(['src/accounts/form-model.ts', 'src/transactions/set-balance-model.ts']);
   });
 
-  it('is imported only by App.tsx', () => {
+  it('is imported only by App.tsx and by the space list (#477), which shares its line parts', () => {
     const importers = sources
       .filter((candidate) => !candidate.name.startsWith('src/transactions/'))
       .filter((candidate) => specifiersOf(candidate.text).some((spec) => /(^|\/)transactions(\/|$)/.test(spec)))
-      .map((candidate) => candidate.name);
-    expect(importers).toEqual(['src/App.tsx']);
+      .map((candidate) => candidate.name)
+      .sort();
+    expect(importers).toEqual([
+      'src/App.tsx',
+      'src/transaction-list/TransactionFilterForm.tsx',
+      'src/transaction-list/TransactionListPage.tsx',
+      'src/transaction-list/TransactionTable.tsx',
+      'src/transaction-list/filter-model.ts',
+      'src/transaction-list/list-model.ts',
+    ]);
   });
 
   it('calls fetch nowhere in the screen', () => {
@@ -596,13 +604,17 @@ describe('R-W45 (#461): the category side of the screen', () => {
     expect(fields.indexOf('<CategoryFields')).toBeLessThan(end);
   });
 
-  it('reads the list from the two pages only, and defines refreshCategories once (M461-03 a)', () => {
+  it('reads the list from the three pages only, and defines refreshCategories once (M461-03 a)', () => {
     const callers = sources
       .filter((candidate) => candidate.name !== 'src/api/ledger.ts')
       .filter((candidate) => /\blistCategories\s*\(/.test(candidate.code))
       .map((candidate) => candidate.name)
       .sort();
-    expect(callers).toEqual(['src/categories/CategoriesPage.tsx', 'src/transactions/TransactionsPage.tsx']);
+    expect(callers).toEqual([
+      'src/categories/CategoriesPage.tsx',
+      'src/transaction-list/TransactionListPage.tsx',
+      'src/transactions/TransactionsPage.tsx',
+    ]);
     const definers = sources
       .filter((candidate) => /\b(?:const|function)\s+refreshCategories\b\s*(?:=|\()/.test(candidate.code))
       .map((candidate) => candidate.name);

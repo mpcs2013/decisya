@@ -4,9 +4,11 @@ import {
   auditedPages,
   CATEGORIES_STATES,
   TRANSACTIONS_STATES,
+  TRANSACTION_LIST_STATES,
   type AuditedPage,
   type AuditedState,
 } from './audited-pages';
+import { reachTransactionListState, type TransactionListAxeState } from './transaction-list-stubs';
 import { reachCategoriesState, type CategoriesAxeState } from './category-stubs';
 import { expect, test } from './fixtures';
 import { reachAccountsState } from './ledger-stubs';
@@ -95,6 +97,11 @@ function isTransactionsState(state: AuditedState): state is TransactionsAxeState
   return state === 'alice-transactions-denied' || (TRANSACTIONS_STATES as readonly string[]).includes(state);
 }
 
+/** The states of the space's transaction list (#477). */
+function isTransactionListState(state: AuditedState): state is TransactionListAxeState {
+  return (TRANSACTION_LIST_STATES as readonly string[]).includes(state);
+}
+
 /**
  * The state `delete-adjustment-undo` has two screens: the delete dialog and then the undo panel. The
  * dialog is scanned here, with the same tags and no rule disabled (no undo panel exists yet, so no
@@ -109,6 +116,10 @@ async function reachState(page: Page, baseURL: string, audited: AuditedPage): Pr
   const target = targetOf(audited);
   if (isCategoriesState(audited.state)) {
     await reachCategoriesState(page, baseURL, audited.state);
+    return;
+  }
+  if (isTransactionListState(audited.state)) {
+    await reachTransactionListState(page, baseURL, audited.state);
     return;
   }
   if (isTransactionsState(audited.state)) {
@@ -228,6 +239,8 @@ for (const audited of auditedPages) {
       audited.state === 'transactions-categories-unavailable' ||
       audited.state === 'categories-favourite-gone' || // #463: the stubbed 404s of a mark
       audited.state === 'transactions-favourite-gone' ||
+      audited.state === 'transaction-list-failed' || // #477: the stubbed 500s of the space list
+      audited.state === 'transaction-list-categories-unavailable' ||
       audited.state === 'transactions-not-found'; // the stubbed 404 of the register
 
     await reachState(page, baseURL, audited);

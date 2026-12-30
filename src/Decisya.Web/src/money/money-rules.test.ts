@@ -33,6 +33,7 @@ const scanned = sources.filter(
       file.name === 'src/api/ledger.ts' ||
       file.name.startsWith('src/accounts/') ||
       file.name.startsWith('src/transactions/') ||
+      file.name.startsWith('src/transaction-list/') ||
       file.name.startsWith('src/shared/')) &&
     file.name !== 'src/shared/calendar-date.ts' &&
     file.name !== 'src/transactions/undo-time.ts',
@@ -79,12 +80,23 @@ describe('R-W2: no floating-point construct in the amount code', () => {
     expect(text.slice(start, end === -1 ? undefined : end)).toContain(call);
   });
 
-  it('finds exactly one lint-disable comment, with its reason', () => {
+  it('finds only the pinned lint-disable comments, each with its reason', () => {
     const marker = 'eslint' + '-disable';
     const holders = scanned.filter((file) => file.text.includes(marker));
-    expect(holders.map((file) => file.name)).toEqual(['src/money/minor-units.ts']);
-    expect((holders[0]?.text ?? '').split(marker).length - 1).toBe(1);
-    expect(holders[0]?.text).toMatch(/eslint-disable-next-line no-restricted-syntax -- \S/);
+    expect(holders.map((file) => file.name)).toEqual([
+      'src/money/minor-units.ts',
+      'src/transaction-list/TransactionTable.tsx',
+    ]);
+    const [minorUnits, table] = holders.map((file) => file.text);
+    expect((minorUnits ?? '').split(marker).length - 1).toBe(1);
+    expect(minorUnits).toMatch(/eslint-disable-next-line no-restricted-syntax -- \S/);
+    // #477 G2 D7: the table's five cell-role exceptions, none of them about an amount.
+    const pinned = new RegExp(
+      `${marker}-next-line jsx-a11y/no-interactive-element-to-noninteractive-role -- [^\\s*]`,
+      'g',
+    );
+    expect((table ?? '').split(marker).length - 1).toBe(5);
+    expect((table ?? '').match(pinned)).toHaveLength(5);
   });
 
   it('finds no number input in the accounts screen', () => {
@@ -101,6 +113,7 @@ describe('R-W2: no floating-point construct in the amount code', () => {
     expect(config).toContain("'src/api/ledger.ts'");
     expect(config).toContain("'src/accounts/**/*.{ts,tsx}'");
     expect(config).toContain("'src/transactions/**/*.{ts,tsx}'");
+    expect(config).toContain("'src/transaction-list/**/*.{ts,tsx}'");
     expect(config).toContain("'src/shared/**/*.{ts,tsx}'");
     expect(config).toContain("'src/shared/calendar-date.ts'");
     expect(config).toContain("'src/transactions/undo-time.ts'");

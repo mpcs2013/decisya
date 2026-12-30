@@ -138,13 +138,13 @@ public sealed record SearchTransactionsRequest(
     [property: Sensitive] string? Cursor = null);
 
 /// <summary>
-/// One page of the space's transactions, newest first (issue #477). <see cref="Total"/> counts every live transaction of the
+/// One page of the space's transactions, newest first (issue #477). <see cref="Count"/> counts every live transaction of the
 /// space that matches the filters, on all pages, read in the same statement as the items. <see cref="PageSize"/> echoes
 /// the size used; <see cref="NextCursor"/> is opaque, null on the last page.
 /// </summary>
 public sealed record TransactionSearchPageDto(
     IReadOnlyList<TransactionSearchItemDto> Items,
-    int Total,
+    int Count,
     int PageSize,
     string? NextCursor);
 
@@ -175,9 +175,13 @@ public const string PayeeFilterInvalid = "ledger.payee_filter_invalid";
 ```
 
 - **Compatibility:** additive only. No existing type, member or code changes. Wire names (Web defaults): `accountId`,
-  `payee`, `categoryId`, `subcategoryId`, `uncategorised`, `from`, `to`, `pageSize`, `cursor`; `items`, `total`,
+  `payee`, `categoryId`, `subcategoryId`, `uncategorised`, `from`, `to`, `pageSize`, `cursor`; `items`, `count`,
   `pageSize`, `nextCursor`; `id`, `accountId`, `date`, `direction`, `kind`, `amount`, `payee`, `categoryId`,
   `subcategoryId`. Every response member is required.
+- **Correction 2026-12-30** (Marco: "approve renaming total to count and pinning the five exceptions as recommended"):
+  the page's result-count member is `Count` / wire `count`, not `Total` / `total`, because the SPA guard
+  `accounts/no-cross-currency.test.ts` (G1 Story 1 of the accounts epic) bans that word in shipped code; it counts
+  matching transactions, not money. The five lint exceptions are recorded under D7 in Q9.
 - **Why a new item type, not `TransactionListItemDto`:** a balance after a line is per account and means nothing across
   accounts, and the list shows no note or actor (A3). Sending less keeps NFR-99's surface and EP-21's "who" out.
 
@@ -316,13 +320,13 @@ One `IQueryable<LedgerTransaction> matching` is built once, `AsNoTracking`, and 
 
 The page: `matching` plus the keyset predicate, ordered as Q4, `Take(pageSize + 1)`, projected to
 `TransactionSearchRow(Guid Id, Guid AccountId, LocalDate OccurredOn, long AmountMinor, Currency Currency, string? Payee,
-TransactionKind Kind, Guid? CategoryId, Guid? SubcategoryId, Instant CreatedAt, int Total)` with
+TransactionKind Kind, Guid? CategoryId, Guid? SubcategoryId, Instant CreatedAt, int Count)` with
 `Payee = db.Payees.Where(p => p.Id == t.PayeeId).Select(p => (string?)p.Name).FirstOrDefault()`, the effective
-`CategoryId` as `TransactionQueries` does, and **`Total = matching.Count()`**. That count is uncorrelated, so Postgres
+`CategoryId` as `TransactionQueries` does, and **`Count = matching.Count()`**. That count is uncorrelated, so Postgres
 runs it once (an InitPlan) in the **same statement and snapshot** as the page (D2). `CreatedAt` feeds the next cursor
 only and is not on the wire.
 
-- **Empty page:** with no cursor the total is 0 by the same snapshot; with a cursor, `matching.CountAsync()` gives it.
+- **Empty page:** with no cursor the count is 0 by the same snapshot; with a cursor, `matching.CountAsync()` gives it.
   The existence checks of Q3 run in both cases.
 - **No explicit transaction, no isolation level:** R-L3 bans isolation-level overloads in the Ledger and the #413
   register reads in one statement. This class is not added to `ExplicitTransactionRule.AllowedTypes`.
@@ -411,7 +415,7 @@ No breaking change.
 - `LedgerOpenApi`: `RequestBodies["Ledger_SearchTransactions"] = typeof(SearchTransactionsRequest)`; the request in
   `RequestSchemas` (`additionalProperties: false`); `accountId`, `categoryId`, `subcategoryId` in `UuidRequestMembers`;
   `from`, `to` and `TransactionSearchItemDto.date` in `DateMembers`; the item's `kind` and `direction` in
-  `StringEnumMembers`; `total` and `pageSize` of the page as `int32` in `IntegerMembers`; the request's `pageSize` as an
+  `StringEnumMembers`; `count` and `pageSize` of the page as `int32` in `IntegerMembers`; the request's `pageSize` as an
   integer with `enum [10, 50, 100]` and `default 50`, and its `cursor` as a nullable string with `maxLength 96` and
   pattern `^[A-Za-z0-9_-]+$` (the register's query parameter rules, moved into the schema); the item in the
   kind conditional with `payee` only (null for `balanceAdjustment`, a string otherwise; there is no `note`); the two
@@ -432,7 +436,7 @@ No breaking change.
 - Results: `{ kind: 'ok'; page }` | `{ kind: 'not-found' }` (404: a chosen filter is gone) | `{ kind: 'date-range-invalid' }` |
   `{ kind: 'payee-invalid' }` | `LedgerFailure`; any other 400 is `FAILED`.
 - `parseTransactionSearchPage(body, pageSize)` fails closed: the exact key lists (`WIRE_TRANSACTION_SEARCH_PAGE_KEYS`,
-  `WIRE_TRANSACTION_SEARCH_ITEM_KEYS`), `pageSize` echo, `total` a safe non-negative integer, the cursor pattern, and per
+  `WIRE_TRANSACTION_SEARCH_ITEM_KEYS`), `pageSize` echo, `count` a safe non-negative integer, the cursor pattern, and per
   item the #394 kind rule (string payee for ordinary, null for an adjustment), canonical ids, the sub-category rule,
   `amount.minor >= 1`. No account-currency check: lines span accounts.
 
@@ -453,7 +457,7 @@ No breaking change.
 - **Nothing outside memory:** no `useSearchParams`, `navigate(..., { state })`, `history.pushState/replaceState`,
   web storage, cookie or `document.title` write in the folder. The address stays `/transactions`.
 - **Appending:** `list-model.ts` appends a page and skips an id already shown (Q4). The count shown is the last
-  successful answer's `total` ("1 transaction" / "N transactions"). A failed "Show more" keeps lines and count.
+  successful answer's `count` ("1 transaction" / "N transactions"). A failed "Show more" keeps lines and count.
 - **404 on apply or Show more:** "A chosen filter is no longer available.", the accounts and categories are read again,
   a choice no longer offered is reset, and the shown result stays.
 - **Table (G1 Story 6):** `TransactionTable.tsx` renders a `<table>` with an accessible name and `<th scope="col">`
@@ -466,6 +470,12 @@ No breaking change.
   so below the narrow breakpoint the rows stack and every cell shows a visible label in an `aria-hidden` span, while the
   table, row, header and cell roles are restored explicitly (`role="table"`, `"row"`, `"columnheader"`, `"cell"`), so
   screen readers keep each value's column header. No horizontal scroll; targets at least 24 × 24 CSS px.
+  - **Lint exceptions (D7; Marco 2026-12-30: "approve the per-line lint exceptions as recommended"):** each of the five
+    `<td role="cell">` in `TransactionTable.tsx` carries one `eslint-disable-next-line
+    jsx-a11y/no-interactive-element-to-noninteractive-role -- G2 D7: …` with its reason; no file-wide or block disable,
+    no config change. `money-rules.test.ts` pins them: the lint-disable holders are exactly `src/money/minor-units.ts`
+    (one, `no-restricted-syntax`) and `src/transaction-list/TransactionTable.tsx` (exactly five, each this rule, each
+    citing D7).
 - **Filter controls:** account ("All accounts" first, then the list order), payee (text), category ("All categories",
   then the form order of #463: "Uncategorised", favourites, the rest, with no star), sub-category ("All sub-categories",
   then the chosen category's sub-categories in the form order; only "All sub-categories" for "All categories" or
@@ -513,7 +523,7 @@ proven red first.
 | R-477-3 | **Endpoint metadata** (R-463-6 extended). 32 ledger endpoints; `POST /api/ledger/transactions/search` is the one "read by POST": no `Ledger.Owner`, no `LedgerOperationMetadata`, no `IAcceptsMetadata`, no route parameter, no membership skip or no-entitlement marker. The classifier gains this exact route; reads stay 6, writes unchanged. | Api | `EntitlementMarkerTests` |
 | R-477-4 | **Public surface** (R-463-5 extended). Ledger.Contracts exports exactly the current types plus the three records, with exactly the members and types of Q2 in order; `TransactionSearchItemDto` has no `Note`, `CreatedBy`, `LastEditedBy`, `Version` or `BalanceAfter`; no request member names a tenant, person or order; the filter members carry `[Sensitive]`. `LedgerErrorCodes` holds 39. `LedgerModule` exports stay three. | Ledger | `LedgerModuleBoundaryTests`, `LedgerActorViewTests` |
 | R-477-5 | **Person id readers** (R-463-3 unchanged). `ICurrentCaller.get_PersonId` stays referenced by exactly the 7 current Ledger types; `TransactionSearchQueries` is not one. | Ledger | `LedgerActorReaderRuleTests` |
-| R-477-6 | **Telemetry and personal data** (R-463-10 extended). `transaction_search` is in the bounded operation set; no `LedgerLog` or `LedgerTelemetry` member takes a `TransactionSearch`, `PayeeSearchText`, `LocalDate`, `Guid` from the search, or the total; `PersonalDataLogRule` covers `PayeeSearchText`, `Payee.NameKey` and the request type. | Ledger | `LedgerTelemetryTests`, `PersonalDataLogRuleTests` |
+| R-477-6 | **Telemetry and personal data** (R-463-10 extended). `transaction_search` is in the bounded operation set; no `LedgerLog` or `LedgerTelemetry` member takes a `TransactionSearch`, `PayeeSearchText`, `LocalDate`, `Guid` from the search, or the count; `PersonalDataLogRule` covers `PayeeSearchText`, `Payee.NameKey` and the request type. | Ledger | `LedgerTelemetryTests`, `PersonalDataLogRuleTests` |
 | R-477-7 | **One fold.** `TextKey.Fold` is the only Ledger member that calls `string.Normalize` or `ToLowerInvariant`; `CategoryName` and `PayeeSearchText` call it. Parity on real Postgres: for the #460 corpus plus payee cases (U+00E9 vs e + U+0301, U+0130, "ALBERT HEIJN 1521"), `TextKey.Fold(x)` equals the stored `payees.name_key` and `categories.name_key`. | Ledger | `CategoryNameKeyParityTests` (extended), `LedgerSearchRuleTests` |
 | R-477-8 | **Model** (R-463-4 extended). `payees.name_key` is a stored generated column with exactly `NameKeySql`, not null, value-generated on add or update; `ix_transactions_tenant_live_order` has its four columns in order and the filter `deleted_at IS NULL`; every index still starts with `tenant_id`; the last Ledger migration is `AddTransactionSearch`; `HasPendingModelChanges()` is false; grants unchanged. | Ledger, migrator | `LedgerModelTests`, `MigrationRunnerIntegrationTests` |
 | R-477-9 | **Contract** (R-463-9). The generated document deep-equals `ledger.json`; the SPA lock equals its hash. | ContractTests | `LedgerOpenApiContractTests`, `SpaLedgerClientLockTests` |
@@ -524,7 +534,7 @@ proven red first.
 | # | Rule | File |
 | --- | --- | --- |
 | R-W53 | **Body only, nothing kept.** `searchTransactions(` is called only from `TransactionListPage.tsx`; it uses `POST` and the constant path, no template or `?` is built on it; the folder has no `useSearchParams`, `navigate(` with `state`, `history.`, `localStorage`, `sessionStorage`, `document.cookie` or `document.title`; the body is built from the applied snapshot only. R-W23's lint block covers the folder. | `transaction-list/transaction-list-boundary.test.ts` |
-| R-W54 | **Client and parser.** The id, date and cursor checks before any request; `{}` for no filter; 200/404/400-by-code mapping; the rest to `failureOf`; the parser fails on a missing or extra key, a bad `total`, a wrong `pageSize`, a bad kind/payee pair. The key lists equal the schemas' properties and required; the path exists with exactly `post` and its statuses. | `api/ledger.test.ts`, `api/ledger-contract.test.ts` |
+| R-W54 | **Client and parser.** The id, date and cursor checks before any request; `{}` for no filter; 200/404/400-by-code mapping; the rest to `failureOf`; the parser fails on a missing or extra key, a bad `count`, a wrong `pageSize`, a bad kind/payee pair. The key lists equal the schemas' properties and required; the path exists with exactly `post` and its statuses. | `api/ledger.test.ts`, `api/ledger-contract.test.ts` |
 | R-W55 | **Models.** `filter-model`: From after To, payee length in scalars after trimming, the draft/applied split, the request shape for every category kind. `list-model`: append with id skip, count text, the announcement text once. `lineChoice` over the new item shape. | `transaction-list/filter-model.test.ts`, `list-model.test.ts`, `transactions/category-model.test.ts` |
 | R-W56 | **Table text.** Names and payees only as text nodes inside `<bdi>`; no `dangerouslySetInnerHTML`; every amount cell's text holds the direction word and the ISO code; the five `th scope="col"`. | `transaction-list/transaction-list-boundary.test.ts` |
 | R-W47 (ext.) | A new `TRANSACTION_LIST_STATES` list of **8**: `transaction-list-empty`, `-lines`, `-filtered`, `-no-match`, `-date-range-error`, `-failed`, `-categories-unavailable`, `-denied`; each audited once, Firefox and Chromium, at the default width and at 320 CSS px for `-lines`. | `e2e/audited-pages.ts`, `audited-pages.test.ts` |
@@ -537,7 +547,8 @@ proven red first.
   `TransactionSearchQueries`, any positional `new Payee(…)` materialisation in tests.
 - **SPA (frontend-dev):** the login-flow and `placeholders.spec.ts` expectations for `/transactions` (G1 behaviour
   change 1), `routes.ts` tests, `ledger-contract.test.ts` rows, `audited-pages` counts, `TransactionCategory` call
-  sites. The per-account register, its E2E and its axe states stay green unchanged.
+  sites, `money-rules.test.ts` (R-W2's lint-disable pin: the five D7 exceptions, Q9). The per-account register, its
+  E2E and its axe states stay green unchanged.
 
 ## E2E
 

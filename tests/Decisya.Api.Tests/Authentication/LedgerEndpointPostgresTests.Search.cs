@@ -40,7 +40,7 @@ public sealed partial class LedgerEndpointPostgresTests
         string? CategoryId,
         string? SubcategoryId);
 
-    private sealed record SrchPage(List<SrchLine> Items, int Total, int PageSize, string? NextCursor)
+    private sealed record SrchPage(List<SrchLine> Items, int Count, int PageSize, string? NextCursor)
     {
         public List<string> Ids => [.. Items.Select(i => i.Id)];
     }
@@ -68,7 +68,7 @@ public sealed partial class LedgerEndpointPostgresTests
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         using var document = await JsonAsync(response);
         var root = document.RootElement;
-        root.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["items", "total", "pageSize", "nextCursor"]);
+        root.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["items", "count", "pageSize", "nextCursor"]);
 
         var items = new List<SrchLine>();
         foreach (var item in root.GetProperty("items").EnumerateArray())
@@ -91,7 +91,7 @@ public sealed partial class LedgerEndpointPostgresTests
 
         return new SrchPage(
             items,
-            root.GetProperty("total").GetInt32(),
+            root.GetProperty("count").GetInt32(),
             root.GetProperty("pageSize").GetInt32(),
             root.GetProperty("nextCursor").GetString());
     }
@@ -217,7 +217,7 @@ public sealed partial class LedgerEndpointPostgresTests
         page.Items.Should().Equal(
             new SrchLine(refund, yen, "2026-12-05", "income", "ordinary", 5000, "JPY", "Refund", null, null),
             new SrchLine(spent, everyday, "2026-12-03", "spending", "ordinary", 4550, "EUR", "Albert Heijn", food, groceries));
-        page.Total.Should().Be(2);
+        page.Count.Should().Be(2);
         page.PageSize.Should().Be(50);
         page.NextCursor.Should().BeNull();
     }
@@ -266,7 +266,7 @@ public sealed partial class LedgerEndpointPostgresTests
             do
             {
                 var page = await SrchAsync(stack, space, SrchBody(("pageSize", size), ("cursor", cursor)));
-                page.Total.Should().Be(120, "the count is of all results, on every page of size {0}", size);
+                page.Count.Should().Be(120, "the count is of all results, on every page of size {0}", size);
                 page.PageSize.Should().Be(size);
                 page.Items.Should().HaveCount(Math.Min(size, 120 - seen.Count));
                 seen.AddRange(page.Ids);
@@ -281,7 +281,7 @@ public sealed partial class LedgerEndpointPostgresTests
         var deep = await SrchAsync(stack, space, SrchBody(("pageSize", 100)));
         var beyond = await SrchAsync(stack, space, SrchBody(("from", "2026-11-05"), ("cursor", deep.NextCursor)));
         beyond.Items.Should().BeEmpty();
-        beyond.Total.Should().Be(24);
+        beyond.Count.Should().Be(24);
 
         // A delete and an add between pages repeat and drop nothing that kept its position.
         var one = await SrchAsync(stack, space);
@@ -295,7 +295,7 @@ public sealed partial class LedgerEndpointPostgresTests
 
         one.Ids.Concat(two.Ids).Concat(three.Ids).Should().Equal(expected.Where(id => id != expected[60]));
         three.NextCursor.Should().BeNull();
-        three.Total.Should().Be(120);
+        three.Count.Should().Be(120);
     }
 
     // ---- Story 2 and Story 5: every filter, two tenants (M477-01 (a), (c), (d)) ----
@@ -318,7 +318,7 @@ public sealed partial class LedgerEndpointPostgresTests
                 var page = await SrchAsync(stack, space, body);
 
                 page.Ids.Should().Equal(expected, label);
-                page.Total.Should().Be(expected.Count, label);
+                page.Count.Should().Be(expected.Count, label);
                 page.NextCursor.Should().BeNull(label);
             }
         }
@@ -333,7 +333,7 @@ public sealed partial class LedgerEndpointPostgresTests
             var owner = await SrchAsync(stack, spaceA, body);
             var member = await SrchAsync(stack, spaceA, body, spaceA.Member);
             member.Items.Should().Equal(owner.Items, label);
-            member.Total.Should().Be(owner.Total, label);
+            member.Count.Should().Be(owner.Count, label);
         }
     }
 
@@ -363,7 +363,7 @@ public sealed partial class LedgerEndpointPostgresTests
         var page = await SrchAsync(stack, spaceB, SrchBody(("cursor", cursor)));
 
         page.Ids.Should().Equal(mine);
-        page.Total.Should().Be(2);
+        page.Count.Should().Be(2);
     }
 
     [Fact]
@@ -460,7 +460,7 @@ public sealed partial class LedgerEndpointPostgresTests
         {
             var page = await SrchAsync(stack, spaceA, body);
             page.Items.Should().BeEmpty(body);
-            page.Total.Should().Be(0, body);
+            page.Count.Should().Be(0, body);
             page.NextCursor.Should().BeNull(body);
         }
     }
@@ -564,12 +564,12 @@ public sealed partial class LedgerEndpointPostgresTests
             var page = await SrchAsync(stack, space, SrchBody(("payee", typed)));
 
             page.Items.Select(i => i.Payee).Should().BeEquivalentTo(expected, "typed [{0}]", typed);
-            page.Total.Should().Be(expected.Length, "typed [{0}]", typed);
+            page.Count.Should().Be(expected.Length, "typed [{0}]", typed);
         }
 
         // 80 scalar values outside the basic plane (160 UTF-16 units) are accepted.
         var astral = string.Concat(Enumerable.Repeat("\U0001F600", 80));
-        (await SrchAsync(stack, space, SrchBody(("payee", astral)))).Total.Should().Be(0);
+        (await SrchAsync(stack, space, SrchBody(("payee", astral)))).Count.Should().Be(0);
     }
 
     // ---- Story 4: private and strict (M477-02, M477-03, M477-04) ----
@@ -595,7 +595,7 @@ public sealed partial class LedgerEndpointPostgresTests
                 "&uncategorised=false&from=2027-01-01&to=2020-01-01&pageSize=10&cursor=abc");
 
         queried.Items.Should().Equal(plain.Items);
-        queried.Total.Should().Be(plain.Total).And.Be(11);
+        queried.Count.Should().Be(plain.Count).And.Be(11);
         queried.PageSize.Should().Be(50);
         queried.NextCursor.Should().BeNull();
     }
@@ -757,9 +757,9 @@ public sealed partial class LedgerEndpointPostgresTests
         commands.Clear();
 
         var page = await SrchAsync(stack, space);
-        page.Total.Should().Be(1, "a deleted transaction is neither listed nor counted");
+        page.Count.Should().Be(1, "a deleted transaction is neither listed nor counted");
         page.Items.Should().ContainSingle();
-        (await SrchAsync(stack, space, SrchBody(("payee", "jumbo")))).Total.Should().Be(0);
+        (await SrchAsync(stack, space, SrchBody(("payee", "jumbo")))).Count.Should().Be(0);
         using (var missing = await SrchRawAsync(stack, space, SrchBody(("accountId", Guid.CreateVersion7().ToString("D")))))
         {
             missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -909,7 +909,7 @@ public sealed partial class LedgerEndpointPostgresTests
         }
 
         capture.Clear();
-        (await SrchAsync(stack, space, SrchBody(filters))).Total.Should().Be(1);
+        (await SrchAsync(stack, space, SrchBody(filters))).Count.Should().Be(1);
 
         var statement = capture.Commands.Should().ContainSingle("the page and the count are one statement").Which;
         AssertClean(statement);
@@ -941,7 +941,7 @@ public sealed partial class LedgerEndpointPostgresTests
 
         // An empty page: the statement, then one existence check per given id, all with bound values.
         capture.Clear();
-        (await SrchAsync(stack, space, SrchBody([.. filters, ("payee", payee + " none")]))).Total.Should().Be(0);
+        (await SrchAsync(stack, space, SrchBody([.. filters, ("payee", payee + " none")]))).Count.Should().Be(0);
         capture.Commands.Should().HaveCount(4);
         foreach (var command in capture.Commands)
         {

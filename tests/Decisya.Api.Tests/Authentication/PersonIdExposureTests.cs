@@ -278,7 +278,7 @@ public sealed class PersonIdExposureTests(TenancyDatabaseFixture database) : IDi
                 (await CallAsync($"{who} undo", index, HttpMethod.Post, $"/api/ledger/transactions/{transactions[index]}/undo")).Status.Should().Be(HttpStatusCode.OK);
                 var found = await CallAsync($"{who} search", index, HttpMethod.Post, "/api/ledger/transactions/search", "{}");
                 found.Status.Should().Be(HttpStatusCode.OK);
-                Member(found.Body, "total").Should().Be("1");
+                Member(found.Body, "count").Should().Be("1");
             }
 
             // Each caller against the other's account and transaction: the generic 404 on every route.

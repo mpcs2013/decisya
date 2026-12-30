@@ -47,6 +47,11 @@ import {
   WIRE_TRANSACTION_KEYS,
   WIRE_TRANSACTION_PAGE_KEYS,
   WIRE_USAGE_KEYS,
+  SEARCH_CODES,
+  TRANSACTION_SEARCH_PATH,
+  WIRE_SEARCH_REQUEST_KEYS,
+  WIRE_TRANSACTION_SEARCH_ITEM_KEYS,
+  WIRE_TRANSACTION_SEARCH_PAGE_KEYS,
 } from './ledger';
 
 // R-W7 (spa lane): the hand-kept client matches ledger.json, and the lock file holds the
@@ -378,6 +383,40 @@ describe('ledger.json and the category part (#460)', () => {
       expect(confirm?.schema?.enum).toEqual([CONFIRM_DELETE_VALUE]);
     },
   );
+});
+
+// R-W54 (#477): the space's search.
+describe('ledger.json and the transaction search (#477)', () => {
+  it.each([
+    ['TransactionSearchPageDto', WIRE_TRANSACTION_SEARCH_PAGE_KEYS],
+    ['TransactionSearchItemDto', WIRE_TRANSACTION_SEARCH_ITEM_KEYS],
+  ] as const)('%s has the members of the client type, all required', (name, members) => {
+    const found = schema(name);
+    expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(members));
+    expect(sorted(found.required ?? [])).toEqual(sorted(members));
+  });
+
+  it('SearchTransactionsRequest has the members the client sends, none required', () => {
+    const found = schema('SearchTransactionsRequest');
+    expect(sorted(Object.keys(found.properties ?? {}))).toEqual(sorted(WIRE_SEARCH_REQUEST_KEYS));
+    expect(found.required ?? []).toEqual([]);
+    expect(found.additionalProperties).toBe(false);
+    expect(found.properties?.pageSize?.enum).toEqual([...TRANSACTION_PAGE_SIZES]);
+  });
+
+  it('has exactly a post at the constant path, with its statuses and no query parameter', () => {
+    const operations = document.paths[TRANSACTION_SEARCH_PATH] ?? {};
+    expect(Object.keys(operations)).toEqual(['post']);
+    expect(sorted(Object.keys(operations.post?.responses ?? {}))).toEqual(['200', '400', '403', '404']);
+    expect(operations.post?.parameters?.map((parameter) => parameter.name)).toEqual(['X-XSRF-TOKEN']);
+  });
+
+  it('names the two codes the client branches on', () => {
+    const codes = schema('ProblemDetails').properties?.code?.enum;
+    for (const code of Object.values(SEARCH_CODES)) {
+      expect(codes, code).toContain(code);
+    }
+  });
 });
 
 describe('the lock file', () => {

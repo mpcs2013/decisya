@@ -23,6 +23,7 @@
 - Key change: none (no trust file, `lock.*` or `usage.project_id` in the diff).
 - Reviewer: security-reviewer agent, 2026-12-30, G3. Reads only; no network fetch; the manifest is not edited.
 - Correction 2026-12-30 (Marco: "approve dropping upper-case from G2 and G3 as recommended"): M477-03 (a) no longer lists an upper-case id as a 400. The search reuses `TransactionInput.TryReadOptionalId` (`Guid.TryParseExact(text, "D")`), which accepts either case, so an upper-case id is the same uuid and answers through the tenant filter like any other (M477-01 (b)). No rating changes.
+- Correction 2026-12-30 (Marco: "approve renaming total to count and pinning the five exceptions as recommended"): the search answer's result-count member `total` is now `count` (an SPA guard bans the word `total` in shipped code; it counts matching transactions, not money). M477-01 (a), (b), (d), M477-02 (c) and T477-12 now name `count`. No rating changes.
 
 ## Verdict
 
@@ -81,7 +82,7 @@ flowchart LR
 | T477-09 | Malformed or hostile input reaching a 500 (G2 point 5) | D, I | A lone surrogate (JSON `\uD800`), a noncharacter or a control character reaches `Normalize` and throws. A cursor with an out-of-range tick or year overflows. An oversized or chunked body, a wrong charset, `null` for `uncategorised`, a string for `pageSize`. Each 500 writes an exception log on a route that carries personal data. | Medium (a new public body; the addendum's "unbounded inputs") | `ReadBodyAsync` (4 KiB through the feature, or refused); `LedgerJson` strict; the validation order of Q2; the rune walk before `Normalize`; `TransactionCursor.TryParse` with the M413-05 (c) overflow mapping. Bound by M477-03 (a), (b), (d) | V2.2, V15.3, V16.5 | Mitigated by design; M477-03 |
 | T477-10 | Search cost (G2 point 4; NFR-108) | D | Each request, every "Show more" included, counts every matching live row of the space and scans the space's payees for a substring. No per-space transaction cap exists and no statement timeout is set on the Ledger connection, so a large space makes each request cost grow linearly in a shared database. | Low (at most 300 requests per 60 s per partition; an 80-scalar needle; tenant-leading indexes; one statement; household members only, R-460-HOUSEHOLD; NFR-108 timed at 10,000 rows) | BFF rate limit; 4 KiB body; the partial index; NFR-108's timing report; **S477-03** (backlog) | V2.4, V4.1, V15.2 | Accepted (R-460-HOUSEHOLD); S477-03 |
 | T477-11 | The answer's content (G2 point 6; D6) | I | The item carries a note, an actor, a version, a balance after or a person id, which widens NFR-99's surface and EP-21's "who". | Low | `TransactionSearchItemDto` with exactly Q2's members (R-477-4); no Tenancy read (R-477-5); `PersonIdExposureTests` sweep (R-477-10). Bound by M477-02 (d) | V14.2, V8.2 | Mitigated by design; M477-02 |
-| T477-12 | The count as an oracle (G2 point 7) | I | The total reveals rows the page would not show: another space's, or deleted ones. | Low | The count is `matching.Count()` in the same statement, through the tenant filter and `deleted_at IS NULL`. Bound by M477-01 (a) | V8.2 | Mitigated by design; M477-01 |
+| T477-12 | The count as an oracle (G2 point 7) | I | The count reveals rows the page would not show: another space's, or deleted ones. | Low | The count is `matching.Count()` in the same statement, through the tenant filter and `deleted_at IS NULL`. Bound by M477-01 (a) | V8.2 | Mitigated by design; M477-01 |
 | T477-13 | Migration `AddTransactionSearch` (G2 point 8) | T, E, D | The migration grants the API role more (a write on `payees`, `ALTER`). The generated column is made writable or diverges from `NameKeySql`. The new index does not start with `tenant_id`. The rewrite of `payees` and the index build lock tables during a deploy. | Low (no grant change by design; migrator role only; pre-deploy, synthetic data, locks are short) | R-477-8; idempotent script under `deploy/sql/ledger/`; `HasPendingModelChanges()` false. Bound by M477-04 (d) | V13.2, V15.2 | Mitigated by design; M477-04 |
 | T477-14 | The Postgres server's own log | I | Slow-statement logging (`log_min_duration_statement`) prints bound parameters by default (`log_parameter_max_length = -1`), so the payee text, ids and dates would reach the server log. Error logging prints the statement text. `IncludeErrorDetail = false` protects only the application side. | Low (not enabled by the repository today; the server log is not shipped to OTLP in Phase 1; values are parameters, M477-02 (b)) | M477-02 (b) keeps values out of the statement text; **S477-02** (backlog, with S463-02) | V16.2, V14.2 | Accepted for Phase 1; S477-02 |
 | T477-15 | Rendering payee and names in the table (Story 1 "Text is shown as text") | T | A payee such as `<script>alert(1)</script> & Co` runs, or a bidi override changes the visible order of cells. | Low (React text nodes; CSP) | R-W56 (text only, inside `<bdi>`, no `dangerouslySetInnerHTML`); the existing CSP | V1.2, V3.2 | Mitigated (existing pattern) |
@@ -94,19 +95,19 @@ Not applicable: V5 (no file), V6, V7, V9, V10 (no authentication, session or tok
 G4 backend-dev (`TransactionSearchQueries`, `LedgerEndpoints.SearchTransactionsAsync`); G5 (`Decisya.Api.Tests` real host, `LedgerIsolationTests` or a new `LedgerSearchIsolationTests`, `EntitlementMarkerTests`, `LedgerActorReaderRuleTests`).
 - (a) **Two tenants, every filter** (G1 Story 5 outline), on the real host:
   - Spaces A and B have data of identical shape: the same account, category and sub-category names, the same payee name and the same dates.
-  - Each filter alone, then all combined, plus "Uncategorised" and the payee filter: every item and the `total` belong to the caller's space only.
-  - `total` equals the sum of items over all pages when nothing changes.
+  - Each filter alone, then all combined, plus "Uncategorised" and the payee filter: every item and the `count` belong to the caller's space only.
+  - `count` equals the sum of items over all pages when nothing changes.
 - (b) **One 404:**
   - For each of `accountId`, `categoryId` and `subcategoryId`, send an unknown id, a deleted id, space B's id and (for the sub-category) a sub-category moved under another category.
   - Each answer is a 404 that is byte-identical apart from `traceId`, with no `code`.
   - Do it once without a cursor and once with a valid own cursor, so both empty-page paths are covered.
   - One own valid id combined with one foreign id is also a 404.
-  - An own valid id that matches no row is a 200 with `items: []` and `total: 0`, never a 404.
+  - An own valid id that matches no row is a 200 with `items: []` and `count: 0`, never a 404.
 - (c) **Foreign cursor:** a person of space B sends a cursor taken from space A's list. The answer holds only space B's rows and space B's count.
 - (d) **Gates:**
   - R-477-3 and R-477-5 as written.
   - A non-member, a `None` tenant, an `Invalid` tenant and a plan without `ledger.transactions` are each refused with 403 before any ledger query (the unreachable-database host).
-  - The owner and a member of one space get the same items and the same `total`.
+  - The owner and a member of one space get the same items and the same `count`.
 
 **M477-02 (T477-06, T477-07, T477-11; fix-now): no filter value leaves the request body, on the server or in the browser, and the answer carries only Q2's members.**
 G4 backend-dev (`TransactionSearchInput`, `LedgerTelemetry`, `LedgerLog`, the Contracts); frontend-dev (`api/ledger.ts`, `transaction-list/**`); G5 (`LedgerTelemetryTests`, `PersonalDataLogRuleTests`, `PersonIdExposureTests`, the NFR-107 canary class, `LedgerSearchRuleTests`, the layer-1 E2E).
@@ -119,7 +120,7 @@ G4 backend-dev (`TransactionSearchInput`, `LedgerTelemetry`, `LedgerLog`, the Co
     - a problem body or a response header.
   - Search each value in every form it can take: the payee raw and folded, each id in its `D` and `N` forms, each date in ISO form.
 - (b) **Parameters only:** capture the `DbCommand.CommandText` of the page statement and of each existence check. None of the canary values appears in it. Every filter value is a bound parameter: no `EF.Constant`, no expression constant, no string-built predicate. An inlined value is a stop point, never something to "fix" with `EnableSensitiveDataLogging` or a log filter.
-- (c) **Query, route and header ignored:** R-477-2 as written. A request with `{}` as body and every filter in query parameters gets the same items and `total` as `{}` alone.
+- (c) **Query, route and header ignored:** R-477-2 as written. A request with `{}` as body and every filter in query parameters gets the same items and `count` as `{}` alone.
 - (d) **Answer content:** R-477-4 and R-477-6 as written. `PersonIdExposureTests` sweeps the route (R-477-10), and no item holds a note, actor, version or balance.
 - (e) **Browser:**
   - R-W53 as written.

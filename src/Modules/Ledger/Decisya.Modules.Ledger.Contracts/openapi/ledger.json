@@ -1297,11 +1297,11 @@
         "else": { "properties": { "payee": { "type": "string" } } }
       },
       "TransactionSearchPageDto": {
-        "required": [ "items", "total", "pageSize", "nextCursor" ],
+        "required": [ "items", "count", "pageSize", "nextCursor" ],
         "type": "object",
         "properties": {
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/TransactionSearchItemDto" } },
-          "total": { "type": "integer", "format": "int32" },
+          "count": { "type": "integer", "format": "int32" },
           "pageSize": { "type": "integer", "format": "int32" },
           "nextCursor": { "type": [ "null", "string" ] }
         }

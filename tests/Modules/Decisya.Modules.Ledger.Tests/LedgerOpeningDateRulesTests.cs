@@ -156,7 +156,7 @@ public sealed class LedgerOpeningDateRulesTests
         typeof(SearchTransactionsRequest).GetConstructors().Single().GetParameters().Select(p => p.Name).Should().Equal(
             "AccountId", "Payee", "CategoryId", "SubcategoryId", "Uncategorised", "From", "To", "PageSize", "Cursor");
         typeof(TransactionSearchPageDto).GetConstructors().Single().GetParameters().Select(p => p.Name).Should().Equal(
-            "Items", "Total", "PageSize", "NextCursor");
+            "Items", "Count", "PageSize", "NextCursor");
         typeof(TransactionSearchItemDto).GetConstructors().Single().GetParameters().Select(p => p.Name).Should().Equal(
             "Id", "AccountId", "Date", "Direction", "Kind", "Amount", "Payee", "CategoryId", "SubcategoryId");
         foreach (var filter in new[] { "AccountId", "Payee", "CategoryId", "SubcategoryId", "From", "To", "Cursor" })

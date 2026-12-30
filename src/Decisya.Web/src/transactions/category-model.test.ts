@@ -130,6 +130,11 @@ describe('lineChoice', () => {
     expect(lineChoice(line(BILLS, WATER), BEFORE)).toEqual({ kind: 'chosen', category: 'Bills', subcategory: null });
   });
 
+  it('reads a line of the space list the same way (#477, R-W55)', () => {
+    const item = { kind: 'ordinary', accountId: 'a', payee: 'x', categoryId: BILLS, subcategoryId: ELECTRICITY } as const;
+    expect(lineChoice(item, BEFORE)).toEqual({ kind: 'chosen', category: 'Bills', subcategory: 'Electricity' });
+  });
+
   it('follows a moved sub-category to the parent the list holds', () => {
     const moved = STALE[3]?.[1] ?? UNAVAILABLE;
     expect(lineChoice(line(BILLS, ELECTRICITY), moved)).toEqual({
