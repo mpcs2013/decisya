@@ -26,6 +26,7 @@ internal static class LedgerTelemetry
     public const string OperationTransactionUndoExtend = "transaction_undo_extend";
     public const string OperationTransactionList = "transaction_list";
     public const string OperationBalanceAdjustmentCreate = "balance_adjustment_create";
+    public const string OperationTransactionSearch = "transaction_search";
 
     public const string OperationCategoryList = "category_list";
     public const string OperationCategoryGet = "category_get";

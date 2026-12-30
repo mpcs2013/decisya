@@ -58,6 +58,19 @@ internal static class TransactionMapper
             row.CategoryId,
             row.SubcategoryId);
 
+    /// <summary>One line of the space's list (issue #477), in its own account's currency.</summary>
+    public static TransactionSearchItemDto ToSearchItem(TransactionSearchRow row) =>
+        new(
+            row.Id,
+            row.AccountId,
+            LocalDatePattern.Iso.Format(row.OccurredOn),
+            TransactionDirectionText.ToWire(row.AmountMinor),
+            TransactionKindText.ToWire(row.Kind),
+            MoneyOf(Math.Abs(row.AmountMinor), row.Currency),
+            row.Payee,
+            row.CategoryId,
+            row.SubcategoryId);
+
     public static TransactionDeletionDto ToDeletion(Guid transactionId, Instant undoUntil, Instant now, int extensionsLeft)
     {
         var remaining = (undoUntil - now).ToInt64Nanoseconds() / 1_000_000;

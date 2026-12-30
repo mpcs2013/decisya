@@ -524,6 +524,39 @@
         "x-decisya-feature": "ledger.transactions"
       }
     },
+    "/api/ledger/transactions/search": {
+      "post": {
+        "tags": [ "LedgerEndpoints" ],
+        "operationId": "Ledger_SearchTransactions",
+        "parameters": [
+          { "name": "X-XSRF-TOKEN", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SearchTransactionsRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionSearchPageDto" } } }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        },
+        "security": [ { "bffSession": [] } ],
+        "x-decisya-feature": "ledger.transactions"
+      }
+    },
     "/api/ledger/categories": {
       "get": {
         "tags": [ "LedgerEndpoints" ],
@@ -1088,7 +1121,9 @@
               "ledger.category_unchanged",
               "ledger.category_unavailable",
               "ledger.starter_set_unavailable",
-              "ledger.language_invalid"
+              "ledger.language_invalid",
+              "ledger.date_range_invalid",
+              "ledger.payee_filter_invalid"
             ]
           },
           "limit": { "type": "integer", "format": "int32" },
@@ -1224,6 +1259,49 @@
         "properties": {
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/TransactionListItemDto" } },
           "balance": { "$ref": "#/components/schemas/MoneyDto" },
+          "pageSize": { "type": "integer", "format": "int32" },
+          "nextCursor": { "type": [ "null", "string" ] }
+        }
+      },
+      "SearchTransactionsRequest": {
+        "type": "object",
+        "properties": {
+          "accountId": { "type": [ "null", "string" ], "format": "uuid" },
+          "payee": { "type": [ "null", "string" ] },
+          "categoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "subcategoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "uncategorised": { "type": "boolean", "default": false },
+          "from": { "type": [ "null", "string" ], "format": "date" },
+          "to": { "type": [ "null", "string" ], "format": "date" },
+          "pageSize": { "type": "integer", "enum": [ 10, 50, 100 ], "default": 50 },
+          "cursor": { "type": [ "null", "string" ], "maxLength": 96, "pattern": "^[A-Za-z0-9_-]+$" }
+        },
+        "additionalProperties": false
+      },
+      "TransactionSearchItemDto": {
+        "required": [ "id", "accountId", "date", "direction", "kind", "amount", "payee", "categoryId", "subcategoryId" ],
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "accountId": { "type": "string", "format": "uuid" },
+          "date": { "type": "string", "format": "date" },
+          "direction": { "type": "string", "enum": [ "income", "spending" ] },
+          "kind": { "type": "string", "enum": [ "ordinary", "balanceAdjustment" ] },
+          "amount": { "$ref": "#/components/schemas/MoneyDto" },
+          "payee": { "type": [ "null", "string" ] },
+          "categoryId": { "type": [ "null", "string" ], "format": "uuid" },
+          "subcategoryId": { "type": [ "null", "string" ], "format": "uuid" }
+        },
+        "if": { "required": [ "kind" ], "properties": { "kind": { "const": "balanceAdjustment" } } },
+        "then": { "properties": { "payee": { "type": "null" } } },
+        "else": { "properties": { "payee": { "type": "string" } } }
+      },
+      "TransactionSearchPageDto": {
+        "required": [ "items", "total", "pageSize", "nextCursor" ],
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/TransactionSearchItemDto" } },
+          "total": { "type": "integer", "format": "int32" },
           "pageSize": { "type": "integer", "format": "int32" },
           "nextCursor": { "type": [ "null", "string" ] }
         }

@@ -80,7 +80,8 @@ internal static class TransactionInput
             && (subcategory is null || category is not null);
     }
 
-    private static bool TryReadOptionalId(string? text, out Guid? id)
+    /// <summary>An optional id: absent, or a canonical non-empty <c>D</c> uuid.</summary>
+    internal static bool TryReadOptionalId(string? text, out Guid? id)
     {
         id = null;
         if (text is null)

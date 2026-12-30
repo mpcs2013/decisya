@@ -30,6 +30,10 @@ internal sealed class Payee : ITenantScoped
     [Sensitive]
     public string Name { get; private set; } = string.Empty;
 
+    /// <summary>The payee filter's match column (issue #477), computed by the database from <see cref="Name"/>; never written here.</summary>
+    [Sensitive]
+    public string NameKey { get; private set; } = string.Empty;
+
     public Instant CreatedAt { get; private set; }
 
     /// <exception cref="ArgumentException">The name is not initialized.</exception>

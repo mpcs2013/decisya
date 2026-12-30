@@ -341,6 +341,10 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasDatabaseName("ix_transactions_tenant_pending")
                         .HasFilter("deleted_at IS NOT NULL");
 
+                    b.HasIndex("TenantId", "OccurredOn", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_transactions_tenant_live_order")
+                        .HasFilter("deleted_at IS NULL");
+
                     b.HasIndex("TenantId", "AccountId", "OccurredOn", "CreatedAt", "Id")
                         .HasDatabaseName("ix_transactions_tenant_account_order");
 
@@ -389,6 +393,13 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")
                         .HasColumnName("name");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("name_key")
+                        .HasComputedColumnSql("lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")", true);
 
                     b.Property<Guid>("TenantId")
                         .IsConcurrencyToken()

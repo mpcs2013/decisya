@@ -169,6 +169,19 @@ public static class LedgerOpenApi
                     }
                 }
 
+                // Issue #477: the search's page size and cursor carry the register's query parameter rules, and the
+                // members with a default are stated here rather than as the generator renders them.
+                if (Schema(schemas, "SearchTransactionsRequest") is { Properties: { } searchProperties })
+                {
+                    searchProperties["uncategorised"] = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.Boolean,
+                        Default = JsonValue.Create(false),
+                    };
+                    searchProperties["pageSize"] = PageSizeSchema();
+                    searchProperties["cursor"] = CursorSchema(JsonSchemaType.Null | JsonSchemaType.String);
+                }
+
                 foreach (var (schemaName, member) in DateMembers)
                 {
                     if (Schema(schemas, schemaName) is { } owner && Property(owner, member) is { } date)
@@ -216,10 +229,20 @@ public static class LedgerOpenApi
 
                 // Issue #394, D3: the response conditional. payee and note are null exactly when kind is
                 // balanceAdjustment; payee is a string otherwise. Response schemas only: a request is never loosened.
+                // The search item (issue #477) has no note.
                 foreach (var responseName in ResponseSchemasWithKind)
                 {
                     if (Schema(schemas, responseName) is { } response)
                     {
+                        var absentWhenAdjustment = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+                        {
+                            ["payee"] = new OpenApiSchema { Type = JsonSchemaType.Null },
+                        };
+                        if (response.Properties?.ContainsKey("note") == true)
+                        {
+                            absentWhenAdjustment["note"] = new OpenApiSchema { Type = JsonSchemaType.Null };
+                        }
+
                         response.If = new OpenApiSchema
                         {
                             Required = new HashSet<string>(StringComparer.Ordinal) { "kind" },
@@ -228,14 +251,7 @@ public static class LedgerOpenApi
                                 ["kind"] = new OpenApiSchema { Const = TransactionKinds.BalanceAdjustment },
                             },
                         };
-                        response.Then = new OpenApiSchema
-                        {
-                            Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
-                            {
-                                ["payee"] = new OpenApiSchema { Type = JsonSchemaType.Null },
-                                ["note"] = new OpenApiSchema { Type = JsonSchemaType.Null },
-                            },
-                        };
+                        response.Then = new OpenApiSchema { Properties = absentWhenAdjustment };
                         response.Else = new OpenApiSchema
                         {
                             Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
@@ -379,28 +395,13 @@ public static class LedgerOpenApi
                     {
                         Name = "pageSize",
                         In = ParameterLocation.Query,
-                        Schema = new OpenApiSchema
-                        {
-                            Type = JsonSchemaType.Integer,
-                            Enum =
-                            [
-                                JsonValue.Create(TransactionPageSizes.Small)!,
-                                JsonValue.Create(TransactionPageSizes.Default)!,
-                                JsonValue.Create(TransactionPageSizes.Large)!,
-                            ],
-                            Default = JsonValue.Create(TransactionPageSizes.Default),
-                        },
+                        Schema = PageSizeSchema(),
                     });
                     operation.Parameters.Add(new OpenApiParameter
                     {
                         Name = "cursor",
                         In = ParameterLocation.Query,
-                        Schema = new OpenApiSchema
-                        {
-                            Type = JsonSchemaType.String,
-                            MaxLength = CursorMaxLength,
-                            Pattern = "^[A-Za-z0-9_-]+$",
-                        },
+                        Schema = CursorSchema(JsonSchemaType.String),
                     });
                 }
 
@@ -451,6 +452,8 @@ public static class LedgerOpenApi
         LedgerErrorCodes.CategoryUnavailable,
         LedgerErrorCodes.StarterSetUnavailable,
         LedgerErrorCodes.LanguageInvalid,
+        LedgerErrorCodes.DateRangeInvalid,
+        LedgerErrorCodes.PayeeFilterInvalid,
     ];
 
     private static readonly HashSet<string> ConfirmedDeletes = new(StringComparer.Ordinal)
@@ -474,10 +477,32 @@ public static class LedgerOpenApi
         ("CreateTransactionRequest", "subcategoryId"),
         ("EditTransactionRequest", "categoryId"),
         ("EditTransactionRequest", "subcategoryId"),
+        ("SearchTransactionsRequest", "accountId"),
+        ("SearchTransactionsRequest", "categoryId"),
+        ("SearchTransactionsRequest", "subcategoryId"),
     ];
 
-    /// <summary>The longest register cursor (the pattern and length of the <c>cursor</c> query parameter).</summary>
+    /// <summary>The longest cursor (the register's <c>cursor</c> query parameter and the search body's member).</summary>
     private const int CursorMaxLength = 96;
+
+    private static OpenApiSchema PageSizeSchema() => new()
+    {
+        Type = JsonSchemaType.Integer,
+        Enum =
+        [
+            JsonValue.Create(TransactionPageSizes.Small)!,
+            JsonValue.Create(TransactionPageSizes.Default)!,
+            JsonValue.Create(TransactionPageSizes.Large)!,
+        ],
+        Default = JsonValue.Create(TransactionPageSizes.Default),
+    };
+
+    private static OpenApiSchema CursorSchema(JsonSchemaType type) => new()
+    {
+        Type = type,
+        MaxLength = CursorMaxLength,
+        Pattern = "^[A-Za-z0-9_-]+$",
+    };
 
     private static readonly Dictionary<string, string> CreatedLocations = new(StringComparer.Ordinal)
     {
@@ -506,6 +531,7 @@ public static class LedgerOpenApi
         ["Ledger_RenameSubcategory"] = typeof(CategoryNameRequest),
         ["Ledger_MoveSubcategory"] = typeof(MoveSubcategoryRequest),
         ["Ledger_AcceptStarterSet"] = typeof(AcceptStarterSetRequest),
+        ["Ledger_SearchTransactions"] = typeof(SearchTransactionsRequest),
     };
 
     private static readonly string[] RequestsWithOpeningBalance =
@@ -524,12 +550,13 @@ public static class LedgerOpenApi
         "CategoryNameRequest",
         "MoveSubcategoryRequest",
         "AcceptStarterSetRequest",
+        "SearchTransactionsRequest",
     ];
 
     // Money members of CreateBalanceAdjustmentRequest that are rewritten to the MoneyDto reference.
     private static readonly string[] BalanceAdjustmentMoneyMembers = ["newBalance", "expectedBalance"];
 
-    private static readonly string[] ResponseSchemasWithKind =["TransactionDto", "TransactionListItemDto"];
+    private static readonly string[] ResponseSchemasWithKind =["TransactionDto", "TransactionListItemDto", "TransactionSearchItemDto"];
 
     private static readonly (string Schema, string Member)[] DateMembers =
     [
@@ -542,6 +569,9 @@ public static class LedgerOpenApi
         ("EditBalanceAdjustmentRequest", "date"),
         ("TransactionDto", "date"),
         ("TransactionListItemDto", "date"),
+        ("SearchTransactionsRequest", "from"),
+        ("SearchTransactionsRequest", "to"),
+        ("TransactionSearchItemDto", "date"),
     ];
 
     private static readonly string[] DirectionValues = [TransactionDirections.Income, TransactionDirections.Spending];
@@ -568,6 +598,8 @@ public static class LedgerOpenApi
         ("TransactionDto", "lastEditedBy", ActorValues),
         ("TransactionListItemDto", "createdBy", ActorValues),
         ("TransactionListItemDto", "lastEditedBy", ActorValues),
+        ("TransactionSearchItemDto", "kind", KindValues),
+        ("TransactionSearchItemDto", "direction", DirectionValues),
     ];
 
     private static readonly (string Schema, string Member, string Format)[] IntegerMembers =
@@ -578,6 +610,8 @@ public static class LedgerOpenApi
         ("CategoryUsageDto", "used", "int32"),
         ("SubcategoryDto", "transactionCount", "int32"),
         ("CategoryDto", "transactionCount", "int32"),
+        ("TransactionSearchPageDto", "total", "int32"),
+        ("TransactionSearchPageDto", "pageSize", "int32"),
     ];
 
     private static void StripDescriptions(IOpenApiSchema schema)
