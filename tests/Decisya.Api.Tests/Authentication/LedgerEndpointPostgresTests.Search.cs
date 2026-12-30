@@ -298,6 +298,56 @@ public sealed partial class LedgerEndpointPostgresTests
         three.Count.Should().Be(120);
     }
 
+    /// <summary>G2 Q4: an undo, a delete, an add and two category changes between pages repeat and drop no line that kept its position.</summary>
+    [Fact]
+    public async Task A_change_between_pages_repeats_and_drops_no_line_that_kept_its_position()
+    {
+        var clock = new FixedClock(ServerNow);
+        await using var stack = await StartAtAsync(clock);
+        var space = Space.New();
+        var account = await CreateAsync(stack, space, "Everyday");
+        var food = await CatCreateAsync(stack, space, "Food");
+        var newest = new List<string>();
+        for (var i = 0; i < 25; i++)
+        {
+            newest.Insert(0, await SrchAddAsync(stack, space, clock, account, "2026-12-05", "Albert Heijn"));
+        }
+
+        using (await TxDeleteAsync(stack, space, newest[15]))
+        {
+        }
+
+        var one = await SrchAsync(stack, space, SrchBody(("pageSize", 10)));
+        one.Ids.Should().Equal(newest.Take(10));
+
+        using (var undone = await TxUndoAsync(stack, space, newest[15]))
+        {
+            undone.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (await TxDeleteAsync(stack, space, newest[12]))
+        {
+        }
+
+        await SrchAddAsync(stack, space, clock, account, "2026-12-05", "Newer");
+
+        // One line already shown and one not yet shown.
+        foreach (var id in new[] { newest[3], newest[17] })
+        {
+            using var document = await TxGetAsync(stack, space, id);
+            var version = document.RootElement.GetProperty("version").GetString()!;
+            using var edited = await TxPutAsync(stack, space, id, CatEditBody(version, account, food, null));
+            edited.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var two = await SrchAsync(stack, space, SrchBody(("pageSize", 10), ("cursor", one.NextCursor)));
+        var three = await SrchAsync(stack, space, SrchBody(("pageSize", 10), ("cursor", two.NextCursor)));
+
+        one.Ids.Concat(two.Ids).Concat(three.Ids).Should().Equal(newest.Where(id => id != newest[12]));
+        three.NextCursor.Should().BeNull();
+        three.Count.Should().Be(25);
+    }
+
     // ---- Story 2 and Story 5: every filter, two tenants (M477-01 (a), (c), (d)) ----
 
     [Fact]
@@ -947,6 +997,101 @@ public sealed partial class LedgerEndpointPostgresTests
         {
             AssertClean(command);
         }
+    }
+
+    // ---- NFR-108 and NFR-100: reported, not gated ----
+
+    /// <summary>10,000 transactions over 2,000 payees on one account, by SQL; every second one in the sub-category, when given.</summary>
+    private static async Task SrchBulkSeedAsync(Stack stack, string accountId, string? subcategoryId)
+    {
+        var choice = subcategoryId is null ? "NULL::uuid" : $"CASE WHEN g % 2 = 0 THEN '{subcategoryId}'::uuid END";
+        await stack.QueryAsync(
+            $"WITH a AS (SELECT tenant_id, id FROM ledger.accounts WHERE id = '{accountId}'), " +
+            "p AS (INSERT INTO ledger.payees (id, tenant_id, name, created_at) " +
+            "SELECT gen_random_uuid(), a.tenant_id, 'Payee ' || n, now() FROM a, generate_series(1, 2000) AS n RETURNING id, name) " +
+            "INSERT INTO ledger.transactions (id, tenant_id, account_id, kind, payee_id, occurred_on, amount_minor, currency, note, " +
+            "created_by, last_edited_by, created_at, version, deleted_at, undo_until, undo_extensions, category_id, subcategory_id) " +
+            "SELECT gen_random_uuid(), a.tenant_id, a.id, 'ordinary', p.id, DATE '2026-01-01' + (g % 300), -100 - g, 'EUR', NULL, " +
+            "gen_random_uuid(), gen_random_uuid(), TIMESTAMPTZ '2026-01-01' + g * INTERVAL '1 millisecond', 1, NULL, NULL, 0, NULL, " +
+            choice + " FROM a CROSS JOIN generate_series(1, 10000) AS g JOIN p ON p.name = 'Payee ' || (g % 2000 + 1)");
+    }
+
+    private static string SrchP95(string label, List<double> milliseconds)
+    {
+        milliseconds.Sort();
+        var p95 = milliseconds[(int)Math.Ceiling(milliseconds.Count * 0.95) - 1];
+        return string.Create(CultureInfo.InvariantCulture, $"{label}: p95 = {p95:F1} ms over {milliseconds.Count} sequential requests");
+    }
+
+    /// <summary>
+    /// NFR-108 (the first page, unfiltered and with every filter combined, target p95 300 ms) and NFR-100 again for the extra
+    /// index (add, edit, delete on an account with 10,000 transactions). Both are informational until a CI baseline exists: the
+    /// times are written to the test output and nothing is asserted on them.
+    /// </summary>
+    [Fact]
+    public async Task Search_and_write_times_on_10000_transactions_are_reported()
+    {
+        var clock = new FixedClock(ServerNow);
+        await using var stack = await StartAtAsync(clock);
+        var space = Space.New();
+        var other = Space.New();
+        var account = await CreateAsync(stack, space, "Everyday");
+        var category = await CatCreateAsync(stack, space, "Food");
+        var sub = await CatSubCreateAsync(stack, space, category, "Groceries");
+        var otherAccount = await CreateAsync(stack, other, "Everyday");
+        await SrchBulkSeedAsync(stack, account, sub);
+        await SrchBulkSeedAsync(stack, otherAccount, null);
+        var report = new List<string>();
+
+        foreach (var (label, body) in new[]
+        {
+            ("NFR-108 unfiltered", "{}"),
+            (
+                "NFR-108 every filter",
+                SrchBody(
+                    ("accountId", account), ("categoryId", category), ("subcategoryId", sub), ("payee", "Payee 1"),
+                    ("from", "2026-01-01"), ("to", "2026-12-31"))),
+        })
+        {
+            // Not vacuous, and the warm-up: the measured request finds rows.
+            var first = await SrchAsync(stack, space, body);
+            first.Items.Should().HaveCount(50, label);
+            first.Count.Should().BeGreaterThan(50, label);
+
+            var times = new List<double>();
+            for (var i = 0; i < 200; i++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                using var response = await SrchRawAsync(stack, space, body);
+                await TxTextAsync(response);
+                times.Add(watch.Elapsed.TotalMilliseconds);
+                response.StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            report.Add(SrchP95(label, times));
+        }
+
+        var writes = new List<double>();
+        for (var i = 0; i < 67; i++)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var (id, version) = await TxAddAsync(stack, space, account, "2026-12-05", "spending", 100);
+            writes.Add(watch.Elapsed.TotalMilliseconds);
+
+            watch.Restart();
+            await TxEditOkAsync(stack, space, id, version, account, "2026-12-05", "spending", 200, "EUR", "Albert Heijn", null);
+            writes.Add(watch.Elapsed.TotalMilliseconds);
+
+            watch.Restart();
+            using (await TxDeleteAsync(stack, space, id))
+            {
+            }
+
+            writes.Add(watch.Elapsed.TotalMilliseconds);
+        }
+
+        report.Add(SrchP95("NFR-100 add, edit and delete", writes));
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, report));
     }
 
     private sealed record SrchCommand(string Text, IReadOnlyList<object> Values, string Plan);

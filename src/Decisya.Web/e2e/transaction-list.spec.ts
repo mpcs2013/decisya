@@ -162,6 +162,24 @@ test('show more reaches every line, keeps the applied filters and focuses the fi
   await expect(page.getByText(END_OF_LIST, { exact: true })).toBeVisible();
 });
 
+test('applying filters or changing the page size starts again from the first page', async ({ page, baseURL }) => {
+  const stubs = await openList(page, requireBase(baseURL), { lines: numberedLines(60) });
+  const more = page.getByRole('button', { name: SHOW_MORE, exact: true });
+  await more.click();
+  await expect(rows(page)).toHaveCount(60);
+
+  await payeeFilter(page).fill('Payee');
+  await applyButton(page).click();
+  await expect(rows(page)).toHaveCount(50);
+  expect(stubs.search.requests.at(-1)?.body).toEqual({ payee: 'Payee' });
+
+  await more.click();
+  await expect(rows(page)).toHaveCount(60);
+  await page.getByLabel('Lines per page', { exact: true }).selectOption('10');
+  await expect(rows(page)).toHaveCount(10);
+  expect(stubs.search.requests.at(-1)?.body).toEqual({ payee: 'Payee', pageSize: 10 });
+});
+
 test('a failed show more keeps the lines and can be tried again', async ({ page, baseURL, monitor }) => {
   monitor.allowConsoleErrors = true;
   const stubs = await openList(page, requireBase(baseURL), { lines: numberedLines(60) });
@@ -200,6 +218,23 @@ for (const [name, outcome, text] of FAILURES) {
     await expect(page.locator('.result-count')).toHaveCount(0);
   });
 }
+
+test('a failed accounts read shows the failed page: no line, count or filter form', async ({
+  page,
+  baseURL,
+  monitor,
+}) => {
+  monitor.allowConsoleErrors = true;
+  await openList(page, requireBase(baseURL), {
+    prepare: (prepared) => {
+      prepared.accounts.listOutcome = failure(500);
+    },
+  });
+  await expect(page.getByRole('alert')).toHaveText(LOAD_FAILED);
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.locator('.result-count')).toHaveCount(0);
+  await expect(applyButton(page)).toHaveCount(0);
+});
 
 test('no transaction yet, and no match', async ({ page, baseURL }) => {
   const stubs = await openList(page, requireBase(baseURL), { lines: [] });
