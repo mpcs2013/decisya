@@ -233,6 +233,59 @@ public sealed partial class LedgerEndpointPostgresTests
         (await FavRowsAsync(stack, space.Tenant)).Should().Contain($"{member}|{entry}");
     }
 
+    [Fact]
+    public async Task A_new_entry_is_no_favourite_and_a_read_by_id_shows_only_the_callers_own_mark()
+    {
+        await using var stack = await StartAtAsync(new FixedClock(ServerNow));
+        var space = Space.New();
+        await stack.SeedMemberAsync(space);
+        using var created = await stack.SendAsync(HttpMethod.Post, Cats, space.Owner, space.Tenant, CatName("Food"));
+        using var createdBody = await JsonAsync(created);
+        createdBody.RootElement.GetProperty("favourite").GetBoolean().Should().BeFalse();
+        var food = createdBody.RootElement.GetProperty("id").GetGuid().ToString("D");
+        using var createdSub = await stack.SendAsync(
+            HttpMethod.Post, $"{Cats}/{food}/subcategories", space.Owner, space.Tenant, CatName("Bread"));
+        using var createdSubBody = await JsonAsync(createdSub);
+        createdSubBody.RootElement.GetProperty("favourite").GetBoolean().Should().BeFalse();
+        var bread = createdSubBody.RootElement.GetProperty("id").GetGuid().ToString("D");
+
+        await FavSetAsync(stack, space, CategoryLevel, food, true, space.Member);
+        await FavSetAsync(stack, space, SubcategoryLevel, bread, true, space.Member);
+
+        foreach (var (subject, expected) in new[] { (space.Owner, false), (space.Member, true) })
+        {
+            using var response = await stack.SendAsync(HttpMethod.Get, $"{Cats}/{food}", subject, space.Tenant);
+            using var body = await JsonAsync(response);
+            body.RootElement.GetProperty("favourite").GetBoolean().Should().Be(expected);
+            body.RootElement.GetProperty("subcategories")[0].GetProperty("favourite").GetBoolean().Should().Be(expected);
+        }
+    }
+
+    /// <summary>"Mark from a transaction form" (server half) and "A mark does not make the edit stale".</summary>
+    [Fact]
+    public async Task A_mark_changes_no_transaction_and_does_not_make_an_edit_stale()
+    {
+        await using var stack = await StartAtAsync(new FixedClock(ServerNow));
+        var space = Space.New();
+        var accountId = await CreateAsync(stack, space, "Everyday");
+        var bills = await CatCreateAsync(stack, space, "Bills");
+        var power = await CatSubCreateAsync(stack, space, bills, "Electricity");
+        var (id, version) = await CatAddAsync(stack, space, accountId, bills, power);
+        var state = await CatStateAsync(stack, space.Tenant);
+        var auditBefore = await TxAuditCountAsync(stack);
+
+        await FavSetAsync(stack, space, CategoryLevel, bills, true);
+        await FavSetAsync(stack, space, SubcategoryLevel, power, true);
+
+        // The stored transaction, its version and its last editor included, is as it was.
+        (await CatStateAsync(stack, space.Tenant)).Should().Equal(state);
+        (await TxAuditCountAsync(stack)).Should().Be(auditBefore + 2);
+        (await FavRecordsAsync(stack)).Should().HaveCount(2, "the only new records are the two marks");
+
+        using var edited = await TxPutAsync(stack, space, id, CatEditBody(version, accountId, bills, power, minor: 5000));
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, "the version read before the marks is still current");
+    }
+
     // ---- "Another space stays apart" (M463-01 (a)) ----
 
     [Theory]
