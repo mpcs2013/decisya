@@ -18,8 +18,9 @@ import { reachTransactionsState, type TransactionsAxeState } from './transaction
 // NFR-40: axe with the five WCAG tags and no rule disabled, excluded or filtered, on every
 // page and state in audited-pages.ts. Keycloak's hosted pages are third-party and out of scope.
 // One temporary exception, in Firefox only: the six rules in FIREFOX_UNDO_PANEL_CRASH_RULES, on
-// the undo panel of the four undo states and of the adjustment deletion (#394), and on the starter
-// set offer of the five states that show it (#462) (see the constant).
+// the undo panel of the four undo states and of the adjustment deletion (#394), on the starter
+// set offer of the five states that show it (#462), and on the filter form of the three transaction
+// list states that have used it (#477) (see the constant).
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -28,6 +29,8 @@ const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 // the page with the starter set offer (#462, 2026-12-29). The page outside the panel or the offer,
 // and their other rules, keep the full audit in Firefox; these six rules on the panel and on the
 // offer are audited in Chromium only, and Chromium's pass does not establish them in Firefox.
+// The same crash takes the transaction list's filter form once it has been filled and applied (#477,
+// 2026-12-30), so in those states the six rules on the form are audited in Chromium only.
 // Temporary, tracked on backlog issue #243; remove when a Playwright/Firefox update no longer crashes.
 const FIREFOX_UNDO_PANEL_CRASH_RULES = [
   'aria-allowed-attr',
@@ -57,6 +60,13 @@ const OFFER_STATES: readonly AuditedState[] = [
   'categories-offer-failed',
 ];
 
+// #477: the list states that have used the filter form; the other list states keep the full audit.
+const FILTER_FORM_STATES: readonly AuditedState[] = [
+  'transaction-list-filtered',
+  'transaction-list-no-match',
+  'transaction-list-date-range-error',
+];
+
 /**
  * The part of the page that takes the Firefox path in this state, or null for the full audit. The
  * offer's class is this scan's hook: axe resolves these selectors itself and knows no `:has`.
@@ -64,6 +74,9 @@ const OFFER_STATES: readonly AuditedState[] = [
 function firefoxCrashSelector(state: AuditedState): string | null {
   if (UNDO_STATES.includes(state)) {
     return '.undo-panel';
+  }
+  if (FILTER_FORM_STATES.includes(state)) {
+    return '.filter-form';
   }
   return OFFER_STATES.includes(state) ? '.starter-offer' : null;
 }
