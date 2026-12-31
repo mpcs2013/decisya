@@ -162,6 +162,35 @@ test('show more reaches every line, keeps the applied filters and focuses the fi
   await expect(page.getByText(END_OF_LIST, { exact: true })).toBeVisible();
 });
 
+test('show more is reached by Tab and works with Enter and with Space', async ({ page, baseURL }) => {
+  const stubs = await openList(page, requireBase(baseURL), { lines: numberedLines(30) });
+  const pageSize = page.getByLabel('Lines per page', { exact: true });
+  await pageSize.selectOption('10');
+  await expect(rows(page)).toHaveCount(10);
+  const more = page.getByRole('button', { name: SHOW_MORE, exact: true });
+
+  // Between the select and the button there is one Tab stop per account link of the shown lines.
+  const links = await rows(page).getByRole('link').count();
+  expect(links).toBe(10);
+  await pageSize.focus();
+  for (let press = 0; press <= links; press += 1) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(more, `"${SHOW_MORE}" was not reached by ${String(links + 1)} Tab presses`).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(rows(page)).toHaveCount(20);
+  expect(stubs.search.requests.at(-1)?.body).toEqual({ pageSize: 10, cursor: 'c10' });
+  await expect(rows(page).nth(10).locator('td').first()).toBeFocused();
+
+  await more.focus();
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(rows(page)).toHaveCount(30);
+  expect(stubs.search.requests.at(-1)?.body).toEqual({ pageSize: 10, cursor: 'c20' });
+  await expect(rows(page).nth(20).locator('td').first()).toBeFocused();
+});
+
 test('applying filters or changing the page size starts again from the first page', async ({ page, baseURL }) => {
   const stubs = await openList(page, requireBase(baseURL), { lines: numberedLines(60) });
   const more = page.getByRole('button', { name: SHOW_MORE, exact: true });
