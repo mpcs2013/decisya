@@ -394,12 +394,12 @@ namespace Decisya.Modules.Ledger.Infrastructure.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("name");
 
-                    b.Property<string>("NameKey")
+                    b.Property<string>("SearchKey")
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("text")
-                        .HasColumnName("name_key")
-                        .HasComputedColumnSql("lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")", true);
+                        .HasColumnName("search_key")
+                        .HasComputedColumnSql("normalize(replace(replace(replace(translate(lower(regexp_replace(normalize(name, NFD), '[\\u0300-\\u036F]', '', 'g') COLLATE \"pg_c_utf8\"), U&'\\00F8\\0142\\0111', 'old'), U&'\\00DF', 'ss'), U&'\\00E6', 'ae'), U&'\\0153', 'oe'), NFC)", true);
 
                     b.Property<Guid>("TenantId")
                         .IsConcurrencyToken()

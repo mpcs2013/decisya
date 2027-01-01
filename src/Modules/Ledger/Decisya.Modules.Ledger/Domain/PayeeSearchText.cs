@@ -5,8 +5,8 @@ using Decisya.SharedKernel.Observability;
 namespace Decisya.Modules.Ledger.Domain;
 
 /// <summary>
-/// The payee filter (issue #477, Q1 A): trimmed, 1 to <see cref="MaxLength"/> Unicode scalar values, its
-/// <see cref="Key"/> matched as a literal substring of <c>payees.name_key</c>.
+/// The payee filter (issues #477, #478): trimmed, 1 to <see cref="MaxLength"/> Unicode scalar values as typed, its
+/// <see cref="Key"/> matched as a literal substring of <c>payees.search_key</c>.
 /// </summary>
 internal readonly record struct PayeeSearchText
 {
@@ -18,9 +18,15 @@ internal readonly record struct PayeeSearchText
         Key = key;
     }
 
-    /// <summary>The folded text (<see cref="TextKey.Fold"/>). Personal data: never logged.</summary>
+    /// <summary>The folded text (<see cref="PayeeSearchFold.Fold"/>). Personal data: never logged.</summary>
     [Sensitive]
     internal string Key { get; }
+
+    /// <summary>
+    /// True when the text holds only accent marks, so nothing is left after folding (rule A1): the filter matches no
+    /// payee. An empty <see cref="Key"/> must never reach a substring match, which would match every payee.
+    /// </summary>
+    internal bool MatchesNothing => Key.Length == 0;
 
     /// <summary>
     /// True with null: no payee filter (absent, or blank after trimming). False: <c>ledger.payee_filter_invalid</c>
@@ -70,7 +76,8 @@ internal readonly record struct PayeeSearchText
             }
         }
 
-        text = new PayeeSearchText(TextKey.Fold(trimmed));
+        // The limits above are on the typed text; the folded key is never trimmed or length-checked again.
+        text = new PayeeSearchText(PayeeSearchFold.Fold(trimmed));
         return true;
     }
 }

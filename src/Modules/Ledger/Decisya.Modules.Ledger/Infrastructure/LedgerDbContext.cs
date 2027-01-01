@@ -40,6 +40,16 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
     /// <summary>The database's uniqueness key: the same function as <c>CategoryName.Key</c> (issue #460, G2 Q3).</summary>
     private const string NameKeySql = "lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")";
 
+    /// <summary>
+    /// The payee search key (issue #478, G1 Q1 B): NFD, marks U+0300..U+036F dropped, pg_c_utf8 lower,
+    /// U+00F8 U+0142 U+0111 to o l d, U+00DF U+00E6 U+0153 to ss ae oe, NFC. The same function as
+    /// <c>PayeeSearchFold.Fold</c>. Built-in immutable functions only, as a generated column requires.
+    /// </summary>
+    private const string PayeeSearchKeySql =
+        "normalize(replace(replace(replace(translate(" +
+        "lower(regexp_replace(normalize(name, NFD), '[\\u0300-\\u036F]', '', 'g') COLLATE \"pg_c_utf8\"), " +
+        "U&'\\00F8\\0142\\0111', 'old'), U&'\\00DF', 'ss'), U&'\\00E6', 'ae'), U&'\\0153', 'oe'), NFC)";
+
     protected override void OnTenantModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -81,7 +91,7 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
             payee.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             payee.Property(p => p.TenantId).HasColumnName("tenant_id");
             payee.Property(p => p.Name).HasColumnName("name").HasMaxLength(PayeeName.MaxLength).IsRequired();
-            payee.Property(p => p.NameKey).HasColumnName("name_key").IsRequired().HasComputedColumnSql(NameKeySql, stored: true);
+            payee.Property(p => p.SearchKey).HasColumnName("search_key").IsRequired().HasComputedColumnSql(PayeeSearchKeySql, stored: true);
             payee.Property(p => p.CreatedAt).HasColumnName("created_at").IsRequired();
 
             // The exact, case-sensitive match of Q1 B: Postgres compares text with the database's deterministic collation.
