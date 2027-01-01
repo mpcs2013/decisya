@@ -26,7 +26,7 @@ public sealed class PayeeSearchKeyParityTests(PostgresFixture pg)
         "\u00DE\u00F3r", "thor", "\u304C\u3093\u3053", "\u304B\u3093\u3053", "cafe noord", "B\u00E9", "be",
         "100% Caf\u00E9", "1000 Caf\u00E9", "100%", "A_\u00E9 Shop", "AXe Shop", "a_e", "L'\u00C9t\u00E9", "LEte", "l'ete",
         "Caf\u00E9 S\u00F8ren", "Cafe Soren", "cafe soren", "caf\u00E9 s\u00F8ren", "Jo\u00E3o", "C\u00E0n\u00E0ry-\u00D1ame-\u00D8\u00DF",
-        "\u00C2ngela", "angela",
+        "\u00C2ngela", "angela", "S\u00F8ren Stra\u00DFe", "soren strasse",
     ];
 
     private static readonly string[] ListLetters =
