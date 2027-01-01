@@ -74,6 +74,9 @@ public class LedgerApiAntiforgeryTests
         { "DELETE", $"/api/ledger/categories/{CategoryId}/favourite", string.Empty },
         { "PUT", $"/api/ledger/subcategories/{CategoryId}/favourite", string.Empty },
         { "DELETE", $"/api/ledger/subcategories/{CategoryId}/favourite", string.Empty },
+
+        // Issue #477 (G3 M477-04 (b)): the search reads, but it is a POST, so it needs the header like any write.
+        { "POST", "/api/ledger/transactions/search", "{\"payee\":\"ACME\"}" },
     };
 
     private static HttpRequestMessage Write(string method, string path, string body) =>

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { BrowserContext, Page, Request as PwRequest } from '@playwright/test';
 import { SUBMIT_CREATE } from '../src/accounts/messages';
+import { APPLY_FILTERS, LABEL_PAYEE_FILTER } from '../src/transaction-list/messages';
 import {
   ADD_SUBCATEGORY_ACTION,
   CONFIRM_DELETE as CONFIRM_CATEGORY_DELETE,
@@ -58,6 +59,8 @@ import {
 const ACCOUNTS_PATH = '/api/ledger/accounts';
 const REGISTER_PATH = /^\/api\/ledger\/accounts\/[0-9a-f-]{36}\/transactions$/;
 const CREATE_PATH = '/api/ledger/transactions';
+/** A read by POST (#477): not a write, although its method is not GET. */
+const SEARCH_PATH = '/api/ledger/transactions/search';
 const ITEM_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}$/;
 const UNDO_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}\/undo$/;
 const EXTEND_PATH = /^\/api\/ledger\/transactions\/[0-9a-f-]{36}\/undo-extension$/;
@@ -294,7 +297,7 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
   page.on('request', (request) => {
     const pathname = new URL(request.url()).pathname;
     // Every write that names a transaction in its address; the create's own address has no id.
-    if (request.method() !== 'GET' && pathname.startsWith(`${CREATE_PATH}/`)) {
+    if (request.method() !== 'GET' && pathname.startsWith(`${CREATE_PATH}/`) && pathname !== SEARCH_PATH) {
       observedWrites.push(pathname);
     }
   });
@@ -649,6 +652,76 @@ test('transactions journey on the real stack', async ({ page, context, browser, 
     expect(accountIdOfUrl(page)).toBe(jpyId);
     await expect(lineOf(page, editedPayee)).toBeVisible();
     prove('move-listed');
+  });
+
+  // #477: the space list, after the legs that wrote. It filters by the run's own payee token, so a
+  // local stack's older lines do not change what is asserted. On the own-accounts path a second line
+  // is added to the EUR account for it, and deleted again.
+  await test.step('the space list: part of a payee, "Uncategorised" and the account link', async () => {
+    const start = accountIdOfUrl(page);
+    const secondPayee = `${payeeText}-second`;
+    let secondId = '';
+    if (path === 'own-accounts') {
+      await page.goto(`/accounts/${eurId}/transactions`);
+      await page.getByLabel('Spending', { exact: true }).check();
+      await page.getByLabel('Amount in EUR', { exact: true }).fill('1.00');
+      await page.getByLabel('Payee', { exact: true }).fill(secondPayee);
+      const added = await writeBy(page, 'POST', /^\/api\/ledger\/transactions$/, async () => {
+        await page.getByRole('button', { name: SUBMIT_ADD, exact: true }).click();
+      });
+      expect(added.status).toBe(201);
+      secondId = (added.body as { id: string }).id;
+      everCreatedIds.push(secondId);
+      await expect(lineOf(page, secondPayee)).toBeVisible();
+    }
+
+    await page.goto('/transactions');
+    await expect(page.getByRole('heading', { level: 1, name: 'Transactions', exact: true })).toBeVisible();
+    // Part of the name, in another case.
+    await page.getByLabel(LABEL_PAYEE_FILTER, { exact: true }).fill(token.toUpperCase());
+    await page.getByLabel('Category', { exact: true }).selectOption({ label: UNCATEGORISED });
+    const searched = await writeBy(page, 'POST', /^\/api\/ledger\/transactions\/search$/, async () => {
+      await page.getByRole('button', { name: APPLY_FILTERS, exact: true }).click();
+    });
+    expect(searched.status).toBe(200);
+    expect(await hasXsrfHeader(searched.request), 'the search carries X-XSRF-TOKEN').toBe(true);
+    expect(new URL(searched.request.url()).search, 'no query string').toBe('');
+    expect(searched.request.postDataJSON() as unknown).toEqual({ payee: token.toUpperCase(), uncategorised: true });
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/transactions');
+    const lines = page.locator('.search-table tbody tr');
+    const expected = path === 'own-accounts' ? 2 : 1;
+    await expect(page.locator('.result-count')).toHaveText(expected === 1 ? '1 transaction' : '2 transactions');
+    await expect(lines).toHaveCount(expected);
+    await expect(lines.filter({ hasText: editedPayee })).toHaveCount(1);
+    prove('space-list-filtered');
+    if (path === 'own-accounts') {
+      // Both are dated today, so the one created later is first.
+      await expect(lines.nth(0)).toContainText(secondPayee);
+      await expect(lines.nth(0).getByRole('link', { name: eurName, exact: true })).toBeVisible();
+      await expect(lines.nth(1)).toContainText(editedPayee);
+      await expect(lines.nth(1).getByRole('link', { name: jpyName, exact: true })).toBeVisible();
+      prove('space-list-two-accounts');
+
+      await page.goto(`/accounts/${eurId}/transactions`);
+      await lineButton(page, DELETE_ACTION, secondPayee).click();
+      const dialog = page.getByRole('dialog', { name: 'Delete this transaction?', exact: true });
+      const deleted = await writeBy(page, 'DELETE', ITEM_PATH, async () => {
+        await dialog.getByRole('button', { name: 'Delete transaction', exact: true }).click();
+      });
+      expect(deleted.status).toBe(200);
+      expect(new URL(deleted.request.url()).pathname).toBe(`${CREATE_PATH}/${secondId}`);
+      await page.goto('/transactions');
+      await page.getByLabel(LABEL_PAYEE_FILTER, { exact: true }).fill(token);
+      await page.getByRole('button', { name: APPLY_FILTERS, exact: true }).click();
+      await expect(page.locator('.result-count')).toHaveText('1 transaction');
+    }
+
+    // The account's name on the line leads to its page, where the journey goes on.
+    const link = lines.filter({ hasText: editedPayee }).getByRole('link');
+    await link.click();
+    await expect(page.getByRole('heading', { level: 1, name: /^Transactions: / })).toBeVisible();
+    expect(accountIdOfUrl(page)).toBe(start);
+    await expect(lineOf(page, editedPayee)).toBeVisible();
   });
 
   async function deleteConfirmed(): Promise<{ request: PwRequest; status: number; extensionsLeft: number; remainingMs: number }> {

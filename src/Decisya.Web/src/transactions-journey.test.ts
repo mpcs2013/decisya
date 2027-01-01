@@ -108,6 +108,9 @@ describe('the proof sets', () => {
     // #462: the starter offer, read only, on both paths.
     'starter-offer-shown',
     'starter-offer-withdrawn',
+    // #477: the space's transaction list on the real stack.
+    'space-list-filtered',
+    'space-list-two-accounts',
   ];
   // The facts only the own-accounts path proves: it creates, moves and sets a balance on accounts of its own.
   const ownOnly: TransactionsJourneyFact[] = [
@@ -117,6 +120,7 @@ describe('the proof sets', () => {
     'move-listed',
     'set-balance-opening',
     'set-balance-adjustment',
+    'space-list-two-accounts',
   ];
 
   it('pins both sets exactly (R-W33, R-W40)', () => {

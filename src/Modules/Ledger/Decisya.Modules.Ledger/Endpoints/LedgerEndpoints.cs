@@ -179,6 +179,15 @@ internal static class LedgerEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Issue #477: a read by POST, so filter values travel in the body only. No Ledger.Owner and no
+        // LedgerOperationMetadata: it writes nothing, and owners and members read.
+        group.MapPost("/transactions/search", SearchTransactionsAsync)
+            .WithName("Ledger_SearchTransactions")
+            .Produces<TransactionSearchPageDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         CategoryEndpoints.Map(group);
 
         return group;
@@ -484,6 +493,38 @@ internal static class LedgerEndpoints
 
         var page = await queries.ListAsync(id, pageSize, after, cancellationToken).ConfigureAwait(false);
         return page is null ? NotFound(http) : TypedResults.Ok(page);
+    }
+
+    private static async Task<IResult> SearchTransactionsAsync(
+        HttpContext http,
+        TransactionSearchQueries queries,
+        ILogger<LedgerRequests> logger,
+        CancellationToken cancellationToken)
+    {
+        const string operation = LedgerTelemetry.OperationTransactionSearch;
+
+        // Everything comes from the body: no query, route or header value is read here (NFR-107).
+        var body = await ReadBodyAsync<SearchTransactionsRequest>(http, cancellationToken).ConfigureAwait(false);
+        if (body is null)
+        {
+            return Reject(http, logger, operation, LedgerErrorCodes.BodyInvalid);
+        }
+
+        var error = TransactionSearchInput.Read(body, out var search);
+        if (error is not null)
+        {
+            return Reject(http, logger, operation, error);
+        }
+
+        var result = await queries.SearchAsync(search, cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome switch
+        {
+            TransactionSearchOutcome.Succeeded => TypedResults.Ok(result.Page!),
+            TransactionSearchOutcome.NotFound => NotFound(http),
+            TransactionSearchOutcome.Forbidden => Problem(http, StatusCodes.Status403Forbidden),
+            _ => throw new InvalidOperationException("The ledger query returned an undefined outcome."),
+        };
     }
 
     private static async Task<IResult> ListAccountsAsync(AccountQueries queries, CancellationToken cancellationToken)

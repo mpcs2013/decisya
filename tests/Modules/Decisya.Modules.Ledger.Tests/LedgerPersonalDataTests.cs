@@ -112,6 +112,36 @@ public sealed class LedgerPersonalDataTests
         parameters.Should().NotContain(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(PersonId));
     }
 
+    // ---- issue #477, R-477-6 (NFR-107): the payee filter and its key are personal data, and no filter reaches a log ----
+
+    [Theory]
+    [InlineData(typeof(Payee), "NameKey")]
+    [InlineData(typeof(PayeeSearchText), "Key")]
+    [InlineData(typeof(SearchTransactionsRequest), "Payee")]
+    [InlineData(typeof(TransactionSearchItemDto), "Payee")]
+    public void The_payee_search_members_are_Sensitive(Type type, string member)
+    {
+        var property = type.GetProperty(member, AllDeclared);
+
+        property.Should().NotBeNull($"{type.Name} has a {member} member");
+        IsSensitive(property!).Should().BeTrue($"{type.Name}.{member} carries personal data");
+    }
+
+    [Theory]
+    [InlineData("Decisya.Modules.Ledger.Application.LedgerLog")]
+    [InlineData("Decisya.Modules.Ledger.Application.LedgerTelemetry")]
+    public void No_LedgerLog_or_LedgerTelemetry_member_takes_a_search_or_one_of_its_values(string typeName)
+    {
+        var type = typeof(LedgerModule).Assembly.GetType(typeName, throwOnError: true)!;
+        var parameters = type.GetMethods(AllDeclared).SelectMany(m => m.GetParameters()).ToList();
+        string[] forbidden = ["TransactionSearch", "SearchTransactionsRequest", "PayeeSearchText", "TransactionCursor", "LocalDate"];
+
+        parameters.Should().NotBeEmpty();
+        parameters.Should().NotContain(p => forbidden.Contains((Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType).Name));
+        // "accountId" is an opaque id and stays; a result count is named "count" or ends with "Count".
+        parameters.Should().NotContain(p => p.Name == "count" || p.Name!.EndsWith("Count", StringComparison.Ordinal));
+    }
+
     // ---- the compiled log messages ----
 
     [Fact]

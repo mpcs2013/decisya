@@ -84,10 +84,11 @@ public class LedgerModuleBoundaryTests
 
     /// <summary>
     /// Issue #460, G2 R-460-14: no request names an identity, a plan or a count, and only the two transaction writes carry the
-    /// choice. The sub-category move also has a <c>CategoryId</c>, its target (G2 "Contracts").
+    /// choice. The sub-category move also has a <c>CategoryId</c>, its target (G2 "Contracts"). Since issue #477 the
+    /// transaction search, a read that writes nothing, carries both ids as filters.
     /// </summary>
     [Fact]
-    public void No_request_carries_an_identity_a_limit_or_a_count_and_only_the_transaction_writes_carry_the_choice()
+    public void No_request_carries_an_identity_a_limit_or_a_count_and_only_the_transaction_writes_and_the_search_filter_carry_the_category_ids()
     {
         string[] forbidden = ["id", "tenantid", "personid", "userid", "favourite", "limit", "transactioncount", "category"];
         var requests = typeof(Decisya.Modules.Ledger.Contracts.LedgerErrorCodes).Assembly.GetExportedTypes()
@@ -101,9 +102,9 @@ public class LedgerModuleBoundaryTests
         }
 
         requests.Where(r => r.GetProperty("CategoryId") is not null).Select(r => r.Name)
-            .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest", "MoveSubcategoryRequest");
+            .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest", "MoveSubcategoryRequest", "SearchTransactionsRequest");
         requests.Where(r => r.GetProperty("SubcategoryId") is not null).Select(r => r.Name)
-            .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest");
+            .Should().BeEquivalentTo("CreateTransactionRequest", "EditTransactionRequest", "SearchTransactionsRequest");
     }
 
     /// <summary>Issue #462, R-462-6: an accept carries the language and nothing else, so no name or space can ride along.</summary>

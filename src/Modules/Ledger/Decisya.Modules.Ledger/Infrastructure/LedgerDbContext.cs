@@ -81,6 +81,7 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
             payee.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             payee.Property(p => p.TenantId).HasColumnName("tenant_id");
             payee.Property(p => p.Name).HasColumnName("name").HasMaxLength(PayeeName.MaxLength).IsRequired();
+            payee.Property(p => p.NameKey).HasColumnName("name_key").IsRequired().HasComputedColumnSql(NameKeySql, stored: true);
             payee.Property(p => p.CreatedAt).HasColumnName("created_at").IsRequired();
 
             // The exact, case-sensitive match of Q1 B: Postgres compares text with the database's deterministic collation.
@@ -182,6 +183,11 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options, I
             transaction.HasIndex(t => new { t.TenantId, t.AccountId, t.OccurredOn, t.CreatedAt, t.Id })
                 .IncludeProperties(t => new { t.AmountMinor, t.DeletedAt })
                 .HasDatabaseName("ix_transactions_tenant_account_order");
+
+            // Issue #477: the order of the space's list, over live rows only.
+            transaction.HasIndex(t => new { t.TenantId, t.OccurredOn, t.CreatedAt, t.Id })
+                .HasFilter("deleted_at IS NULL")
+                .HasDatabaseName("ix_transactions_tenant_live_order");
             transaction.HasIndex(t => new { t.TenantId, t.AccountId, t.UndoUntil })
                 .HasFilter("deleted_at IS NOT NULL")
                 .HasDatabaseName("ix_transactions_tenant_pending");

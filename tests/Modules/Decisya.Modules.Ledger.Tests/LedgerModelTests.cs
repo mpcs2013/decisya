@@ -115,7 +115,18 @@ public sealed class LedgerModelTests
             "ck_transactions_kind", "ck_transactions_kind_fields", "ck_transactions_category_choice", "ck_transactions_adjustment_category");
         transaction.GetIndexes().Select(i => i.GetDatabaseName()).Should().BeEquivalentTo(
             "ix_transactions_tenant_account_order", "ix_transactions_tenant_pending", "ix_transactions_tenant_payee",
-            "ix_transactions_tenant_category", "ix_transactions_tenant_subcategory");
+            "ix_transactions_tenant_category", "ix_transactions_tenant_subcategory", "ix_transactions_tenant_live_order");
+
+        // #477 (R-477-8): the order index of the space's list, over live rows only, and the payee filter's generated key.
+        var liveOrder = transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_live_order");
+        liveOrder.Properties.Select(p => p.GetColumnName()).Should().Equal("tenant_id", "occurred_on", "created_at", "id");
+        liveOrder.GetFilter().Should().Be("deleted_at IS NULL");
+        var payeeKey = payee.GetProperty("NameKey");
+        payeeKey.GetColumnName().Should().Be("name_key");
+        payeeKey.IsNullable.Should().BeFalse();
+        payeeKey.GetComputedColumnSql().Should().Be("lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")");
+        payeeKey.GetIsStored().Should().BeTrue();
+        payeeKey.ValueGenerated.Should().Be(ValueGenerated.OnAddOrUpdate);
 
         // #460: the two category levels, their unique name keys (the stored generated column) and the space's book.
         var category = Entity(db.GetService<IDesignTimeModel>().Model, "Category");
@@ -224,13 +235,13 @@ public sealed class LedgerModelTests
         TransactionKindConverter.BalanceAdjustment.Should().Be("balance_adjustment");
     }
 
-    /// <summary>Issue #463, R-463-4: the favourites table is the last Ledger migration.</summary>
+    /// <summary>Issue #477, R-477-8: the transaction search's column and index are the last Ledger migration.</summary>
     [Fact]
-    public void The_last_Ledger_migration_is_AddCategoryFavourites()
+    public void The_last_Ledger_migration_is_AddTransactionSearch()
     {
         using var db = NewContext();
 
-        db.Database.GetMigrations().Last().Should().EndWith("_AddCategoryFavourites");
+        db.Database.GetMigrations().Last().Should().EndWith("_AddTransactionSearch");
     }
 
     /// <summary>

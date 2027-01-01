@@ -27,6 +27,7 @@ public sealed class LedgerKindContractRuleTests
         typeof(CreateAccountRequest), typeof(RenameAccountRequest), typeof(ChangeAccountCurrencyRequest), typeof(CorrectOpeningBalanceRequest),
         typeof(CreateTransactionRequest), typeof(EditTransactionRequest), typeof(CreateBalanceAdjustmentRequest), typeof(EditBalanceAdjustmentRequest),
         typeof(CategoryNameRequest), typeof(MoveSubcategoryRequest), typeof(AcceptStarterSetRequest),
+        typeof(SearchTransactionsRequest),
     ];
 
     // ---- the rule: a request names none of the forbidden members ----
@@ -72,7 +73,7 @@ public sealed class LedgerKindContractRuleTests
     // ---- R-394-2: the real contracts ----
 
     [Fact]
-    public void The_contracts_hold_exactly_the_eleven_request_types_and_no_other_type_named_request()
+    public void The_contracts_hold_exactly_the_twelve_request_types_and_no_other_type_named_request()
     {
         typeof(LedgerErrorCodes).Assembly.GetExportedTypes()
             .Where(t => t.Name.EndsWith("Request", StringComparison.Ordinal))

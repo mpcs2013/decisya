@@ -1348,6 +1348,250 @@ export async function extendTransactionUndo(
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The space's transaction list (#477 G2 Q9). A read by POST: the filters and the cursor travel in
+// the JSON body only, never in an address (NFR-107). The path is constant.
+// ---------------------------------------------------------------------------------------------
+
+export const TRANSACTION_SEARCH_PATH = '/api/ledger/transactions/search';
+
+export const WIRE_SEARCH_REQUEST_KEYS = [
+  'accountId',
+  'payee',
+  'categoryId',
+  'subcategoryId',
+  'uncategorised',
+  'from',
+  'to',
+  'pageSize',
+  'cursor',
+] as const;
+export const WIRE_TRANSACTION_SEARCH_PAGE_KEYS = ['items', 'count', 'pageSize', 'nextCursor'] as const;
+export const WIRE_TRANSACTION_SEARCH_ITEM_KEYS = [
+  'id',
+  'accountId',
+  'date',
+  'direction',
+  'kind',
+  'amount',
+  'payee',
+  'categoryId',
+  'subcategoryId',
+] as const;
+export const SEARCH_CODES = {
+  dateRangeInvalid: 'ledger.date_range_invalid',
+  payeeFilterInvalid: 'ledger.payee_filter_invalid',
+} as const;
+
+export interface WireSearchTransactionsRequest {
+  readonly accountId?: string;
+  readonly payee?: string;
+  readonly categoryId?: string;
+  readonly subcategoryId?: string;
+  readonly uncategorised?: boolean;
+  readonly from?: string;
+  readonly to?: string;
+  readonly pageSize?: TransactionPageSize;
+  readonly cursor?: string;
+}
+export interface WireTransactionSearchItem {
+  readonly id: string;
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly kind: TransactionKind;
+  readonly amount: WireMoney;
+  readonly payee: string | null;
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
+}
+export interface WireTransactionSearchPage {
+  readonly items: readonly WireTransactionSearchItem[];
+  readonly count: number;
+  readonly pageSize: number;
+  readonly nextCursor: string | null;
+}
+
+/** The category filter: every transaction, those with no category, one category or one sub-category. */
+export type CategoryFilter =
+  | { readonly kind: 'any' }
+  | { readonly kind: 'uncategorised' }
+  | { readonly kind: 'category'; readonly categoryId: string }
+  | { readonly kind: 'subcategory'; readonly categoryId: string; readonly subcategoryId: string };
+
+export interface TransactionFilters {
+  readonly accountId: string | null;
+  readonly payee: string | null;
+  readonly category: CategoryFilter;
+  readonly from: string | null;
+  readonly to: string | null;
+}
+
+interface SearchItemCommon {
+  readonly id: string;
+  readonly accountId: string;
+  readonly date: string;
+  readonly direction: Direction;
+  readonly amount: Money;
+  readonly categoryId: string | null;
+  readonly subcategoryId: string | null;
+}
+export type TransactionSearchItem =
+  | (SearchItemCommon & { readonly kind: 'ordinary'; readonly payee: string })
+  | (SearchItemCommon & { readonly kind: 'balanceAdjustment'; readonly payee: null });
+export interface TransactionSearchPage {
+  readonly items: readonly TransactionSearchItem[];
+  /** Every matching transaction of the space, on all pages. */
+  readonly count: number;
+  readonly pageSize: TransactionPageSize;
+  readonly nextCursor: string | null;
+}
+
+export type SearchTransactionsResult =
+  | { readonly kind: 'ok'; readonly page: TransactionSearchPage }
+  /** A chosen account, category or sub-category is no longer there. */
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'date-range-invalid' }
+  | { readonly kind: 'payee-invalid' }
+  | LedgerFailure;
+
+/** Exactly these members: none missing and none extra. */
+function hasExactKeys(body: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(body).length === keys.length && hasKeys(body, keys);
+}
+
+function parseSearchItem(body: unknown): TransactionSearchItem | null {
+  if (!isRecord(body) || !hasExactKeys(body, WIRE_TRANSACTION_SEARCH_ITEM_KEYS)) {
+    return null;
+  }
+  const { id, accountId, date, direction, kind, payee } = body;
+  if (!isCanonicalId(id) || !isCanonicalId(accountId)) {
+    return null;
+  }
+  if (typeof date !== 'string' || !CALENDAR_DATE.test(date) || !isDirection(direction) || !isTransactionKind(kind)) {
+    return null;
+  }
+  const categoryId = idOrNull(body.categoryId);
+  const subcategoryId = idOrNull(body.subcategoryId);
+  if (categoryId === undefined || subcategoryId === undefined || (subcategoryId !== null && categoryId === null)) {
+    return null;
+  }
+  const amount = parseMoney(body.amount);
+  if (amount === null || amount.minor < 1n) {
+    return null;
+  }
+  const common = { id, accountId, date, direction, amount, categoryId, subcategoryId };
+  if (kind === 'ordinary') {
+    return typeof payee === 'string' ? { ...common, kind, payee } : null;
+  }
+  return payee === null ? { ...common, kind, payee: null } : null;
+}
+
+/** One page at the requested size; lines span accounts, so each has its own currency. */
+export function parseTransactionSearchPage(
+  body: unknown,
+  pageSize: TransactionPageSize,
+): TransactionSearchPage | null {
+  if (!isRecord(body) || !hasExactKeys(body, WIRE_TRANSACTION_SEARCH_PAGE_KEYS)) {
+    return null;
+  }
+  const { items: rawItems, count } = body;
+  const nextCursor = stringOrNull(body.nextCursor);
+  if (!Array.isArray(rawItems) || !isCount(count) || body.pageSize !== pageSize) {
+    return null;
+  }
+  if (nextCursor === undefined || (nextCursor !== null && !CURSOR_PATTERN.test(nextCursor))) {
+    return null;
+  }
+  const items: TransactionSearchItem[] = [];
+  for (const raw of rawItems as unknown[]) {
+    const item = parseSearchItem(raw);
+    if (item === null) {
+      return null;
+    }
+    items.push(item);
+  }
+  return { items, count, pageSize, nextCursor };
+}
+
+function areSendable(filters: TransactionFilters): boolean {
+  const { accountId, category, from, to } = filters;
+  const ids = [
+    accountId,
+    category.kind === 'category' || category.kind === 'subcategory' ? category.categoryId : null,
+    category.kind === 'subcategory' ? category.subcategoryId : null,
+  ];
+  return (
+    ids.every((id) => id === null || CANONICAL_UUID.test(id)) &&
+    [from, to].every((value) => value === null || CALENDAR_DATE.test(value))
+  );
+}
+
+function categoryMembers(category: CategoryFilter): WireSearchTransactionsRequest {
+  switch (category.kind) {
+    case 'any':
+      return {};
+    case 'uncategorised':
+      return { uncategorised: true };
+    case 'category':
+      return { categoryId: category.categoryId };
+    case 'subcategory':
+      return { categoryId: category.categoryId, subcategoryId: category.subcategoryId };
+  }
+}
+
+/** Only the members that are set: no filter, the default size and no cursor make an empty object. */
+function searchPayload(
+  filters: TransactionFilters,
+  pageSize: TransactionPageSize,
+  cursor: string | null,
+): WireSearchTransactionsRequest {
+  return {
+    ...(filters.accountId === null ? {} : { accountId: filters.accountId }),
+    ...(filters.payee === null ? {} : { payee: filters.payee }),
+    ...categoryMembers(filters.category),
+    ...(filters.from === null ? {} : { from: filters.from }),
+    ...(filters.to === null ? {} : { to: filters.to }),
+    ...(pageSize === DEFAULT_TRANSACTION_PAGE_SIZE ? {} : { pageSize }),
+    ...(cursor === null ? {} : { cursor }),
+  };
+}
+
+export async function searchTransactions(
+  filters: TransactionFilters,
+  pageSize: TransactionPageSize,
+  cursor: string | null,
+  deps: LedgerDeps = defaultDeps,
+): Promise<SearchTransactionsResult> {
+  if (!areSendable(filters) || (cursor !== null && !CURSOR_PATTERN.test(cursor))) {
+    return FAILED;
+  }
+  try {
+    const response = await deps.fetch(
+      TRANSACTION_SEARCH_PATH,
+      jsonRequest('POST', searchPayload(filters, pageSize, cursor)),
+      deps.onForbidden,
+    );
+    if (response.status === 200) {
+      const page = parseTransactionSearchPage(await readJson(response), pageSize);
+      return page === null ? FAILED : { kind: 'ok', page };
+    }
+    if (response.status === 400) {
+      const code = codeOf(await readJson(response));
+      if (code === SEARCH_CODES.dateRangeInvalid) {
+        return { kind: 'date-range-invalid' };
+      }
+      return code === SEARCH_CODES.payeeFilterInvalid ? { kind: 'payee-invalid' } : FAILED;
+    }
+    if (response.status === 404) {
+      return { kind: 'not-found' };
+    }
+    return failureOf(response.status);
+  } catch {
+    return FAILED;
+  }
+}
+
 /** Deletes an account that holds no transaction: DELETE, no body, no content type. */
 export async function deleteAccount(accountId: string, deps: LedgerDeps = defaultDeps): Promise<DeleteResult> {
   if (!CANONICAL_UUID.test(accountId)) {

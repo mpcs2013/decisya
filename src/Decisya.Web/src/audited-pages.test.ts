@@ -4,6 +4,7 @@ import {
   ACCOUNTS_STATES,
   CATEGORIES_STATES,
   TRANSACTIONS_STATES,
+  TRANSACTION_LIST_STATES,
   auditedPages,
   type AuditedPage,
 } from '../e2e/audited-pages';
@@ -214,6 +215,24 @@ describe('the audited list covers the categories page in every state (#461, R-W4
   it('audits no other state of /categories', () => {
     const states = auditedPages.filter((page) => page.path === CATEGORIES_PATH).map((page) => page.state);
     expect([...states].sort()).toEqual([...CATEGORIES_STATES].sort());
+  });
+});
+
+describe('the audited list covers the space’s transaction list in every state (#477, R-W47)', () => {
+  it('names eight distinct states', () => {
+    expect(TRANSACTION_LIST_STATES).toHaveLength(8);
+    expect(new Set(TRANSACTION_LIST_STATES).size).toBe(8);
+  });
+
+  it.each(TRANSACTION_LIST_STATES)('audits /transactions in the state %s once', (state) => {
+    const rows = auditedPages.filter((page) => page.path === '/transactions' && page.state === state);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.kind).toBe(state === 'transaction-list-denied' ? 'denied' : 'route');
+  });
+
+  it('audits no other state of /transactions', () => {
+    const states = auditedPages.filter((page) => page.path === '/transactions').map((page) => page.state);
+    expect([...states].sort()).toEqual([...TRANSACTION_LIST_STATES].sort());
   });
 });
 

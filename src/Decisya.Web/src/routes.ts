@@ -5,7 +5,7 @@ import { FEATURE_KEYS, type FeatureKey } from './api/capabilities';
 // imported here, so Vitest can load this file.
 
 /** Which element App.tsx renders for the route. */
-export type RouteView = 'home' | 'not-built' | 'accounts' | 'transactions' | 'categories';
+export type RouteView = 'home' | 'not-built' | 'accounts' | 'transactions' | 'transaction-list' | 'categories';
 
 export interface RouteDef {
   readonly path: string;
@@ -49,7 +49,7 @@ export const routes: readonly RouteDef[] = [
     label: 'Transactions',
     heading: 'Transactions',
     feature: FEATURE_KEYS.transactions,
-    view: 'not-built',
+    view: 'transaction-list',
     navigation: true,
   },
   {

@@ -177,7 +177,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
             "ix_transactions_tenant_category", "ix_transactions_tenant_subcategory", "ux_categories_tenant_name_key",
             "ux_subcategories_tenant_category_name_key", "ux_category_books_tenant",
             "ux_category_favourites_category", "ux_category_favourites_subcategory",
-            "ix_category_favourites_tenant_category", "ix_category_favourites_tenant_subcategory",
+            "ix_category_favourites_tenant_category", "ix_category_favourites_tenant_subcategory", "ix_transactions_tenant_live_order",
         })
         {
             (await h.CountAsOwnerAsync(
@@ -346,7 +346,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
 
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'payees' ORDER BY column_name", ct))
-            .Should().Equal("created_at", "id", "name", "tenant_id");
+            .Should().Equal("created_at", "id", "name", "name_key", "tenant_id");
 
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'transactions' ORDER BY column_name", ct))

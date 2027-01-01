@@ -88,8 +88,7 @@ internal readonly record struct CategoryName
             return false;
         }
 
-        // Parity with pg_c_utf8 simple case mapping: it lowers U+0130 to U+0069, ToLowerInvariant keeps it.
-        var folded = trimmed.Normalize(NormalizationForm.FormC).ToLowerInvariant().Replace('\u0130', 'i');
+        var folded = TextKey.Fold(trimmed);
         if (folded is ReservedBritish or ReservedAmerican)
         {
             return false;
@@ -100,7 +99,7 @@ internal readonly record struct CategoryName
     }
 
     // Normalize refuses some noncharacters with an exception, which would be a 500.
-    private static bool IsNoncharacter(int value) =>
+    internal static bool IsNoncharacter(int value) =>
         (value & 0xFFFE) == 0xFFFE || value is >= 0xFDD0 and <= 0xFDEF;
 
     // What draws nothing on its own: combining marks, variation selectors, the Hangul and Braille fillers and spaces.

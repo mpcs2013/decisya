@@ -110,6 +110,7 @@ public static class LedgerModule
         services.AddScoped<UndoTransactionDeleteHandler>();
         services.AddScoped<ExtendTransactionUndoHandler>();
         services.AddScoped<TransactionQueries>();
+        services.AddScoped<TransactionSearchQueries>();
         services.AddScoped<IAccountActivity, TransactionActivity>();
         services.AddScoped<CreateCategoryHandler>();
         services.AddScoped<RenameCategoryHandler>();
@@ -134,9 +135,9 @@ public static class LedgerModule
     }
 
     /// <summary>
-    /// Maps the thirty-one <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
-    /// currency, correct opening balance, delete), seven for transactions (add, read, edit, delete, undo, extend the
-    /// undo, and the account's register), the two balance-adjustment operations (set balance, edit an adjustment),
+    /// Maps the thirty-two <c>/api/ledger</c> operations: seven for accounts (list, read, create, rename, change
+    /// currency, correct opening balance, delete), eight for transactions (add, read, edit, delete, undo, extend the
+    /// undo, the account's register and the space's search), the two balance-adjustment operations (set balance, edit an adjustment),
     /// nine for categories and sub-categories, the two starter set answers (accept, decline) and the four favourite
     /// operations (mark and unmark a category or a sub-category).
     /// </summary>

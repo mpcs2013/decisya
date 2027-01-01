@@ -68,8 +68,9 @@ public sealed class LedgerTransactionKindMigrationTests(PostgresFixture pg)
 
         await MigrateAsync(h, null, ct);
 
-        // AddTransactionKind, since #460 AddCategories and since #463 AddCategoryFavourites apply after the previous migration.
-        const int LaterMigrations = 3;
+        // AddTransactionKind, since #460 AddCategories, since #463 AddCategoryFavourites and since #477 AddTransactionSearch
+        // apply after the previous migration.
+        const int LaterMigrations = 4;
         (await h.QueryAsOwnerAsync("SELECT kind FROM ledger.transactions ORDER BY id", ct))
             .Should().HaveCount(3).And.OnlyContain(kind => kind == "ordinary");
         (await h.CountAsOwnerAsync("SELECT count(*) FROM ledger.transactions WHERE kind IS NULL", ct)).Should().Be(0);

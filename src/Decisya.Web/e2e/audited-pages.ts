@@ -83,7 +83,28 @@ export type AuditedState =
   | 'transactions-favourites-edit'
   | 'transactions-favourite-gone'
   /** The transactions page behind a manifest that says `ledger.transactions: false` (the denial page). */
-  | 'alice-transactions-denied';
+  | 'alice-transactions-denied'
+  // #477: the space's transaction list, each reached through stubbed answers (transaction-list-stubs.ts).
+  | 'transaction-list-empty'
+  | 'transaction-list-lines'
+  | 'transaction-list-filtered'
+  | 'transaction-list-no-match'
+  | 'transaction-list-date-range-error'
+  | 'transaction-list-failed'
+  | 'transaction-list-categories-unavailable'
+  | 'transaction-list-denied';
+
+/** The eight states of /transactions that axe audits (#477 G2 R-W47); the last is the denial page. */
+export const TRANSACTION_LIST_STATES = [
+  'transaction-list-empty',
+  'transaction-list-lines',
+  'transaction-list-filtered',
+  'transaction-list-no-match',
+  'transaction-list-date-range-error',
+  'transaction-list-failed',
+  'transaction-list-categories-unavailable',
+  'transaction-list-denied',
+] as const satisfies readonly AuditedState[];
 
 /**
  * The states of the transactions page that axe audits: the eleven of #417 (D10, R-W29), the ten of
@@ -353,7 +374,14 @@ export const auditedPages: readonly AuditedPage[] = [
   { name: 'accounts, delete confirmation open', path: '/accounts', state: 'accounts-delete-confirm-open', kind: 'route' },
   { name: 'accounts, account with transactions, owner', path: '/accounts', state: 'accounts-has-transactions-owner', kind: 'route' },
   { name: 'accounts, two accounts with warning, member', path: '/accounts', state: 'accounts-two-member-warning', kind: 'route' },
-  { name: 'transactions, capability true', path: '/transactions', state: 'alice', kind: 'route' },
+  ...TRANSACTION_LIST_STATES.map(
+    (state): AuditedPage => ({
+      name: `transaction list, ${state.slice('transaction-list-'.length).replaceAll('-', ' ')}`,
+      path: '/transactions',
+      state,
+      kind: state === 'transaction-list-denied' ? 'denied' : 'route',
+    }),
+  ),
   ...TRANSACTIONS_ROWS,
   ...CATEGORIES_STATES.map(
     (state): AuditedPage => ({

@@ -116,4 +116,10 @@ public static class LedgerErrorCodes
 
     /// <summary>The starter set's language is not one of <see cref="StarterSetLanguages"/> (400).</summary>
     public const string LanguageInvalid = "ledger.language_invalid";
+
+    /// <summary>The search's "To" date lies before its "From" date (400).</summary>
+    public const string DateRangeInvalid = "ledger.date_range_invalid";
+
+    /// <summary>The payee filter is longer than 80 characters after trimming, or holds a control character, a lone surrogate or a noncharacter (400).</summary>
+    public const string PayeeFilterInvalid = "ledger.payee_filter_invalid";
 }

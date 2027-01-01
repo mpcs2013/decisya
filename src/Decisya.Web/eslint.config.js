@@ -89,6 +89,7 @@ export default tseslint.config(
       'src/accounts/**/*.{ts,tsx}',
       'src/categories/**/*.{ts,tsx}',
       'src/transactions/**/*.{ts,tsx}',
+      'src/transaction-list/**/*.{ts,tsx}',
       'src/shared/**/*.{ts,tsx}',
     ],
     ignores: [
