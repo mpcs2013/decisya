@@ -25,7 +25,11 @@ HARNESS = ROOT / ".github" / "scripts" / "fullstack.py"
 ZAP_DIR = ROOT / ".github" / "zap"
 from gitbash import BASH  # noqa: E402  Git Bash on Windows, never System32's WSL launcher (#217)
 
-JOBS = {"apphost-tests": 25, "e2e": 30, "zap": 25}
+JOBS = {"apphost-tests": 25, "e2e": 40, "zap": 25}
+# #483 (G3 M-1, M-2): the harness stops Playwright after this many seconds, and the e2e job's own limit stays at
+# least this far above it, so setup, the harness's stop and the failure upload still run inside the job.
+PLAYWRIGHT_SECONDS = 1800
+E2E_JOB_HEADROOM_SECONDS = 600
 GATE = "needs.changes.outputs.fullstack == 'true'"
 # Any full-SHA pin with its tag comment, so a Dependabot bump of the action passes without a test edit (#247).
 UPLOAD = re.compile(r"^        uses: actions/upload-artifact@[0-9a-f]{40}  # v\d+\.\d+\.\d+$")
@@ -85,6 +89,13 @@ class JobShapeTests(unittest.TestCase):
                 body = "\n".join(text)
                 for banned in ("cache", "secrets.", "environment:", "continue-on-error", "services:"):
                     self.assertNotIn(banned, body)
+
+    def test_the_harness_stops_playwright_before_the_e2e_job_limit(self):
+        """#483 (G3 M-1, M-2): 1800 s for Playwright, and the job's timeout-minutes at least 600 s above it."""
+        self.assertEqual(load().PLAYWRIGHT_TIMEOUT, PLAYWRIGHT_SECONDS)
+        limits = [m.group(1) for ln in job_lines("e2e") if (m := re.match(r"^    timeout-minutes: (\d+)\s*$", ln))]
+        self.assertEqual(len(limits), 1, "the e2e job has exactly one timeout-minutes")
+        self.assertGreaterEqual(int(limits[0]) * 60 - load().PLAYWRIGHT_TIMEOUT, E2E_JOB_HEADROOM_SECONDS)
 
     def test_every_step_after_the_checkout_is_gated_on_the_lane(self):
         for job in JOBS:
