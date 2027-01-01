@@ -20,6 +20,7 @@
 - Dependency audit: no output was given in my brief, so it is **reported missing**. #478 adds no package, extension or DB function (G2), so this does not change G3. G6 needs the orchestrator's `dotnet list package --vulnerable --include-transitive` and `npm audit` (from `src/Decisya.Web`) output.
 - Key change: none in scope (G0 to G2 name no trust file, `lock.*` or `usage.project_id`). G6 confirms it with the diff.
 - Reviewer: security-reviewer agent, 2027-01-01, G3. Reads only; no network fetch; the manifest is not edited.
+- Correction 2027-01-01 (from G4's tests, checked against G1 S5 and `PayeeSearchText.TryCreate`): M478-03 (c) had listed 80 "é" in NFD (160 typed scalars) as an accepted needle. It is over the 80-scalar limit on the typed text, so it is refused with 400 `ledger.payee_filter_invalid`; 80 "é" in NFC is accepted. The security intent (no input reaches a 500) is unchanged, and no rating or verdict changes.
 
 ## Verdict
 
@@ -106,7 +107,7 @@ G4 backend-dev (`PayeeSearchFold`, `PayeeSearchText`, `TransactionSearchQueries`
   - The same filter with space B's `accountId` answers the one 404, byte-identical (apart from `traceId`) to an unknown id. With an own `accountId` that has rows, it answers 200 empty.
 - (c) **No 500.**
   - Every M477-03 (b) refusal case still answers 400 before the fold.
-  - These needles are accepted and never write an exception log: 80 "ß", 80 "é" in NFD (160 units), and 80 astral scalars.
+  - These needles are accepted and never write an exception log: 80 "ß", 80 "é" in NFC, and 80 astral scalars. 81 "é" in NFC and 80 "é" in NFD (160 scalars) are refused with 400 `ledger.payee_filter_invalid` (G1 S5: the limit counts the typed text), never a 500.
   - These are stored as payee names through the real create endpoint, then found or not found without a 500: an astral scalar, a scalar whose NFD is three code points and is not recomposed (for example U+FB2C), and, if `PayeeName` accepts it, U+FDD0.
   - 80 stored "ß" is found by 80 "s" (G1).
 

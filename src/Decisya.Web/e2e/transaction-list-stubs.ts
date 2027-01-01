@@ -196,6 +196,25 @@ export async function reachTransactionListState(
       await expect(page.locator('.result-count')).toHaveText('1 transaction');
       return;
     }
+    // #478: the server folds the accents; the stub answers as it would, to this body only.
+    case 'transaction-list-folded': {
+      await openList(page, baseURL, {
+        prepare: (stubs) => {
+          stubs.search.outcome = (body) =>
+            JSON.stringify(body) === JSON.stringify({ payee: 'cafe' })
+              ? {
+                  status: 200,
+                  body: { items: [searchItem({ payee: 'Café Noord' })], count: 1, pageSize: 50, nextCursor: null },
+                }
+              : null;
+        },
+      });
+      await payeeFilter(page).fill('cafe');
+      await applyButton(page).click();
+      await expect(page.locator('.result-count')).toHaveText('1 transaction');
+      await expect(page.locator('.search-table tbody tr')).toContainText('Café Noord');
+      return;
+    }
     case 'transaction-list-no-match': {
       const stubs = await openList(page, baseURL);
       stubs.search.lines = [];

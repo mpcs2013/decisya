@@ -88,17 +88,19 @@ export type AuditedState =
   | 'transaction-list-empty'
   | 'transaction-list-lines'
   | 'transaction-list-filtered'
+  | 'transaction-list-folded'
   | 'transaction-list-no-match'
   | 'transaction-list-date-range-error'
   | 'transaction-list-failed'
   | 'transaction-list-categories-unavailable'
   | 'transaction-list-denied';
 
-/** The eight states of /transactions that axe audits (#477 G2 R-W47); the last is the denial page. */
+/** The nine states of /transactions that axe audits (#477 G2 R-W47, one of #478); the last is the denial page. */
 export const TRANSACTION_LIST_STATES = [
   'transaction-list-empty',
   'transaction-list-lines',
   'transaction-list-filtered',
+  'transaction-list-folded',
   'transaction-list-no-match',
   'transaction-list-date-range-error',
   'transaction-list-failed',
