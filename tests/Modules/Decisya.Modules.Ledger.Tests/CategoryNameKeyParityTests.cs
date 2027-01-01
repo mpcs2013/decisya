@@ -59,36 +59,6 @@ public sealed class CategoryNameKeyParityTests(PostgresFixture pg)
         differences.Should().BeEmpty("CategoryName.Key and name_key are one function");
     }
 
-    // R-477-7 (M477-03 (c)): the payee filter folds with the same function the database uses for payees.name_key.
-    [Fact]
-    public async Task The_payee_filter_key_equals_the_stored_payee_name_key_over_the_corpus()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var h = await StartAsync(pg, ct);
-        string[] payees =
-        [
-            .. Corpus, "Caf\u00E9 Noord", "Cafe\u0301 Noord", "ALBERT HEIJN 1521", "100% Juice", "a_b", "back\\slash",
-        ];
-        var differences = new List<string>();
-
-        foreach (var name in payees)
-        {
-            PayeeSearchText.TryCreate(name, out var search).Should().BeTrue(Hex(name));
-            var id = Guid.CreateVersion7();
-            await h.ExecuteAsOwnerAsync(
-                "INSERT INTO ledger.payees (id, tenant_id, name, created_at) " +
-                $"VALUES ('{id:D}', gen_random_uuid(), '{name.Replace("'", "''", StringComparison.Ordinal)}', now())",
-                ct);
-            var stored = (await h.QueryAsOwnerAsync($"SELECT name_key FROM ledger.payees WHERE id = '{id:D}'", ct)).Single();
-            if (!string.Equals(search!.Value.Key, stored, StringComparison.Ordinal))
-            {
-                differences.Add($"name [{Hex(name)}]: server [{Hex(search.Value.Key)}], database [{Hex(stored)}]");
-            }
-        }
-
-        differences.Should().BeEmpty("TextKey.Fold and payees.name_key are one function");
-    }
-
     // M460-04 (c): the reserved names are compared on the key, so no accepted name may be stored under a reserved key.
     [Theory]
     [InlineData("Uncategor\u0130sed")]

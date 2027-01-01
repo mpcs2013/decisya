@@ -346,7 +346,7 @@ public sealed class LedgerSchemaIntegrationTests(PostgresFixture pg)
 
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'payees' ORDER BY column_name", ct))
-            .Should().Equal("created_at", "id", "name", "name_key", "tenant_id");
+            .Should().Equal("created_at", "id", "name", "search_key", "tenant_id");
 
         (await h.QueryAsOwnerAsync(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ledger' AND table_name = 'transactions' ORDER BY column_name", ct))

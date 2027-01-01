@@ -115,7 +115,7 @@ public sealed class LedgerPersonalDataTests
     // ---- issue #477, R-477-6 (NFR-107): the payee filter and its key are personal data, and no filter reaches a log ----
 
     [Theory]
-    [InlineData(typeof(Payee), "NameKey")]
+    [InlineData(typeof(Payee), "SearchKey")]
     [InlineData(typeof(PayeeSearchText), "Key")]
     [InlineData(typeof(SearchTransactionsRequest), "Payee")]
     [InlineData(typeof(TransactionSearchItemDto), "Payee")]
@@ -125,6 +125,18 @@ public sealed class LedgerPersonalDataTests
 
         property.Should().NotBeNull($"{type.Name} has a {member} member");
         IsSensitive(property!).Should().BeTrue($"{type.Name}.{member} carries personal data");
+    }
+
+    // #478, M478-02 (d): the folded key never leaves the server.
+    [Fact]
+    public void No_contract_type_carries_the_payee_search_key()
+    {
+        var members = typeof(LedgerErrorCodes).Assembly.GetExportedTypes()
+            .SelectMany(t => t.GetProperties())
+            .Select(p => p.Name)
+            .ToList();
+
+        members.Should().Contain("Payee").And.NotContain("SearchKey");
     }
 
     [Theory]

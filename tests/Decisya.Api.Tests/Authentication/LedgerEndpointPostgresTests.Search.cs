@@ -821,7 +821,7 @@ public sealed partial class LedgerEndpointPostgresTests
         (await TxAuditCountAsync(stack)).Should().Be(auditBefore);
 
         // The payee key is the database's own: nothing, the owner included, can write it.
-        var write = () => stack.QueryAsync("UPDATE ledger.payees SET name_key = 'x'");
+        var write = () => stack.QueryAsync("UPDATE ledger.payees SET search_key = 'x'");
         (await write.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("428C9");
     }
 
@@ -850,6 +850,9 @@ public sealed partial class LedgerEndpointPostgresTests
         {
             await SrchAddAsync(stack, space, clock, account, "2026-11-05", payeeCanary, category, sub);
         }
+
+        // #478, M478-02: a canary whose folded forms differ from the typed text.
+        await SrchAddAsync(stack, space, clock, account, "2026-11-05", SrchAccentCanary, category, sub);
 
         var cursor = (await SrchAsync(stack, space, SrchBody(("pageSize", 10)))).NextCursor!;
         var unknown = Guid.CreateVersion7().ToString("D");
@@ -889,6 +892,14 @@ public sealed partial class LedgerEndpointPostgresTests
         await SendAsync(HttpStatusCode.NotFound, SrchBody(("categoryId", unknown), ("payee", payeeCanary), ("cursor", cursor)));
         await SendAsync(HttpStatusCode.Forbidden, SrchBody(filters), Canaries.Unique("stranger"));
 
+        foreach (var typed in new[] { SrchAccentCanary, SrchAccentCanary.Normalize(NormalizationForm.FormD) })
+        {
+            (await SrchAsync(stack, space, SrchBody(("payee", typed)))).Count.Should().Be(1, "the accented canary is found");
+            await SendAsync(HttpStatusCode.OK, SrchBody(("payee", typed), ("accountId", account)));
+            await SendAsync(HttpStatusCode.BadRequest, SrchBody(("payee", typed + "\u0001")));
+            await SendAsync(HttpStatusCode.NotFound, SrchBody(("payee", typed), ("accountId", unknown)));
+        }
+
         // Not vacuous.
         statuses.Should().Contain([HttpStatusCode.OK, HttpStatusCode.BadRequest, HttpStatusCode.NotFound, HttpStatusCode.Forbidden]);
         logs.Records.Should().Contain(r => r.Category.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
@@ -897,7 +908,7 @@ public sealed partial class LedgerEndpointPostgresTests
 
         string[] canaries =
         [
-            "zzcnry477", from, to, cursor,
+            "zzcnry477", from, to, cursor, .. SrchAccentForms,
             .. new[] { account, category, sub, unknown }.SelectMany(v => new[] { v, v.Replace("-", string.Empty, StringComparison.Ordinal) }),
         ];
         foreach (var canary in canaries)
