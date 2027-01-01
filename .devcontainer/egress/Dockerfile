@@ -6,7 +6,7 @@
 #
 # renovate/dependabot: debian, pinned by digest; tracked by the docker ecosystem entry for
 # /.devcontainer/egress in .github/dependabot.yml (G4-15).
-FROM debian@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
+FROM debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 
 # Debian ships two builds of squid from the same source package: `squid` (linked against
 # GnuTLS) and `squid-openssl` (linked against OpenSSL). Only the OpenSSL build supports
