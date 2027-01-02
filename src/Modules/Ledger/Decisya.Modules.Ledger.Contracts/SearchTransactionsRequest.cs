@@ -8,7 +8,7 @@ namespace Decisya.Modules.Ledger.Contracts;
 /// Filter values are personal data: never logged, traced or echoed (NFR-107).
 /// </summary>
 /// <param name="AccountId">One account of the space, canonical uuid text. Absent or null: every account.</param>
-/// <param name="Payee">Part of a payee's name, matched ignoring case and Unicode form. Blank after trimming: no payee filter.</param>
+/// <param name="Payee">Part of a payee's name, matched ignoring case, Unicode form, accents (U+0300 to U+036F) and the letters ø ł đ ß æ œ. Blank after trimming: no payee filter.</param>
 /// <param name="CategoryId">A category, canonical uuid text: its own transactions and those of its sub-categories.</param>
 /// <param name="SubcategoryId">A sub-category of <paramref name="CategoryId"/>; needs it.</param>
 /// <param name="Uncategorised">True: ordinary transactions with no category. Excludes <paramref name="CategoryId"/> and <paramref name="SubcategoryId"/>.</param>

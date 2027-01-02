@@ -19,8 +19,8 @@ import { reachTransactionsState, type TransactionsAxeState } from './transaction
 // page and state in audited-pages.ts. Keycloak's hosted pages are third-party and out of scope.
 // One temporary exception, in Firefox only: the six rules in FIREFOX_UNDO_PANEL_CRASH_RULES, on
 // the undo panel of the four undo states and of the adjustment deletion (#394), on the starter
-// set offer of the five states that show it (#462), and on the filter form of the three transaction
-// list states that have used it (#477) (see the constant).
+// set offer of the five states that show it (#462), and on the filter form of the four transaction
+// list states that have used it (#477, #478) (see the constant).
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -63,6 +63,7 @@ const OFFER_STATES: readonly AuditedState[] = [
 // #477: the list states that have used the filter form; the other list states keep the full audit.
 const FILTER_FORM_STATES: readonly AuditedState[] = [
   'transaction-list-filtered',
+  'transaction-list-folded',
   'transaction-list-no-match',
   'transaction-list-date-range-error',
 ];

@@ -9,8 +9,9 @@ namespace Decisya.ArchitectureTests;
 /// <summary>
 /// Issue #477, G2 R-477-1, R-477-2 and R-477-7 (G3 M477-01, M477-02 (c), M477-04 (a)): the transaction search only reads
 /// (no write, purge, audit record, explicit transaction, filter bypass, raw SQL or person id), takes everything from the
-/// body (no query string, route value or header), and folds a name key with the one <c>TextKey.Fold</c>. The scans are the
-/// repository's IL model; the red fixtures are in-memory assemblies naming the real members.
+/// body (no query string, route value or header). Issue #478, R-478-1: category names fold with <c>TextKey.Fold</c> and
+/// the payee filter with <c>PayeeSearchFold.Fold</c>. The scans are the repository's IL model; the red fixtures are
+/// in-memory assemblies naming the real members.
 /// </summary>
 [Trait("Category", "Architecture")]
 public class LedgerSearchRuleTests
@@ -21,6 +22,9 @@ public class LedgerSearchRuleTests
     private const string Endpoints = "Decisya.Modules.Ledger.Endpoints.LedgerEndpoints";
     private const string Delegate = "SearchTransactionsAsync";
     private const string TextKey = "Decisya.Modules.Ledger.Domain.TextKey";
+    private const string PayeeFold = "Decisya.Modules.Ledger.Domain.PayeeSearchFold";
+    private const string CategoryNameType = "Decisya.Modules.Ledger.Domain.CategoryName";
+    private const string PayeeSearchTextType = "Decisya.Modules.Ledger.Domain.PayeeSearchText";
 
     private static readonly Assembly Ledger = typeof(Decisya.Modules.Ledger.LedgerModule).Assembly;
 
@@ -169,24 +173,67 @@ public class LedgerSearchRuleTests
             .Should().ContainSingle().Which.Should().EndWith(".get_Query");
     }
 
-    // ---- R-477-7: one fold ----
+    // ---- R-478-1 (amends R-477-7): two folds, kept apart ----
+
+    private static readonly MemberTarget[] Folding =
+    [
+        new("System.String", "Normalize"), new("System.String", "ToLowerInvariant"), new("System.String", "ToLower"),
+    ];
+
+    private static readonly string[] FoldTypes = [TextKey, PayeeFold];
 
     private static HashSet<string> LedgerReadersOf(params MemberTarget[] targets) =>
         [.. MemberReaderRule.OverPaths([Ledger.Location], assemblies => MemberReaderRule.ReadersOf(assemblies, targets))];
 
     private static string[] Keys(params string[] types) => [.. types.Select(t => MemberReaderRule.Key(LedgerAssembly, t))];
 
+    private static IReadOnlyList<string> FoldCallerViolations(AssemblyDefinition assembly, string fold, string caller) =>
+        MemberReaderRule.Evaluate([assembly], [new MemberTarget(fold, "Fold")], Keys(caller).ToHashSet(StringComparer.Ordinal));
+
     [Fact]
-    public void Only_TextKey_normalises_or_lowercases_a_string_in_the_Ledger()
+    public void Only_the_two_folds_normalise_or_lowercase_a_string_in_the_Ledger()
     {
-        LedgerReadersOf(new("System.String", "Normalize"), new("System.String", "ToLowerInvariant"), new("System.String", "ToLower"))
-            .Should().BeEquivalentTo(Keys(TextKey));
+        LedgerReadersOf(Folding).Should().BeEquivalentTo(Keys(FoldTypes));
     }
 
     [Fact]
-    public void Category_names_and_the_payee_filter_fold_through_TextKey()
+    public void Category_names_alone_fold_through_TextKey()
     {
-        LedgerReadersOf(new MemberTarget(TextKey, "Fold")).Should().BeEquivalentTo(
-            Keys("Decisya.Modules.Ledger.Domain.CategoryName", "Decisya.Modules.Ledger.Domain.PayeeSearchText"));
+        LedgerReadersOf(new MemberTarget(TextKey, "Fold")).Should().BeEquivalentTo(Keys(CategoryNameType));
+    }
+
+    [Fact]
+    public void The_payee_filter_alone_folds_through_PayeeSearchFold()
+    {
+        LedgerReadersOf(new MemberTarget(PayeeFold, "Fold")).Should().BeEquivalentTo(Keys(PayeeSearchTextType));
+    }
+
+    [Fact]
+    public void Red_a_category_name_folding_with_the_payee_fold_is_reported()
+    {
+        var fold = Ledger.GetType(PayeeFold, throwOnError: true)!.GetMethod("Fold", BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var assembly = SyntheticAssembly.Referencing(LedgerAssembly, CategoryNameType, fold);
+
+        FoldCallerViolations(assembly, PayeeFold, PayeeSearchTextType)
+            .Should().ContainSingle().Which.Should().Contain(CategoryNameType);
+    }
+
+    [Fact]
+    public void Red_a_third_type_normalising_a_string_is_reported()
+    {
+        var normalize = typeof(string).GetMethod(nameof(string.Normalize), [typeof(System.Text.NormalizationForm)])!;
+        using var assembly = SyntheticAssembly.Referencing(LedgerAssembly, Queries, normalize);
+
+        MemberReaderRule.Evaluate([assembly], Folding, Keys(FoldTypes).ToHashSet(StringComparer.Ordinal))
+            .Should().ContainSingle().Which.Should().Contain(Queries);
+    }
+
+    [Fact]
+    public void Green_the_payee_filter_folding_with_the_payee_fold_passes()
+    {
+        var fold = Ledger.GetType(PayeeFold, throwOnError: true)!.GetMethod("Fold", BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var assembly = SyntheticAssembly.Referencing(LedgerAssembly, PayeeSearchTextType, fold);
+
+        FoldCallerViolations(assembly, PayeeFold, PayeeSearchTextType).Should().BeEmpty();
     }
 }

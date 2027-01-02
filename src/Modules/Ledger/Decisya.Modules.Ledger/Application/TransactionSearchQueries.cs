@@ -173,10 +173,18 @@ internal sealed class TransactionSearchQueries(
 
         if (search.Payee is { } payee)
         {
-            // A literal substring: string.Contains, never a pattern of the caller's.
-            var key = payee.Key;
-            matching = matching.Where(t => t.PayeeId != null
-                && db.Payees.Where(p => p.NameKey.Contains(key)).Select(p => p.Id).Contains(t.PayeeId.Value));
+            if (payee.MatchesNothing)
+            {
+                // Rule A1 (issue #478): Contains("") would match every payee.
+                matching = matching.Where(t => false);
+            }
+            else
+            {
+                // A literal substring: string.Contains, never a pattern of the caller's.
+                var key = payee.Key;
+                matching = matching.Where(t => t.PayeeId != null
+                    && db.Payees.Where(p => p.SearchKey.Contains(key)).Select(p => p.Id).Contains(t.PayeeId.Value));
+            }
         }
 
         switch (search.CategoryKind)

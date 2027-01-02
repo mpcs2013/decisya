@@ -17,7 +17,10 @@ public sealed class LedgerTransactionSearchMigrationTests(PostgresFixture pg)
 {
     private const string Previous = "AddCategoryFavourites";
 
-    private static async Task MigrateAsync(LedgerHarness h, string? target, CancellationToken ct)
+    // Since #478 a later migration replaces name_key, so this test stops at its own.
+    private const string Own = "AddTransactionSearch";
+
+    private static async Task MigrateAsync(LedgerHarness h, string target, CancellationToken ct)
     {
         await using var db = new LedgerDbContext(h.NewOptions(), new TestCurrentTenant());
         await db.GetService<IMigrator>().MigrateAsync(target, ct);
@@ -55,7 +58,7 @@ public sealed class LedgerTransactionSearchMigrationTests(PostgresFixture pg)
             "INSERT INTO ledger.payees (id, tenant_id, name, created_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'ALBERT Heijn', now())",
             ct);
 
-        await MigrateAsync(h, null, ct);
+        await MigrateAsync(h, Own, ct);
 
         (await SearchObjectsAsync(h, ct)).Should().Be(2, "the generated column and the partial index");
         (await h.QueryAsOwnerAsync("SELECT name_key FROM ledger.payees", ct)).Should().Equal("albert heijn");

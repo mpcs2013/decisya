@@ -3,6 +3,7 @@ using Decisya.SharedKernel.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using NodaTime;
 
 namespace Decisya.Modules.Ledger.Tests;
@@ -18,6 +19,14 @@ namespace Decisya.Modules.Ledger.Tests;
 [Trait("Category", "Unit")]
 public sealed class LedgerModelTests
 {
+    private const string NameKeySql = "lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")";
+
+    // G2 D1 (#478), word for word.
+    private const string PayeeSearchKeySql =
+        "normalize(replace(replace(replace(translate(" +
+        "lower(regexp_replace(normalize(name, NFD), '[\\u0300-\\u036F]', '', 'g') COLLATE \"pg_c_utf8\"), " +
+        "U&'\\00F8\\0142\\0111', 'old'), U&'\\00DF', 'ss'), U&'\\00E6', 'ae'), U&'\\0153', 'oe'), NFC)";
+
     private static LedgerDbContext NewContext() => new LedgerDesignTimeDbContextFactory().CreateDbContext([]);
 
     private static IEntityType Entity(IModel model, string clrName) =>
@@ -121,10 +130,12 @@ public sealed class LedgerModelTests
         var liveOrder = transaction.GetIndexes().Single(i => i.GetDatabaseName() == "ix_transactions_tenant_live_order");
         liveOrder.Properties.Select(p => p.GetColumnName()).Should().Equal("tenant_id", "occurred_on", "created_at", "id");
         liveOrder.GetFilter().Should().Be("deleted_at IS NULL");
-        var payeeKey = payee.GetProperty("NameKey");
-        payeeKey.GetColumnName().Should().Be("name_key");
+        // #478 (R-478-3): the payee key is its own stored generated column; name_key is the category levels' only.
+        payee.GetProperties().Select(p => p.GetColumnName()).Should().NotContain("name_key");
+        var payeeKey = payee.GetProperty("SearchKey");
+        payeeKey.GetColumnName().Should().Be("search_key");
         payeeKey.IsNullable.Should().BeFalse();
-        payeeKey.GetComputedColumnSql().Should().Be("lower(normalize(name, NFC) COLLATE \"pg_c_utf8\")");
+        payeeKey.GetComputedColumnSql().Should().Be(PayeeSearchKeySql);
         payeeKey.GetIsStored().Should().BeTrue();
         payeeKey.ValueGenerated.Should().Be(ValueGenerated.OnAddOrUpdate);
 
@@ -133,7 +144,8 @@ public sealed class LedgerModelTests
         category.GetCheckConstraints().Select(c => c.Name).Should().Equal("ck_categories_name");
         category.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()).Should().Equal("ak_categories_tenant_id");
         category.GetIndexes().Should().ContainSingle(i => i.IsUnique).Which.GetDatabaseName().Should().Be("ux_categories_tenant_name_key");
-        category.GetProperty("NameKey").GetComputedColumnSql().Should().NotBeNullOrEmpty();
+        category.GetProperty("NameKey").GetColumnName().Should().Be("name_key");
+        category.GetProperty("NameKey").GetComputedColumnSql().Should().Be(NameKeySql);
         category.GetProperty("NameKey").GetIsStored().Should().BeTrue();
 
         var subcategory = Entity(db.GetService<IDesignTimeModel>().Model, "Subcategory");
@@ -141,7 +153,8 @@ public sealed class LedgerModelTests
         subcategory.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()).Should().Equal("ak_subcategories_tenant_id");
         subcategory.GetIndexes().Should().ContainSingle(i => i.IsUnique).Which.GetDatabaseName()
             .Should().Be("ux_subcategories_tenant_category_name_key");
-        subcategory.GetProperty("NameKey").GetComputedColumnSql().Should().NotBeNullOrEmpty();
+        subcategory.GetProperty("NameKey").GetColumnName().Should().Be("name_key");
+        subcategory.GetProperty("NameKey").GetComputedColumnSql().Should().Be(NameKeySql);
         subcategory.GetProperty("NameKey").GetIsStored().Should().BeTrue();
 
         var categoryBook = Entity(db.GetService<IDesignTimeModel>().Model, "CategoryBook");
@@ -235,13 +248,29 @@ public sealed class LedgerModelTests
         TransactionKindConverter.BalanceAdjustment.Should().Be("balance_adjustment");
     }
 
-    /// <summary>Issue #477, R-477-8: the transaction search's column and index are the last Ledger migration.</summary>
+    /// <summary>Issue #478, R-478-3: the payee search key is the last Ledger migration.</summary>
     [Fact]
-    public void The_last_Ledger_migration_is_AddTransactionSearch()
+    public void The_last_Ledger_migration_is_FoldPayeeSearchKey()
     {
         using var db = NewContext();
 
-        db.Database.GetMigrations().Last().Should().EndWith("_AddTransactionSearch");
+        db.Database.GetMigrations().Last().Should().EndWith("_FoldPayeeSearchKey");
+    }
+
+    /// <summary>Issue #478, G3 M478-04: one drop and one add of a stored column, and no SQL of its own (no backfill).</summary>
+    [Fact]
+    public void The_payee_search_key_migration_is_one_drop_and_one_stored_add()
+    {
+        var operations = new Decisya.Modules.Ledger.Infrastructure.Migrations.FoldPayeeSearchKey().UpOperations;
+
+        operations.Should().HaveCount(2);
+        operations[0].Should().BeOfType<DropColumnOperation>().Which.Name.Should().Be("name_key");
+        var add = operations[1].Should().BeOfType<AddColumnOperation>().Which;
+        add.Name.Should().Be("search_key");
+        add.Table.Should().Be("payees");
+        add.IsStored.Should().BeTrue();
+        add.IsNullable.Should().BeFalse();
+        add.ComputedColumnSql.Should().Be(PayeeSearchKeySql);
     }
 
     /// <summary>

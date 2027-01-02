@@ -219,9 +219,9 @@ describe('the audited list covers the categories page in every state (#461, R-W4
 });
 
 describe('the audited list covers the space’s transaction list in every state (#477, R-W47)', () => {
-  it('names eight distinct states', () => {
-    expect(TRANSACTION_LIST_STATES).toHaveLength(8);
-    expect(new Set(TRANSACTION_LIST_STATES).size).toBe(8);
+  it('names nine distinct states', () => {
+    expect(TRANSACTION_LIST_STATES).toHaveLength(9);
+    expect(new Set(TRANSACTION_LIST_STATES).size).toBe(9);
   });
 
   it.each(TRANSACTION_LIST_STATES)('audits /transactions in the state %s once', (state) => {

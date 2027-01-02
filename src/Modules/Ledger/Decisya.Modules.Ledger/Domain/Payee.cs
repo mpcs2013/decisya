@@ -30,9 +30,9 @@ internal sealed class Payee : ITenantScoped
     [Sensitive]
     public string Name { get; private set; } = string.Empty;
 
-    /// <summary>The payee filter's match column (issue #477), computed by the database from <see cref="Name"/>; never written here.</summary>
+    /// <summary>The payee filter's match column (issues #477, #478), computed by the database from <see cref="Name"/>; never written here.</summary>
     [Sensitive]
-    public string NameKey { get; private set; } = string.Empty;
+    public string SearchKey { get; private set; } = string.Empty;
 
     public Instant CreatedAt { get; private set; }
 
